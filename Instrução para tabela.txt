@@ -1,0 +1,52 @@
+1) Substituir os campos da tabela s2501 por este.
+Criar índices de relacionamento entre as tabelas, caso necessário por haver campos duplos, exemplo nrInscCPF ou nrInscCNPJ e nrProcTrabJud ou nrProcTrabCCP, poderá usar o AUTO_INCREMENT
+para todas elas.
+Campos de índices (nrInscCNPJ ou nrInscCPF, nrProcTrabJud ou nrProcTrabCCP, cpfTrab)
+
+campo				tam	    	Valores válidos
+tpInsc	  	 	 	  1	    	1 = CNPJ ou 2 = CPF
+nrInscCNPJ	 	 	 14	    	1 = CNPJ (tamanhos 8 ou 14) 
+nrInscCPF	 	 	 11			2 = CPF (tamanho 11)
+tpProc		 	 	  1			1 = Processo Judicial ou 2 = Demanda CCP ou NINTER
+nrProcTrabJud    	 20			1 = Processo Judicial (tamanho 20)
+nrProcTrabCCP	 	 15			2 = Demanda CCP ou NINTER (tamanho 15)
+cpfTrab			 	 11			CPF do reclamante
+dadosComplProc		999			Campo livre para observações
+perprocini		  	  7			Início do período do processo
+perprocfim		  	  7			Fim do período do processo
+perApurPgto		  	  7			Mês/Ano do pagamento
+ideSeqProc		  	  3			Sequencial para cada mês/ano de apuração
+obsProc				999			Campo livre para observação referente ao pagamento de parcela prevista no acordo/sentença
+
+2) Criar a tabela s2501Prev
+Campos de índices (nrInscCNPJ ou nrInscCPF, nrProcTrabJud ou nrProcTrabCCP, cpfTrab)
+
+campo				tam	    	Valores válidos
+nrInscCNPJ			 14			1 = CNPJ (tamanhos 8 ou 14)
+nrInscCPF	 	 	 11			2 = CPF (tamanho 11)
+nrProcTrabJud    	 20			1 = Processo Judicial (tamanho 20)
+nrProcTrabCCP	 	 15			2 = Demanda CCP ou NINTER (tamanho 15)
+cpfTrab			 	 11			CPF do reclamante
+perRef			 	  7			Deverá abrir o número de ano e meses definidos no perprocini e perprocfim
+vrBcCpMensal	 	 14			Para cada perRef
+vrBcCp13		 	 14			Para cada perRef
+tpCR			 	  6			Código de receita relativo as contribuições para cada perRef
+vrCR		     	 14			Valor atrealdo ao tpCR relativo a cada perRef
+
+
+C:\Users\marco\s2501-project\frontend\src\index.css local do px
+
+
+A prototipagem web é o processo de criação de um modelo ou rascunho (protótipo) de um site ou aplicação web para testar e validar ideias, funcionalidades e o design antes do desenvolvimento final. Funciona como uma ferramenta experimental que permite visualizar o produto final, identificar melhorias e evitar retrabalho, economizando tempo e recursos. 
+Tipos de Prototipagem Web (Fidelidade)
+A prototipagem varia em nível de detalhe e funcionalidade, geralmente classificada por fidelidade: 
+Baixa Fidelidade (Wireframes em papel ou digitais simples): Foca na estrutura básica, fluxo de informações e hierarquia do conteúdo, geralmente feita com esboços simples em papel ou ferramentas digitais básicas. O objetivo é validar o conceito e o fluxo de usuário sem se prender a detalhes visuais.
+Média Fidelidade (Wireframes mais detalhados): Oferece uma representação mais próxima do layout final, com elementos de interface mais definidos, mas ainda sem o design visual completo. Simula uma experiência de usuário mais realista, validando a organização e a navegação.
+Alta Fidelidade (Mockups interativos): É um modelo visualmente rico e altamente interativo, que se assemelha muito ao produto final. Permite testar a interação completa e a experiência do usuário (UX), validando aspectos visuais e funcionais com grande precisão. 
+Benefícios e Objetivos
+Validação de Ideias: Permite que as equipes testem a viabilidade de um conceito ou hipótese antes de um investimento significativo.
+Feedback Antecipado: Facilita a coleta de feedback de stakeholders e usuários em estágios iniciais, permitindo ajustes rápidos e eficientes.
+Economia de Recursos: Ao identificar problemas no início do processo, a prototipagem ajuda a evitar custos elevados de desenvolvimento e produção de um produto com falhas.
+Melhoria da Experiência do Usuário (UX): Garante que a navegação e o fluxo da aplicação sejam lógicos e intuitivos, resultando em um produto final de melhor qualidade. 
+Ferramentas Comuns
+Ferramentas digitais populares como Figma, Adobe XD e Sketch são amplamente utilizadas para criar protótipos interativos, facilitando a colaboração e o compartilhamento dos projetos. 

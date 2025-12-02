@@ -1,0 +1,375 @@
+from sqlalchemy import (
+    Column,
+    Integer,
+    String,
+    Float,
+    Boolean,
+    ForeignKey,
+    DateTime,
+    DECIMAL,
+    Date,
+    PrimaryKeyConstraint, # Adicionado
+    UniqueConstraint # Adicionado
+)
+from sqlalchemy.orm import relationship
+from database import Base
+
+# This file will contain all the SQLAlchemy models, correctly structured
+# to match the form data and the database schema we reverse-engineered
+# from the Node.js backend's migrations.
+
+class IdeEmpregador(Base):
+    __tablename__ = "ide_empregadors"
+    id = Column(Integer, primary_key=True, index=True)
+    tplnsc = Column(Integer)
+    nrinsc = Column(String, unique=True) # Assuming nrInsc is unique
+    # These were in the frontend state but not in the node model, adding them here.
+    codCNAE = Column(String, nullable=True)
+    natJur = Column(String, nullable=True)
+    fae_id = Column(String(2), ForeignKey('fae.id'), nullable=True) # Added fae_id
+    coop = Column(String(1), default='N')
+    op_port = Column(String(1), default='N')
+    se_pf = Column(String(1), default='N')
+    pj = Column(String(1), default='N')
+    agro = Column(String(1), default='N')
+
+
+class IdeProc(Base):
+    __tablename__ = "ide_procs"
+    id = Column(Integer, primary_key=True, index=True)
+    nrProc = Column(String)
+    tpProc = Column(Integer)
+
+class IdeEvento(Base):
+    __tablename__ = "ide_eventos"
+    id = Column(Integer, primary_key=True, index=True)
+    # Assuming fields based on typical eSocial structure
+    indRetif = Column(Integer, nullable=True)
+    nrRecibo = Column(String, nullable=True)
+    tpAmb = Column(Integer, default=1)
+    procEmi = Column(Integer, default=1)
+    verProc = Column(String, default="1.0")
+
+
+class EvtContProc(Base):
+    __tablename__ = "evt_cont_procs"
+    id = Column(Integer, primary_key=True, index=True)
+    tpProc = Column(Integer)
+    nrProcTrab = Column(String)
+    perApurPgto = Column(String)
+    ideSeqProc = Column(String)
+    obs = Column(String, nullable=True)
+    perprocini = Column(String, nullable=True)
+    perprocfim = Column(String, nullable=True)
+
+    ide_empregador_id = Column(Integer, ForeignKey("ide_empregadors.id"))
+    ide_proc_id = Column(Integer, ForeignKey("ide_procs.id"))
+    ide_evento_id = Column(Integer, ForeignKey("ide_eventos.id"))
+
+    ideEmpregador = relationship("IdeEmpregador")
+    ideProc = relationship("IdeProc")
+    ideEvento = relationship("IdeEvento")
+    ideTrabs = relationship("IdeTrab", back_populates="evtContProc")
+
+
+class IdeTrab(Base):
+    __tablename__ = "ide_trabs"
+    id = Column(Integer, primary_key=True, index=True)
+    cpfTrab = Column(String, unique=True, index=True)
+    observacao = Column(String, nullable=True)
+
+    evt_cont_proc_id = Column(Integer, ForeignKey("evt_cont_procs.id"))
+    evtContProc = relationship("EvtContProc", back_populates="ideTrabs")
+
+    calcTribs = relationship("CalcTrib", back_populates="ideTrab", cascade="all, delete-orphan")
+    infoCRIRRFs = relationship("InfoCRIRRF", back_populates="ideTrab", cascade="all, delete-orphan")
+    infoIRComplem = relationship("InfoIRComplem", uselist=False, back_populates="ideTrab", cascade="all, delete-orphan")
+
+
+class CalcTrib(Base):
+    __tablename__ = "calc_tribs"
+    id = Column(Integer, primary_key=True, index=True)
+    perRef = Column(String)
+    vrBcCpMensal = Column(DECIMAL(14, 2))
+    vrBcCp13 = Column(DECIMAL(14, 2))
+
+    ide_trab_id = Column(Integer, ForeignKey("ide_trabs.id"))
+    ideTrab = relationship("IdeTrab", back_populates="calcTribs")
+    infoCRContrib = relationship("InfoCRContrib", back_populates="calcTrib", cascade="all, delete-orphan")
+
+
+class InfoCRContrib(Base):
+    __tablename__ = "info_cr_contribs"
+    id = Column(Integer, primary_key=True, index=True)
+    tpCR = Column(Integer)
+    vrCR = Column(DECIMAL(14, 2))
+    descrRec = Column(String, nullable=True) # Added from frontend
+
+    calc_trib_id = Column(Integer, ForeignKey("calc_tribs.id"))
+    calcTrib = relationship("CalcTrib", back_populates="infoCRContrib")
+
+
+class InfoCRIRRF(Base):
+    __tablename__ = "info_crirfs"
+    id = Column(Integer, primary_key=True, index=True)
+    tpCR = Column(Integer)
+    vrCR = Column(DECIMAL(14, 2))
+    vrCR13 = Column(DECIMAL(14, 2))
+
+    ide_trab_id = Column(Integer, ForeignKey("ide_trabs.id"))
+    ideTrab = relationship("IdeTrab", back_populates="infoCRIRRFs")
+
+    infoIR = relationship("InfoIR", uselist=False, back_populates="infoCRIRRF", cascade="all, delete-orphan")
+    infoRRA = relationship("InfoRRA", uselist=False, back_populates="infoCRIRRF", cascade="all, delete-orphan")
+    dedDepen = relationship("DedDepen", uselist=False, back_populates="infoCRIRRF", cascade="all, delete-orphan")
+    penAlim = relationship("PenAlim", uselist=False, back_populates="infoCRIRRF", cascade="all, delete-orphan")
+    infoProcRet = relationship("InfoProcRet", uselist=False, back_populates="infoCRIRRF", cascade="all, delete-orphan")
+
+
+class InfoIR(Base):
+    __tablename__ = "info_irs"
+    id = Column(Integer, primary_key=True, index=True)
+    vrRendTrib = Column(DECIMAL(14, 2), nullable=True)
+    vrRendTrib13 = Column(DECIMAL(14, 2), nullable=True)
+    vrRendMoleGrave = Column(DECIMAL(14, 2), nullable=True)
+    vrRendMoleGrave13 = Column(DECIMAL(14, 2), nullable=True)
+    vrRendIsen65 = Column(DECIMAL(14, 2), nullable=True)
+    vrRendIsen65Dec = Column(DECIMAL(14, 2), nullable=True)
+    vrJurosMora = Column(DECIMAL(14, 2), nullable=True)
+    vrJurosMora13 = Column(DECIMAL(14, 2), nullable=True)
+    vlrRendIsenNTrib = Column(DECIMAL(14, 2), nullable=True)
+    descRedimentolsenNTrib = Column(String, nullable=True)
+    vrPrevOficial = Column(DECIMAL(14, 2), nullable=True)
+    vrPrevOficial13 = Column(DECIMAL(14, 2), nullable=True)
+
+    info_crirrf_id = Column(Integer, ForeignKey("info_crirfs.id"))
+    infoCRIRRF = relationship("InfoCRIRRF", back_populates="infoIR")
+    rendIsen0561 = relationship("RendIsen0561", uselist=False, back_populates="infoIR", cascade="all, delete-orphan")
+
+
+class RendIsen0561(Base):
+    __tablename__ = "rend_isen0561s"
+    id = Column(Integer, primary_key=True, index=True)
+    vlrDiarias = Column(DECIMAL(14, 2), nullable=True)
+    vlrAjudaCusto = Column(DECIMAL(14, 2), nullable=True)
+    vlrindResContrato = Column(DECIMAL(14, 2), nullable=True)
+    vlrAbonoPec = Column(DECIMAL(14, 2), nullable=True)
+    vlrAuxMoradia = Column(DECIMAL(14, 2), nullable=True)
+
+    info_ir_id = Column(Integer, ForeignKey("info_irs.id"))
+    infoIR = relationship("InfoIR", back_populates="rendIsen0561")
+
+
+class InfoRRA(Base):
+    __tablename__ = "info_rras"
+    id = Column(Integer, primary_key=True, index=True)
+    descRRA = Column(String, nullable=True)
+    qtdMesesRRA = Column(Integer, nullable=True)
+
+    info_crirrf_id = Column(Integer, ForeignKey("info_crirfs.id"))
+    infoCRIRRF = relationship("InfoCRIRRF", back_populates="infoRRA")
+
+    despProcJud = relationship("DespProcJud", uselist=False, back_populates="infoRRA", cascade="all, delete-orphan")
+    ideAdv = relationship("IdeAdv", back_populates="infoRRA", cascade="all, delete-orphan") # Can be multiple
+
+
+class DespProcJud(Base):
+    __tablename__ = "desp_proc_juds"
+    id = Column(Integer, primary_key=True, index=True)
+    vlrDespCustas = Column(DECIMAL(14, 2), nullable=True)
+    vlrDespAdvogados = Column(DECIMAL(14, 2), nullable=True)
+
+    info_rra_id = Column(Integer, ForeignKey("info_rras.id"))
+    infoRRA = relationship("InfoRRA", back_populates="despProcJud")
+
+
+class IdeAdv(Base):
+    __tablename__ = "ide_advs"
+    id = Column(Integer, primary_key=True, index=True)
+    tpInsc = Column(Integer)
+    nrlnsc = Column(String)
+    vlrAdv = Column(DECIMAL(14, 2), nullable=True)
+
+    info_rra_id = Column(Integer, ForeignKey("info_rras.id"))
+    infoRRA = relationship("InfoRRA", back_populates="ideAdv")
+
+
+class DedDepen(Base):
+    __tablename__ = "ded_depens"
+    id = Column(Integer, primary_key=True, index=True)
+    tpRend = Column(Integer)
+    cpfDep = Column(String)
+    vlrDeducao = Column(DECIMAL(14, 2))
+    codSusp = Column(String, nullable=True)
+
+    info_crirrf_id = Column(Integer, ForeignKey("info_crirfs.id"))
+    infoCRIRRF = relationship("InfoCRIRRF", back_populates="dedDepen")
+
+
+class PenAlim(Base):
+    __tablename__ = "pen_alims"
+    id = Column(Integer, primary_key=True, index=True)
+    tpRend = Column(Integer)
+    cpfDep = Column(String)
+    vlrPensao = Column(DECIMAL(14, 2))
+    codSusp = Column(String, nullable=True)
+
+    info_crirrf_id = Column(Integer, ForeignKey("info_crirfs.id"))
+    infoCRIRRF = relationship("InfoCRIRRF", back_populates="penAlim")
+
+
+class InfoProcRet(Base):
+    __tablename__ = "info_proc_rets"
+    id = Column(Integer, primary_key=True, index=True)
+    tpProcRet = Column(Integer)
+    nrProcRet = Column(String)
+    codSusp = Column(String, nullable=True)
+
+    info_crirrf_id = Column(Integer, ForeignKey("info_crirfs.id"))
+    infoCRIRRF = relationship("InfoCRIRRF", back_populates="infoProcRet")
+    infoValores = relationship("InfoValores", uselist=False, back_populates="infoProcRet", cascade="all, delete-orphan")
+
+
+class InfoValores(Base):
+    __tablename__ = "info_valores"
+    id = Column(Integer, primary_key=True, index=True)
+    indApuracao = Column(Integer)
+    vlrNRetido = Column(DECIMAL(14, 2), nullable=True)
+    vlrDepJud = Column(DECIMAL(14, 2), nullable=True)
+    vlrCmpAnoCal = Column(DECIMAL(14, 2), nullable=True)
+    vlrCmpAnoAnt = Column(DECIMAL(14, 2), nullable=True)
+    vlrRendSusp = Column(DECIMAL(14, 2), nullable=True)
+
+    info_proc_ret_id = Column(Integer, ForeignKey("info_proc_rets.id"))
+    infoProcRet = relationship("InfoProcRet", back_populates="infoValores")
+    dedSusp = relationship("DedSusp", back_populates="infoValores", cascade="all, delete-orphan")
+
+
+class DedSusp(Base):
+    __tablename__ = "ded_susps"
+    id = Column(Integer, primary_key=True, index=True)
+    indTpDeducao = Column(Integer)
+    vlrDedSusp = Column(DECIMAL(14, 2), nullable=True)
+    codSusp = Column(String, nullable=True)
+
+    info_valores_id = Column(Integer, ForeignKey("info_valores.id"))
+    infoValores = relationship("InfoValores", back_populates="dedSusp")
+    benefPen = relationship("BenefPen", back_populates="dedSusp", cascade="all, delete-orphan")
+
+
+class BenefPen(Base):
+    __tablename__ = "benef_pens"
+    id = Column(Integer, primary_key=True, index=True)
+    cpfDep = Column(String)
+    vlrDepenSusp = Column(DECIMAL(14, 2), nullable=True)
+    codSusp = Column(String, nullable=True)
+
+    ded_susp_id = Column(Integer, ForeignKey("ded_susps.id"))
+    dedSusp = relationship("DedSusp", back_populates="benefPen")
+
+
+class InfoIRComplem(Base):
+    __tablename__ = "info_ir_complems"
+    id = Column(Integer, primary_key=True, index=True)
+    dtLaudo = Column(Date, nullable=True)
+
+    ide_trab_id = Column(Integer, ForeignKey("ide_trabs.id"))
+    ideTrab = relationship("IdeTrab", back_populates="infoIRComplem")
+    infoDep = relationship("InfoDep", back_populates="infoIRComplem", cascade="all, delete-orphan")
+
+
+class InfoDep(Base):
+    __tablename__ = "info_deps"
+    id = Column(Integer, primary_key=True, index=True)
+    cpfDep = Column(String)
+    dtNascto = Column(Date)
+    nome = Column(String)
+    depIRRF = Column(String)
+    tpDep = Column(Integer, ForeignKey("tipo_depen.id"))
+    descrDep = Column(String, nullable=True)
+
+    tipoDepen = relationship("TipoDepen")
+
+    info_ir_complem_id = Column(Integer, ForeignKey("info_ir_complems.id"))
+    infoIRComplem = relationship("InfoIRComplem", back_populates="infoDep")
+
+# Models for authentication and other tables from the original file
+class User(Base):
+    __tablename__ = "users"
+    id = Column(Integer, primary_key=True, index=True)
+    username = Column(String, unique=True, index=True)
+    hashed_password = Column(String)
+    role = Column(String, default='user')
+    disabled = Column(Boolean, default=False)
+
+class tabCRPrev(Base):
+    __tablename__ = "tabCRPrev"
+    id = Column(Integer, primary_key=True, index=True)
+    tpCRcod = Column(String(6))
+    descricaoCR = Column(String(140))
+
+class TipoDepen(Base):
+    __tablename__ = "tipo_depen"
+    id = Column(Integer, primary_key=True, index=True)
+    descricao = Column(String)
+
+class Cnae(Base):
+    __tablename__ = 'cnae'
+    codcnae = Column(String(7), nullable=False)
+    cnae_org = Column(String(9))
+    codfpas = Column(String(3), nullable=False)
+    rat = Column(DECIMAL(5, 4), nullable=False)
+    descr_ativ = Column(String(200))
+    
+    __table_args__ = (
+        PrimaryKeyConstraint('codcnae', 'codfpas', name='pk_cnae_fpas'),
+    )
+
+class Fpas(Base):
+    __tablename__ = 'fpas'
+    id = Column(Integer, primary_key=True, autoincrement=True) # Adicionado id como PK
+    codfpas = Column(String(3), nullable=False)
+    tipo_contribuicao = Column(String(70), nullable=False)
+    percentual = Column(DECIMAL(5, 4), nullable=False)
+    cod_receita = Column(String(6), nullable=False)
+    cod_terc = Column(String(4))
+    ini_per = Column(Date)
+    fim_per = Column(Date)
+    coop = Column(String(1), nullable=False)
+    op_port = Column(String(1), nullable=False)
+    se_pf = Column(String(1), nullable=False)
+    pj = Column(String(1), nullable=False)
+    agro = Column(String(1), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint('codfpas', 'tipo_contribuicao', 'cod_terc', 'coop',
+                         'op_port', 'se_pf', 'pj', 'agro', name='uq_fpas_comp'),
+    )
+
+class Gilrat(Base):
+    __tablename__ = 'gilrat'
+    codtp = Column(String(2), primary_key=True, nullable=False)
+    tpempresa = Column(String(150))
+    codreceita = Column(String(7))
+
+class Fae(Base):
+    __tablename__ = 'fae'
+    id = Column(String(2), primary_key=True, nullable=False)
+    aliquota = Column(DECIMAL(5, 4), nullable=False)
+    descricao = Column(String(100), nullable=False)
+
+class AjusteGilrat(Base):
+    __tablename__ = 'ajuste_gilrat'
+    ano = Column(Integer, nullable=False)
+    percentual = Column(DECIMAL(5, 4), nullable=False)
+    cpffuncionario = Column(String(11), nullable=False)
+
+    __table_args__ = (
+        PrimaryKeyConstraint('ano', 'cpffuncionario'),
+    )
+
+class CodReceitaINSS(Base):
+    __tablename__ = 'cod_receita_inss'
+    id = Column(String(2), primary_key=True, nullable=False)
+    cod_receita = Column(String(6), nullable=False)
+    descricao = Column(String(200))

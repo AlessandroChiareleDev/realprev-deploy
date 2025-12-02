@@ -1,0 +1,40 @@
+tpCRcod;descricao
+113851;CP patronal a cargo da empresa sobre a remuneração do segurado empregado ou trabalhador avulso
+164651;CP GILRAT a cargo da empresa sobre a remuneração do segurado empregado ou trabalhador avulso
+114151;CP para financiamento de aposentadoria especial a cargo da empresa sobre a remuneração do segurado empregado ou trabalhador avulso
+113852;CP adicional a cargo das instituiçoes financeiras sobre a remuneração do segurado empregado ou trabalhador avulso
+113854;CP patronal a cargo da empresa sobre a remuneração do segurado contribuinte individual
+114155;CP para financiamento de aposentadoria especial a cargo da empresa sobre a remuneração do segurado contribuinte individual
+113855;CP adicional a cargo das instituiçoes financeiras sobre a remuneração do segurado contribuinte individual
+113858;CP patronal a cargo do empregador doméstico sobre a remuneração do segurado empregado doméstico
+164659;CP GILRAT a cargo do empregador doméstico sobre a remuneração do segurado empregado doméstico
+113857;CP patronal a cargo do Microempreendedor - MEI sobre a remuneração do segurado empregado
+113853;CP patronal a cargo da empresa SIMPLES com atividade concomitante sobre a remuneração do segurado empregado ou trabalhador avulso
+164652;CP GILRAT a cargo da empresa SIMPLES com atividade concomitante sobre a remuneração do segurado empregado ou trabalhador avulso
+114152;CP adicional GILRAT a cargo da empresa SIMPLES com atividade concomitante sobre a remuneração do segurado empregado ou trabalhador avulso
+113856;CP patronal a cargo da empresa SIMPLES com atividade concomitante sobre a remuneração do segurado contribuinte individual
+117051;Salário-Educação a cargo da empresa sobre a remuneração do segurado empregado ou trabalhador avulso
+117651;Incra a cargo da empresa sobre a remuneração do segurado empregado ou trabalhador avulso
+117652;Incra (FPAS 531/795/825) a cargo da empresa sobre a remuneração do segurado empregado ou trabalhador avulso
+118151;Senai a cargo da empresa sobre a remuneração do segurado empregado ou trabalhador avulso
+118451;Sesi a cargo da empresa sobre a remuneração do segurado empregado ou trabalhador avulso
+119151;Senac a cargo da empresa sobre a remuneração do segurado empregado ou trabalhador avulso
+119651;Sesc a cargo da empresa sobre a remuneração do segurado empregado ou trabalhador avulso
+120051;Sebrae a cargo da empresa sobre a remuneração do segurado empregado ou trabalhador avulso
+120052;Sebrae (FPAS 566/574/647) a cargo da empresa sobre a remuneração do segurado empregado ou trabalhador avulso
+120551;FDEPM a cargo da empresa sobre a remuneração do segurado empregado ou trabalhador avulso
+120951;Fundo Aeroviário a cargo da empresa sobre a remuneração do segurado empregado ou trabalhador avulso
+121353;Senar a cargo da empresa sobre a remuneração do segurado empregado ou trabalhador avulso
+121851;Sest a cargo da empresa sobre a remuneração do segurado empregado ou trabalhador avulso
+121852;Sest a cargo do trabalhador (descontado pela empresa) sobre a remuneração do segurado transportador autônomo
+122151;Senat a cargo da empresa sobre a remuneração do segurado empregado ou trabalhador avulso
+122152;Senat a cargo do trabalhador (descontado pela empresa) sobre a remuneração do segurado transportador autônomo
+122551;Sescoop a cargo da empresa sobre a remuneração do segurado empregado ou trabalhador avulso
+108251;CP do segurado empregado e trabalhador avulso
+108252;CP do segurado empregado contratado por curto prazo - Lei 11.718/2009
+108253;CP do segurado empregado doméstico
+108254;CP do segurado empregado contratado por curto prazo por empregador segurado especial - Lei 11.718/2009
+108255;CP do segurado empregado contratado por empregador segurado especial
+108257;CP do segurado empregado contratado por empregador MEI
+109951;CP do segurado contribuinte individual - 11%
+109952;CP do segurado contribuinte individual - 20%

@@ -1,0 +1,28 @@
+O Processo Completo de Salvamento
+O fluxo para salvar dados de um formulário em uma tabela de banco de dados é o seguinte:
+
+1)Funções no Front-end (React)
+A sua função handleSave precisa fazer uma requisição HTTP para um servidor (o seu Back-end), enviando os dados do formulário (formData) que você deseja salvar.
+
+2)Back-end (Servidor)
+O ponto mais crucial é que o salvamento em uma tabela de banco de dados não pode ser feito diretamente pelo código React (Front-end). Você precisa de um código rodando em um servidor (o Back-end).
+O Back-end é responsável por:
+Receber a requisição HTTP (POST) do seu handleSave.
+Validar e processar os dados recebidos.
+Conectar-se ao seu banco de dados (ex: MySQL, PostgreSQL, MongoDB).
+Executar uma consulta de Inserção (INSERT) na tabela do banco de dados, usando os dados que vieram do formulário.
+
+3) O Back-end interagir com o Banco de Dados para salvar os dados nas tabelas.
+
+4) Para fazer o salvamento funcionar
+4.1) Criar/Configurar um Back-end que possua uma rota (endpoint), por exemplo, /api/salvar-dados, que aceite requisições POST.
+4.2) Implementar a lógica no Back-end para receber os dados, se conectar ao banco e executar o comando INSERT.
+4.3) Atualizar a função handleSave no React para que ela faça uma requisição POST para essa rota do Back-end.
+
+Atualmente ele se apresenta no MainForm.js desta forma:
+			<div className="button-group">
+                <button type="button" className="submit-button" onClick={handleSave}>Salvar</button>
+            </div>
+            {message && <p>{message}</p>}
+            {isConsultaModalOpen && <ConsultaTributosModal data={formData.calculoTributos} onClose={toggleConsultaModal} />}
+        </div>

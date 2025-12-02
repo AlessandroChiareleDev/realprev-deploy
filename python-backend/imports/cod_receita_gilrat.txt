@@ -1,0 +1,5 @@
+"codtp","tp_empresa","codreceita"
+"01","CP GILRAT a cargo da empresa sobre a remuneração do segurado empregado ou trabalhador avulso","164651"
+"02","CP GILRAT a cargo do empregador doméstico sobre a remuneração do segurado empregado doméstico","164659"
+"03","CP GILRAT a cargo da empresa SIMPLES com atividade concomitante sobre a remuneração do segurado empregado ou trabalhador avulso","164652"
+"04","CP adicional GILRAT a cargo da empresa SIMPLES com atividade concomitante sobre a remuneração do segurado empregado ou trabalhador avulso","114152"

@@ -1,0 +1,228 @@
+.App {
+  text-align: center;
+}
+
+.App-header {
+  background-color: #282c34;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(10px + 2vmin);
+  color: white;
+}
+
+.form-container {
+  background-color: rgba(255, 255, 255, 0.9);
+  padding: 20px;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  color: #333;
+  width: 80%;
+  max-width: 1400px;
+  margin: 20px auto;
+  text-align: left;
+  font-size: 12px;
+}
+
+.form-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  text-align: center;
+  font-weight: bold;
+  font-size: 35px;
+  color: #0000cc;
+  text-shadow: 2px 2px 4px #000000;  
+}
+
+.form-title img {
+  height: 50px;
+  width: auto;
+}
+
+.form-group {
+  margin-bottom: 15px;
+  display: flex;
+  gap:15px;
+  flex-direction: column;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  flex-basis: 23%;
+  flex-wrap: wrap;
+ }
+
+.form-group label {
+  margin-bottom: 5px;
+  font-weight: bold;
+  color: #333;
+  min-width: 200px;
+}
+
+.form-group input,
+.form-group textarea,
+.form-group select {
+  width: 100%;
+  padding: 6px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  box-sizing: border-box;
+  height: 32px;
+  margin: 0;
+  box-sizing: border-box;
+}
+
+textarea.form-input {
+  height: auto;
+  resize: vertical;
+  width: 100%;
+}
+
+fieldset {
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  padding: 15px;
+  margin-bottom: 20px;
+  background-color: transparent;
+  box-sizing: border-box;
+}
+
+legend {
+  color: #0000cc; 
+  font-weight: bold;
+  font-size: 1.3em; 
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding-right: 10px; /* Adiciona um pouco de espaço a direita do texto da legenda */
+}
+
+.form-row {
+  display: flex;
+  column-gap: 25px;
+  row-gap: 20px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.form-item {
+    
+    flex: 0 0 calc(16.666% - 20.83px);
+	min-width: 0;
+	
+}	
+
+.form-item-small {
+ 
+	flex: 0 0 calc(16.666% - 20.83px);
+	min-width: 0;
+}
+
+.form-item-full {
+	
+	flex: 0 0 100%;
+}  
+
+.gradient-button {
+    /*background: linear-gradient(to right, #87CEFA, #FFFF00, #FA8072); /* Light Blue, Yellow, Salmon */
+	background: linear-gradient(to right, #87CEFA, #FFFFFF, #87CEFA);
+    border: none;
+    border-radius: 5px;
+    color: #0000cc;
+    padding: 8px 15px;
+    cursor: pointer;
+    font-weight: bold;
+    font-size: 1em;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+    transition: all 0.3s ease;
+    position: relative;
+    overflow: hidden;
+    z-index: 1;
+}
+
+.gradient-button:hover {
+    box-shadow: 0 6px 8px rgba(0, 0, 0, 0.15);
+    transform: translateY(-2px);
+}
+
+.gradient-button:active {
+    box-shadow: 0 2px 3px rgba(0, 0, 0, 0.1);
+    transform: translateY(0);
+}
+
+.modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: rgba(0, 0, 0, 0.5);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 1000;
+}
+
+.modal-content {
+    background-color: white;
+    padding: 20px;
+    border-radius: 8px;
+    width: 80%;
+    max-width: 1000px;
+    max-height: 80vh;
+    overflow-y: auto;
+}
+
+.modal-close-button {
+    float: right;
+    background: #ff4d4d;
+    color: white;
+    border: none;
+    border-radius: 4px;
+    padding: 5px 10px;
+    cursor: pointer;
+}
+
+.modal-body {
+    margin-top: 20px;
+}
+
+.modal-body table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.modal-body th, .modal-body td {
+    border: 1px solid #ddd;
+    padding: 8px;
+    text-align: left;
+}
+
+.modal-body th {
+    background-color: #f2f2f2;
+}
+
+.modal-body ul {
+    padding-left: 20px;
+    margin: 0;
+}
+
+.App {
+  text-align: center;
+}
+
+.login-container {
+  max-width: 100px !important;
+  position: fixed !important;
+  bottom: 50px !important;		/*bottom: 20px !important;*/
+  right: 110px !important;		/*right: 20px !important;*/
+  left: auto !important;
+  margin: 0 !important;
+}
