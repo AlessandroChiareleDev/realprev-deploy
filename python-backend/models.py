@@ -1,3 +1,4 @@
+from decimal import Decimal
 from sqlalchemy import (
     Column,
     Integer,
@@ -10,10 +11,12 @@ from sqlalchemy import (
     Date,
     PrimaryKeyConstraint, # Adicionado
     UniqueConstraint, # Adicionado
-    Index # Adicionado
+    Index, # Adicionado
+    Enum
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, foreign
 from . import database
+from datetime import datetime
 
 # This file will contain all the SQLAlchemy models, correctly structured
 # to match the form data and the database schema we reverse-engineered
@@ -85,7 +88,9 @@ class IdeTrab(database.Base):
     calcTribs = relationship("CalcTrib", back_populates="ideTrab", cascade="all, delete-orphan")
     infoCRIRRFs = relationship("InfoCRIRRF", back_populates="ideTrab", cascade="all, delete-orphan")
     infoIRComplem = relationship("InfoIRComplem", uselist=False, back_populates="ideTrab", cascade="all, delete-orphan")
-
+    parcelamentos = relationship("parcelamento", primaryjoin="IdeTrab.cpfTrab == foreign(parcelamento.cpf)", backref="ideTrab", cascade="all, delete-orphan")
+    ajuste_gilrat = relationship("AjusteGilrat", primaryjoin="IdeTrab.cpfTrab == foreign(AjusteGilrat.cpffuncionario)", backref="ideTrab", cascade="all, delete-orphan")
+    result_calcs = relationship("ResultCalc", primaryjoin="IdeTrab.cpfTrab == foreign(ResultCalc.cpf)", backref="ideTrab", cascade="all, delete-orphan")
 
 class CalcTrib(database.Base):
     __tablename__ = "calc_tribs"
@@ -93,6 +98,8 @@ class CalcTrib(database.Base):
     perRef = Column(String)
     vrBcCpMensal = Column(DECIMAL(14, 2))
     vrBcCp13 = Column(DECIMAL(14, 2))
+    vrinss = Column(DECIMAL(14,2))
+    vrinss13  = Column(DECIMAL(14,2))
 
     ide_trab_id = Column(Integer, ForeignKey("ide_trabs.id"))
     ideTrab = relationship("IdeTrab", back_populates="calcTribs")
@@ -292,13 +299,29 @@ class InfoDep(database.Base):
     infoIRComplem = relationship("InfoIRComplem", back_populates="infoDep")
 
 # Models for authentication and other tables from the original file
+import enum
+
+class RoleEnum(enum.Enum):
+    admin = "admin"
+    operador = "operador"
+    consulta = "consulta"
+    user = "user"
+
 class User(database.Base):
     __tablename__ = "users"
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String, unique=True, index=True)
     hashed_password = Column(String)
-    role = Column(String, default='user')
+    role = Column(Enum(RoleEnum), default=RoleEnum.user)
     disabled = Column(Boolean, default=False)
+    force_password_change = Column(Boolean, default=False)
+
+class UserLog(database.Base):
+    __tablename__ = "user_logs"
+    id = Column(Integer, primary_key=True, index=True)
+    username = Column(String, index=True)
+    timestamp = Column(DateTime, default=datetime.utcnow)
+    action = Column(String)
 
 class tabCRPrev(database.Base):
     __tablename__ = "tabCRPrev"
@@ -341,7 +364,7 @@ class Fpas(database.Base):
     agro = Column(String(1), nullable=False)
 
     __table_args__ = (
-        UniqueConstraint('codfpas', 'tipo_contribuicao', 'cod_terc', 'coop',
+        UniqueConstraint('codfpas', 'tipo_contribuicao', 'percentual', 'cod_receita', 'cod_terc', 'coop',
                          'op_port', 'se_pf', 'pj', 'agro', name='uq_fpas_comp'),
     )
 
@@ -376,44 +399,44 @@ class CodReceitaINSS(database.Base):
 class ResultCalc(database.Base):
     __tablename__ = 'ResultCalc'
 
-    cpf = Column(String)
-    proceso = Column(String)
-    periodo = Column(Date)
-    basecal = Column(DECIMAL(10, 2))
-    basecaldec = Column(DECIMAL(10, 2))
-    insscal = Column(DECIMAL(10, 2))
-    inssdec = Column(DECIMAL(10, 2))
-    insstotal = Column(DECIMAL(10,2))
+    cpf = Column(String, primary_key=True)
+    proceso = Column(String, primary_key=True)
+    periodo = Column(Date, primary_key=True)
+    basecal = Column(DECIMAL(10, 2), default=Decimal("0.00"))
+    basecaldec = Column(DECIMAL(10, 2), default=Decimal("0.00"))
+    insscal = Column(DECIMAL(10, 2), default=Decimal("0.00"))
+    inssdec = Column(DECIMAL(10, 2), default=Decimal("0.00"))
+    insstotal = Column(DECIMAL(10,2), default=Decimal("0.00"))
     codreceitainss = Column(String(6))
-    gilrat = Column(DECIMAL(5, 4))
+    gilrat = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     codreceitagilrat = Column(String(6))
-    contribpatronal = Column(DECIMAL(5, 4))
+    contribpatronal = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     contribpatrondecreceita = Column(String(6))
-    saleduc = Column(DECIMAL(5, 4))
+    saleduc = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     saleducreceita = Column(String(6))
-    incra = Column(DECIMAL(5, 4))
+    incra = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     incrareceita = Column(String(6))
-    senai = Column(DECIMAL(5, 4))
+    senai = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     senaireceita = Column(String(6))
-    sesi = Column(DECIMAL(5, 4))
+    sesi = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     sesireceita = Column(String(6))
-    sebrae = Column(DECIMAL(5, 4))
+    sebrae = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     sebraireceita = Column(String(6))
-    senac = Column(DECIMAL(5, 4))
+    senac = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     senacreceita = Column(String(6))
-    sesc = Column(DECIMAL(5, 4))
+    sesc = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     sescreceita = Column(String(6))
-    dpc = Column(DECIMAL(5,4))
+    dpc = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     dpcreceita = Column(String(6))
-    fundaerov = Column(DECIMAL(5, 4))
+    fundaerov = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     fundaerocreceita = Column(String(6))
-    sest = Column(DECIMAL(5, 4))
+    sest = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     sestreceita = Column(String(6))
-    senat = Column(DECIMAL(5, 4))
+    senat = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     senatreceita = Column(String(6))
-    senar = Column(DECIMAL(5, 4))
+    senar = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     senarreceita = Column(String(6))
-    sescoop = Column(DECIMAL(5, 4))
+    sescoop = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     sescoopreceita = Column(String(6))
 
     __table_args__ = (
@@ -471,46 +494,46 @@ class ResultCalc(database.Base):
 
 class parcelamento(database.Base):
     __tablename__ = 'parcelamento'
-    parcela = Column(Integer, nullable=False)
-    mesano_pagto = Column(Date)
-    cpf = Column(String)
-    proceso = Column(String)
-    periodo = Column(Date)
-    basecal = Column(DECIMAL(10, 2))
-    basecaldec = Column(DECIMAL(10, 2))
-    insscal = Column(DECIMAL(10, 2))
-    inssdec = Column(DECIMAL(10, 2))
-    insstotal = Column(DECIMAL(10,2))
+    parcela = Column(Integer, nullable=False, primary_key=True)
+    mesano_pagto = Column(Date, primary_key=True)
+    cpf = Column(String, primary_key=True)
+    proceso = Column(String, primary_key=True)
+    periodo = Column(Date, primary_key=True)
+    basecal = Column(DECIMAL(10, 2), default=Decimal("0.00"))
+    basecaldec = Column(DECIMAL(10, 2), default=Decimal("0.00"))
+    insscal = Column(DECIMAL(10, 2), default=Decimal("0.00"))
+    inssdec = Column(DECIMAL(10, 2), default=Decimal("0.00"))
+    insstotal = Column(DECIMAL(10,2), default=Decimal("0.00"))
     codreceitainss = Column(String(6))
-    gilrat = Column(DECIMAL(5, 4))
+    gilrat = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     codreceitagilrat = Column(String(6))
-    contribpatronal = Column(DECIMAL(5, 4))
+    contribpatronal = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     contribpatrondecreceita = Column(String(6))
-    saleduc = Column(DECIMAL(5, 4))
+    saleduc = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     saleducreceita = Column(String(6))
-    incra = Column(DECIMAL(5, 4))
+    incra = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     incrareceita = Column(String(6))
-    senai = Column(DECIMAL(5, 4))
+    senai = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     senaireceita = Column(String(6))
-    sesi = Column(DECIMAL(5, 4))
+    sesi = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     sesireceita = Column(String(6))
-    sebrae = Column(DECIMAL(5, 4))
+    sebrae = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     sebraireceita = Column(String(6))
-    senac = Column(DECIMAL(5, 4))
+    senac = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     senacreceita = Column(String(6))
-    sesc = Column(DECIMAL(5, 4))
+    sesc = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     sescreceita = Column(String(6))
-    dpc = Column(DECIMAL(5,4))
+    dpc = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     dpcreceita = Column(String(6))
-    fundaerov = Column(DECIMAL(5, 4))
+    fundaerov = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     fundaerocreceita = Column(String(6))
-    sest = Column(DECIMAL(5, 4))
+    sest = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     sestreceita = Column(String(6))
-    senat = Column(DECIMAL(5, 4))
+    senat = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     senatreceita = Column(String(6))
-    senar = Column(DECIMAL(5, 4))
+    senar = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     senarreceita = Column(String(6))
-    sescoop = Column(DECIMAL(5, 4))
+    sescoop = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     sescoopreceita = Column(String(6))
 
     __table_args__ = (
@@ -566,4 +589,4 @@ class parcelamento(database.Base):
                 f"senar={fmt(self.senar)}, "
                 f"senarreceita='{self.senarreceita}', "
                 f"sescoop={fmt(self.sescoop)}, "
-                f"sescoopreceita='{self.sescoopreceita}')>")	
+                f"sescoopreceita='{self.sescoopreceita}')>")

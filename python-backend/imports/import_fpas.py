@@ -53,7 +53,7 @@ def import_fpas_data():
                     pj = row[10].strip()
                     agro = row[11].strip()
                     
-                    key = (codfpas, tipo_contribuicao, cod_terc, coop, op_port, se_pf, pj, agro)
+                    key = (codfpas, tipo_contribuicao, percentual_decimal, cod_receita, cod_terc, coop, op_port, se_pf, pj, agro)
                     if key in seen_keys:
                         print(f"Aviso na linha {i+2}: Linha duplicada no CSV, ignorada: {row}")
                         continue
@@ -63,6 +63,8 @@ def import_fpas_data():
                     existing_fpas = db.query(Fpas).filter(
                         Fpas.codfpas == codfpas,
                         Fpas.tipo_contribuicao == tipo_contribuicao,
+                        Fpas.percentual == percentual_decimal,
+                        Fpas.cod_receita == cod_receita,
                         Fpas.cod_terc == cod_terc,
                         Fpas.coop == coop,
                         Fpas.op_port == op_port,

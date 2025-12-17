@@ -1,4 +1,0 @@
-//linha 1128                        <InputField label="Código de Suspensão" name="codSusp" section="dedDepen" value={formData.dedDepen.codSusp} onChange={handleInputChange} />
-//linha 1151                        <InputField label="Código de Suspensão" name="codSusp" section="penAlim" value={formData.penAlim.codSusp} onChange={handleInputChange} />
-//linha 1218                                            <InputField label="Cód. Suspensão" name="codSusp" section="dedSusp" index={index} value={ded.codSusp} onChange={handleInputChange} />
-//linha 1239                                            <InputField label="Cód. Suspensão" name="codSusp" section="benefPen" index={index} value={benef.codSusp} onChange={handleInputChange} />

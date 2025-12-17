@@ -5,6 +5,7 @@ from . import import_ajuste_gilrat
 from . import import_cod_receita_inss
 from . import import_fae
 from . import import_tipo_depen
+from . import import_tabCRPrev
 from .. import models
 from ..database import engine, Base
 
@@ -24,6 +25,7 @@ def run_all_imports():
     results.append(import_cod_receita_inss.import_cod_receita_inss_data())
     results.append(import_fae.import_fae_data())
     results.append(import_tipo_depen.import_tipo_depen_data())
+    results.append(import_tabCRPrev.import_data())
 
     for r in results:
         print(r)

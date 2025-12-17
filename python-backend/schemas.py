@@ -1,7 +1,7 @@
 from pydantic import BaseModel, ConfigDict
 from typing import Optional, List
 from datetime import date
-
+from .models import RoleEnum
 
 # This config allows Pydantic to create models from ORM objects
 orm_config = ConfigDict(from_attributes=True)
@@ -14,6 +14,7 @@ class IdeEmpregadorCreate(BaseModel):
     nrinsc: str
     codCNAE: str
     natJur: str
+    fae_id: Optional[str] = None
 
 class EvtContProcCreate(BaseModel):
     tpProc: str
@@ -36,13 +37,59 @@ class InfoCRContribCreate(BaseModel):
 class CalcTribCreate(BaseModel):
     perRef: str
     vrBcCpMensal: str
+    vrinss: str
     vrBcCp13: str
+    vrinss13: str
     infoCRContrib: List[InfoCRContribCreate]
 
-class InfoCRIRRFCreate(BaseModel):
-    tpCR: str
-    vrCR: str
-    vrCR13: str
+class RendIsen0561Create(BaseModel):
+    vlrDiarias: str
+    vlrAjudaCusto: str
+    vlrindResContrato: str
+    vlrAbonoPec: str
+    vlrAuxMoradia: str
+
+class DespProcJudCreate(BaseModel):
+    vlrDespCustas: str
+    vlrDespAdvogados: str
+
+class IdeAdvCreate(BaseModel):
+    tplnsc: str
+    nrlnsc: str
+    vlrAdv: str
+
+class BenefPenCreate(BaseModel):
+    cpfDep: str
+    vlrDepenSusp: str
+
+class DedSuspCreate(BaseModel):
+    indTpDeducao: str
+    vlrDedSusp: str
+    benefPen: List[BenefPenCreate] = []
+
+class InfoValoresCreate(BaseModel):
+    indApuracao: str
+    vlrNRetido: str
+    vlrDepJud: str
+    vlrCmpAnoCal: str
+    vlrCmpAnoAnt: str
+    vlrRendSusp: str
+    dedSusp: List[DedSuspCreate] = []
+
+class InfoProcRetCreate(BaseModel):
+    tpProcRet: str
+    nrProcRet: str
+    infoValores: Optional[InfoValoresCreate] = None
+
+class DedDepenCreate(BaseModel):
+    tpRend: str
+    cpfDep: str
+    vlrDeducao: str
+
+class PenAlimCreate(BaseModel):
+    tpRend: str
+    cpfDep: str
+    vlrPensao: str
 
 class InfoIRCreate(BaseModel):
     vrRendTrib: str
@@ -57,58 +104,25 @@ class InfoIRCreate(BaseModel):
     vrJurosMora13: str
     vlrRendIsenNTrib: str
     descRedimentolsenNTrib: str
+    rendIsen0561: Optional[RendIsen0561Create] = None
 
 class InfoRRACreate(BaseModel):
     descRRA: str
     qtdMesesRRA: str
+    despProcJud: Optional[DespProcJudCreate] = None
+    ideAdv: List[IdeAdvCreate] = []
 
-class DespProcJudCreate(BaseModel):
-    vlrDespCustas: str
-    vlrDespAdvogados: str
+class InfoCRIRRFCreate(BaseModel):
+    tpCR: str
+    vrCR: str
+    vrCR13: str
+    infoIR: Optional[InfoIRCreate] = None
+    infoRRA: Optional[InfoRRACreate] = None
+    dedDepen: Optional[DedDepenCreate] = None
+    penAlim: Optional[PenAlimCreate] = None
+    infoProcRet: Optional[InfoProcRetCreate] = None
 
-class IdeAdvCreate(BaseModel):
-    tplnsc: str
-    nrlnsc: str
-    vlrAdv: str
-
-class RendIsen0561Create(BaseModel):
-    vlrDiarias: str
-    vlrAjudaCusto: str
-    vlrindResContrato: str
-    vlrAbonoPec: str
-    vlrAuxMoradia: str
-
-class DedDepenCreate(BaseModel):
-    tpRend: str
-    cpfDep: str
-    vlrDeducao: str
-
-class PenAlimCreate(BaseModel):
-    tpRend: str
-    cpfDep: str
-    vlrPensao: str
-
-class InfoProcRetCreate(BaseModel):
-    tpProcRet: str
-    nrProcRet: str
-
-class InfoValoresCreate(BaseModel):
-    indApuracao: str
-    vlrNRetido: str
-    vlrDepJud: str
-    vlrCmpAnoCal: str
-    vlrCmpAnoAnt: str
-    vlrRendSusp: str
-
-class DedSuspCreate(BaseModel):
-    indTpDeducao: str
-    vlrDedSusp: str
-
-class BenefPenCreate(BaseModel):
-    cpfDep: str
-    vlrDepenSusp: str
-
-class InfoDepCreate(BaseModel): # Moved this class definition here
+class InfoDepCreate(BaseModel):
     cpfDep: str
     dtNascto: str
     nome: str
@@ -126,21 +140,80 @@ class S2501Create(BaseModel):
     ideTrab: IdeTrabCreate
     calculoTributos: List[CalcTribCreate]
     infoCRIRRF: InfoCRIRRFCreate
-    infoIR: InfoIRCreate
-    infoRRA: InfoRRACreate
-    despProcJud: DespProcJudCreate
-    ideAdv: IdeAdvCreate
-    rendIsen0561: RendIsen0561Create
-    dedDepen: DedDepenCreate
-    penAlim: PenAlimCreate
-    infoProcRet: InfoProcRetCreate
-    infoValores: InfoValoresCreate
-    dedSusp: List[DedSuspCreate]
-    benefPen: List[BenefPenCreate]
     infoIRComplem: InfoIRComplemCreate
+    gilrat_adjustments: Optional[dict] = None
+    result_calcs: Optional[List['ResultCalc']] = None
+    parcelamentos: Optional[List['Parcelamento']] = None
+
+
+class CalculationParameters(BaseModel):
+    has_installment: bool
+    installment_type: Optional[str] = None
+    num_installments: Optional[int] = None
+    per_apur_pgto: Optional[str] = None
+
+class CalculationPreviewRequest(BaseModel):
+    form_data: S2501Create
+    calc_params: CalculationParameters
 
 # --- Schemas for data going TO the frontend (Read Schemas) ---
 # These match the database model types (float, int, etc.)
+
+class TabCRPrev(BaseModel):
+    model_config = orm_config
+    id: int
+    tpCRcod: str
+    descricaoCR: str
+
+class Fae(BaseModel):
+    model_config = orm_config
+    id: str
+    aliquota: float
+    descricao: str
+
+class TipoDepen(BaseModel):
+    model_config = orm_config
+    id: str
+    codigo: str
+    descricao: str
+
+class IdeEmpregador(BaseModel):
+    model_config = orm_config
+    id: int
+    tplnsc: Optional[int] = None
+    nrinsc: Optional[str] = None
+    codCNAE: Optional[str] = None
+    natJur: Optional[str] = None
+    fae_id: Optional[str] = None
+
+class IdeProc(BaseModel):
+    model_config = orm_config
+    id: int
+    nrProc: Optional[str] = None
+    tpProc: Optional[int] = None
+
+class IdeEvento(BaseModel):
+    model_config = orm_config
+    id: int
+    indRetif: Optional[int] = None
+    nrRecibo: Optional[str] = None
+    tpAmb: Optional[int] = None
+    procEmi: Optional[int] = None
+    verProc: Optional[str] = None
+
+class EvtContProc(BaseModel):
+    model_config = orm_config
+    id: int
+    tpProc: Optional[int] = None
+    nrProcTrab: Optional[str] = None
+    perApurPgto: Optional[str] = None
+    ideSeqProc: Optional[str] = None
+    obs: Optional[str] = None
+    perprocini: Optional[str] = None
+    perprocfim: Optional[str] = None
+    ideEmpregador: Optional[IdeEmpregador] = None
+    ideProc: Optional[IdeProc] = None
+    ideEvento: Optional[IdeEvento] = None
 
 class InfoCRContrib(BaseModel):
     model_config = orm_config
@@ -155,6 +228,8 @@ class CalcTrib(BaseModel):
     perRef: Optional[str] = None
     vrBcCpMensal: Optional[float] = None
     vrBcCp13: Optional[float] = None
+    vrinss: Optional[float] = None
+    vrinss13: Optional[float] = None
     infoCRContrib: List[InfoCRContrib] = []
 
 class RendIsen0561(BaseModel):
@@ -268,42 +343,136 @@ class InfoDep(BaseModel):
     dtNascto: Optional[date] = None
     nome: Optional[str] = None
     depIRRF: Optional[str] = None
-    tpDep: Optional[int] = None # Changed from str to int
+    tpDep: Optional[str] = None # Changed from str to int
     descrDep: Optional[str] = None
-    tipoDepen: Optional['TipoDepen'] = None # Added relationship
+    tipoDepen: Optional[TipoDepen] = None # Added relationship
 
 class InfoIRComplem(BaseModel):
     model_config = orm_config
     id: int
     dtLaudo: Optional[date] = None
     infoDep: List[InfoDep] = []
+    
+class ParcelamentoBase(BaseModel):
+    parcela: int
+    mesano_pagto: date
+    cpf: str
+    proceso: str
+    periodo: date
+    basecal: float
+    basecaldec: float
+    insscal: float
+    inssdec: float
+    insstotal: float
+    codreceitainss: Optional[str] = None
+    gilrat: float
+    codreceitagilrat: Optional[str] = None
+    contribpatronal: float
+    contribpatrondecreceita: Optional[str] = None
+    saleduc: float
+    saleducreceita: Optional[str] = None
+    incra: float
+    incrareceita: Optional[str] = None
+    senai: float
+    senaireceita: Optional[str] = None
+    sesi: float
+    sesireceita: Optional[str] = None
+    sebrae: float
+    sebraireceita: Optional[str] = None
+    senac: float
+    senacreceita: Optional[str] = None
+    sesc: float
+    sescreceita: Optional[str] = None
+    dpc: float
+    dpcreceita: Optional[str] = None
+    fundaerov: float
+    fundaerocreceita: Optional[str] = None
+    sest: float
+    sestreceita: Optional[str] = None
+    senat: float
+    senatreceita: Optional[str] = None
+    senar: float
+    senarreceita: Optional[str] = None
+    sescoop: float
+    sescoopreceita: Optional[str] = None
+
+class ParcelamentoCreate(ParcelamentoBase):
+    pass
+
+class Parcelamento(ParcelamentoBase):
+    model_config = orm_config
 
 class IdeTrab(BaseModel):
     model_config = orm_config
     id: int
     cpfTrab: str
     observacao: Optional[str] = None
+    evtContProc: Optional[EvtContProc] = None
     calcTribs: List[CalcTrib] = []
     infoCRIRRFs: List[InfoCRIRRF] = []
     infoIRComplem: Optional[InfoIRComplem] = None
+    ajuste_gilrat: List['AjusteGilrat'] = []
+    result_calcs: List['ResultCalc'] = []
+    parcelamentos: List[Parcelamento] = [] # New field for installment data
+
+class ResultCalc(BaseModel):
+    model_config = orm_config
+    cpf: str
+    proceso: str
+    periodo: date
+    basecal: Optional[float] = None
+    basecaldec: Optional[float] = None
+    insscal: Optional[float] = None
+    inssdec: Optional[float] = None
+    insstotal: Optional[float] = None
+    codreceitainss: Optional[str] = None
+    gilrat: Optional[float] = None
+    codreceitagilrat: Optional[str] = None
+    contribpatronal: Optional[float] = None
+    contribpatrondecreceita: Optional[str] = None
+    saleduc: Optional[float] = None
+    saleducreceita: Optional[str] = None
+    incra: Optional[float] = None
+    incrareceita: Optional[str] = None
+    senai: Optional[float] = None
+    senaireceita: Optional[str] = None
+    sesi: Optional[float] = None
+    sesireceita: Optional[str] = None
+    sebrae: Optional[float] = None
+    sebraireceita: Optional[str] = None
+    senac: Optional[float] = None
+    senacreceita: Optional[str] = None
+    sesc: Optional[float] = None
+    sescreceita: Optional[str] = None
+    dpc: Optional[float] = None
+    dpcreceita: Optional[str] = None
+    fundaerov: Optional[float] = None
+    fundaerocreceita: Optional[str] = None
+    sest: Optional[float] = None
+    sestreceita: Optional[str] = None
+    senat: Optional[float] = None
+    senatreceita: Optional[str] = None
+    senar: Optional[float] = None
+    senarreceita: Optional[str] = None
+    sescoop: Optional[float] = None
+    sescoopreceita: Optional[str] = None
+
+
+class AjusteGilrat(BaseModel):
+    model_config = orm_config
+    ano: int
+    percentual: float
+    cpffuncionario: str
+
+class CalculationPreviewResult(BaseModel):
+    result_calcs: List[ResultCalc]
+    parcelamentos: List[Parcelamento]
 
 # --- Schemas for other models ---
 
-class TabCRPrev(BaseModel):
-    model_config = orm_config
-    id: int
-    tpCRcod: str
-    descricaoCR: str
-
-class TipoDepen(BaseModel):
-    model_config = orm_config
-    id: str
-    codigo: str
-    descricao: str
-
 class UserBase(BaseModel):
     username: str
-    role: str
+    role: RoleEnum
     disabled: Optional[bool] = None
 
 class UserCreate(UserBase):
@@ -317,7 +486,11 @@ class User(UserBase):
 class Token(BaseModel):
     access_token: str
     token_type: str
+    force_password_change: bool = False
 
 class TokenData(BaseModel):
     username: Optional[str] = None
-    role: Optional[str] = None
+    role: Optional[RoleEnum] = None
+
+class PasswordChange(BaseModel):
+    new_password: str

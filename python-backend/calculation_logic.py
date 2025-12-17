@@ -1,14 +1,16 @@
 import os
 import logging
+import calendar
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy import distinct
 from decimal import Decimal, ROUND_HALF_UP
-from datetime import datetime
+from datetime import datetime, date
+from typing import Optional
 
 from . import models
 from .database import SessionLocal, engine
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+# --- Initial Setup ---
 
 def get_db():
     db = SessionLocal()
@@ -17,91 +19,268 @@ def get_db():
     finally:
         db.close()
 
-def calculate_and_store(cpf: str, db: Session):
+def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationParameters', db: Session):
+    """
+    Calculates tributary contributions based on in-memory form data without saving to the database.
+    Returns the calculated results directly.
+    """
+    logging.info("="*50)
+    logging.info(f"[PREVIEW-CALC] INICIANDO CÁLCULO-PRÉVIO PARA CPF: {data.ideTrab.cpfTrab}")
+    
+    cleaned_cpf = "".join(filter(str.isdigit, data.ideTrab.cpfTrab))
+    if not cleaned_cpf:
+        raise ValueError("Invalid CPF provided")
+
+    try:
+        # Get data from the 'data' object instead of DB
+        ide_empregador = data.ideEmpregador
+        evt_cont_proc = data.evtContProc
+        ide_proc_nr = evt_cont_proc.nrProcTrab
+        
+        logging.info(f"[PREVIEW-CALC] >> Empregador. CNAE: {ide_empregador.codCNAE}, FAE ID: {ide_empregador.fae_id}")
+        logging.info(f"[PREVIEW-CALC] >> Processo: {ide_proc_nr}")
+
+        # DB queries for auxiliary data are still needed
+        cleaned_cnae = "".join(filter(str.isdigit, ide_empregador.codCNAE))
+        cnae_data = db.query(models.Cnae).filter(models.Cnae.codcnae == cleaned_cnae).first()
+        if not cnae_data:
+            raise ValueError(f"CNAE data not found for code {cleaned_cnae}")
+        
+        cod_fpas = cnae_data.codfpas
+        rat_original = cnae_data.rat
+        
+        fae_data = db.query(models.Fae).filter(models.Fae.id == ide_empregador.fae_id).first()
+        aliquota_fae = fae_data.aliquota if fae_data else Decimal("0.0000")
+
+        periods = [datetime.strptime(p.perRef, "%m/%Y").date() for p in data.calculoTributos]
+        years_to_calculate = sorted(list({period.year for period in periods}))
+
+        percentual_gilrat_ajustado_por_ano = {}
+        for year in years_to_calculate:
+            percentual_ajuste_str = data.gilrat_adjustments.get(str(year), '1')
+            percentual_ajuste = Decimal(percentual_ajuste_str.replace(',', '.'))
+            
+            gilrat_percentual_final = (rat_original * percentual_ajuste) + aliquota_fae
+            percentual_gilrat_ajustado_por_ano[year] = gilrat_percentual_final.quantize(Decimal("0.000000"), rounding=ROUND_HALF_UP)
+
+        fpas_contribuicoes = db.query(models.Fpas).filter(
+            models.Fpas.codfpas == cod_fpas
+        ).all() # Simplified query for now
+        
+        all_result_calcs = []
+
+        for period in periods:
+            period_str = period.strftime("%m/%Y")
+            
+            calc_trib_period = next((p for p in data.calculoTributos if p.perRef == period_str), None)
+
+            if not calc_trib_period:
+                continue
+
+            vr_bc_cp_mensal = Decimal(str(calc_trib_period.vrBcCpMensal).replace(',','.')) if calc_trib_period.vrBcCpMensal else Decimal("0.00")
+            vr_inss_mensal = Decimal(str(calc_trib_period.vrinss).replace(',','.')) if calc_trib_period.vrinss else Decimal("0.00")
+            vr_bc_cp_13 = Decimal(str(calc_trib_period.vrBcCp13).replace(',','.')) if calc_trib_period.vrBcCp13 else Decimal("0.00")
+            vr_inss_13 = Decimal(str(calc_trib_period.vrinss13).replace(',','.')) if calc_trib_period.vrinss13 else Decimal("0.00")
+            base_calculo_total = vr_bc_cp_mensal + vr_bc_cp_13
+            
+            info_cr_contrib_inss = next((c for c in calc_trib_period.infoCRContrib if c.tpCR == "108201"), None)
+            cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss else ''
+        
+            result = {
+                "cpf": cleaned_cpf,
+                "proceso": ide_proc_nr,
+                "periodo": period.replace(day=1),
+                "basecal": vr_bc_cp_mensal,
+                "basecaldec": vr_bc_cp_13,
+                "insscal": vr_inss_mensal,
+                "inssdec": vr_inss_13,
+                "insstotal": (vr_inss_mensal + vr_inss_13),
+                "codreceitainss": cod_receita_inss
+            }
+        
+            ano_periodo = period.year
+            gilrat_percentual_final = percentual_gilrat_ajustado_por_ano.get(ano_periodo, Decimal("0.0000"))
+            
+            gilrat_valor_monetario = base_calculo_total * gilrat_percentual_final
+            result["gilrat"] = gilrat_valor_monetario.quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
+        
+            gilrat_codtp = cleaned_cnae[0:2]
+            gilrat_rec_data = db.query(models.Gilrat).filter(models.Gilrat.codtp == gilrat_codtp).first()
+            for contribuicao in fpas_contribuicoes:
+                percentual_fpas = contribuicao.percentual / Decimal('100')
+                logging.info(f"[PREVIEW-CALC-DETAIL] Contrib: '{contribuicao.tipo_contribuicao.strip()}', Base: {base_calculo_total}, Percentual (from DB): {contribuicao.percentual}, Percentual (used): {percentual_fpas}")
+                valor_calculado_fpas = base_calculo_total * percentual_fpas
+                
+                mapping = {
+                    'Prev. Social': 'contribpatronal', 'Salário- Educação': 'saleduc', 'Incra': 'incra',
+                    'SENAI': 'senai', 'SESI': 'sesi', 'Sebrae': 'sebrae', 'SENAC': 'senac', 'SESC': 'sesc',
+                    'DPC': 'dpc', 'Fundaerov': 'fundaerov', 'Sest': 'sest', 'Senat': 'senat', 'SENAR': 'senar', 'SESCOOP': 'sescoop'
+                }
+                receita_mapping = {
+                    'Prev. Social': 'contribpatrondecreceita', 'Salário- Educação': 'saleducreceita', 'Incra': 'incrareceita',
+                    'SENAI': 'senaireceita', 'SESI': 'sesireceita', 'Sebrae': 'sebraireceita', 'SENAC': 'senacreceita',
+                    'SESC': 'sescreceita', 'DPC': 'dpcreceita', 'Fundaerov': 'fundaerocreceita', 'Sest': 'sestreceita',
+                    'Senat': 'senatreceita', 'SENAR': 'senarreceita', 'SESCOOP': 'sescoopreceita'
+                }
+                
+                field_name = mapping.get(contribuicao.tipo_contribuicao.strip())
+                receita_field_name = receita_mapping.get(contribuicao.tipo_contribuicao.strip())
+
+                if field_name:
+                    result[field_name] = valor_calculado_fpas.quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
+                if receita_field_name:
+                    result[receita_field_name] = contribuicao.cod_receita or ''
+
+            all_result_calcs.append(result)
+        
+        all_installments = []
+        if params.has_installment:
+            def get_payment_date(start_period: date, month_offset: int) -> date:
+                year = start_period.year
+                month = start_period.month + month_offset
+                while month > 12:
+                    month -= 12
+                    year += 1
+                return date(year, month, 1)
+
+            numeric_fields_to_distribute = [
+                "basecal", "basecaldec", "insscal", "inssdec", "insstotal",
+                "gilrat", "contribpatronal", "saleduc", "incra", "senai", "sesi",
+                "sebrae", "senac", "sesc", "dpc", "fundaerov", "sest", "senat",
+                "senar", "sescoop"
+            ]
+
+            for rc in all_result_calcs:
+                start_date_for_installments = datetime.strptime(params.per_apur_pgto, "%m/%Y").date() if params.per_apur_pgto else rc['periodo']
+                
+                rc_non_numeric_data = {key: rc.get(key) for key in rc if key not in numeric_fields_to_distribute}
+
+                if params.installment_type == 'judicial':
+                    effective_num_installments = params.num_installments if params.num_installments and params.num_installments > 0 else 1
+                    for i in range(effective_num_installments):
+                        new_parcela = {**rc_non_numeric_data, 'parcela': i + 1, 'mesano_pagto': get_payment_date(start_date_for_installments, i)}
+                        for field in numeric_fields_to_distribute:
+                            new_parcela[field] = (rc.get(field, Decimal("0.00")) / effective_num_installments).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
+                        all_installments.append(new_parcela)
+
+                elif params.installment_type == 'cpc916':
+                    effective_num_installments_cpc = params.num_installments if params.num_installments and 1 <= params.num_installments <= 6 else 6
+                    
+                    down_payment_parcela = {**rc_non_numeric_data, 'parcela': 0, 'mesano_pagto': start_date_for_installments}
+                    for field in numeric_fields_to_distribute:
+                        down_payment_parcela[field] = (rc.get(field, Decimal("0.00")) * Decimal("0.30")).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
+                    all_installments.append(down_payment_parcela)
+
+                    for i in range(effective_num_installments_cpc):
+                        new_parcela = {**rc_non_numeric_data, 'parcela': i + 1, 'mesano_pagto': get_payment_date(start_date_for_installments, i + 1)}
+                        for field in numeric_fields_to_distribute:
+                            remaining_70_percent = rc.get(field, Decimal("0.00")) * Decimal("0.70")
+                            new_parcela[field] = (remaining_70_percent / effective_num_installments_cpc).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
+                        all_installments.append(new_parcela)
+        
+        return {"result_calcs": all_result_calcs, "parcelamentos": all_installments}
+
+    except Exception as e:
+        logging.error(f"[PREVIEW-CALC-ERROR] Ocorreu um erro: {e}", exc_info=True)
+        raise e
+
+def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, installment_type: Optional[str] = None, num_installments: Optional[int] = None, per_apur_pgto: Optional[str] = None):
     """
     Calculates and stores the tributary contributions for a given CPF.
     This function will read the necessary data, perform calculations,
     and save the results into the ResultCalc table.
     """
-    logging.info(f"Starting calculation for CPF: {cpf}")
+    logging.info("="*50)
+    logging.info(f"[CALC-STEP] INICIANDO CÁLCULO PARA CPF: {cpf}")
+    logging.info(f"[CALC-STEP] Parâmetros de Parcelamento: has_installment={has_installment}, installment_type={installment_type}, num_installments={num_installments}")
+    
     cleaned_cpf = "".join(filter(str.isdigit, cpf))
     if not cleaned_cpf:
-        logging.error("Invalid CPF provided.")
+        logging.error("[CALC-ERROR] CPF inválido fornecido.")
         raise ValueError("Invalid CPF provided")
 
     try:
-        logging.info(f"Querying for worker (IdeTrab) with CPF: {cleaned_cpf}")
+        logging.info(f"[CALC-STEP] Buscando dados do trabalhador (IdeTrab) com CPF: {cleaned_cpf}")
         ide_trab = db.query(models.IdeTrab).filter(models.IdeTrab.cpfTrab == cleaned_cpf).first()
         if not ide_trab:
-            logging.error(f"No worker found with CPF {cleaned_cpf}")
+            logging.error(f"[CALC-ERROR] Nenhum trabalhador encontrado com CPF {cleaned_cpf}")
             raise ValueError(f"No worker found with CPF {cleaned_cpf}")
-        logging.info("Worker found.")
-
+        logging.info("[CALC-STEP] >> Trabalhador encontrado.")
+        
         evt_cont_proc = ide_trab.evtContProc
         if not evt_cont_proc:
-            logging.error(f"No process event found for worker with CPF {cleaned_cpf}")
+            logging.error(f"[CALC-ERROR] Nenhum evento de processo encontrado para o trabalhador com CPF {cleaned_cpf}")
             raise ValueError(f"No process event found for worker with CPF {cleaned_cpf}")
-        logging.info("Process event found.")
-
+        logging.info("[CALC-STEP] >> Evento de processo encontrado.")
+        
         ide_empregador = evt_cont_proc.ideEmpregador
         if not ide_empregador:
-            logging.error(f"No employer found for worker with CPF {cleaned_cpf}")
+            logging.error(f"[CALC-ERROR] Nenhum empregador encontrado para o trabalhador com CPF {cleaned_cpf}")
             raise ValueError(f"No employer found for worker with CPF {cleaned_cpf}")
-        logging.info(f"Employer found. CNAE code: {ide_empregador.codCNAE}")
+        logging.info(f"[CALC-STEP] >> Empregador encontrado. CNAE: {ide_empregador.codCNAE}, FAE ID: {ide_empregador.fae_id}")
         
         ide_proc = evt_cont_proc.ideProc
         if not ide_proc:
-            logging.error(f"No process found for worker with CPF {cleaned_cpf}")
+            logging.error(f"[CALC-ERROR] Nenhum processo encontrado para o trabalhador com CPF {cleaned_cpf}")
             raise ValueError(f"No process found for worker with CPF {cleaned_cpf}")
-        logging.info("Process found.")
-
-        # Get CNAE and FPAS data
+        logging.info(f"[CALC-STEP] >> Processo encontrado: {ide_proc.nrProc}")
+        
         cleaned_cnae = "".join(filter(str.isdigit, ide_empregador.codCNAE))
-        logging.info(f"Querying for CNAE data with cleaned code: {cleaned_cnae}")
+        logging.info(f"[CALC-STEP] Buscando dados do CNAE com código: {cleaned_cnae}")
         cnae_data = db.query(models.Cnae).filter(models.Cnae.codcnae == cleaned_cnae).first()
         if not cnae_data:
-            logging.error(f"CNAE data not found for code {cleaned_cnae}")
+            logging.error(f"[CALC-ERROR] Dados do CNAE não encontrados para o código {cleaned_cnae}")
             raise ValueError(f"CNAE data not found for code {cleaned_cnae}")
-        logging.info("CNAE data found.")
         
         cod_fpas = cnae_data.codfpas
         rat_original = cnae_data.rat
-
-        # Get FAE
-        logging.info(f"Querying for FAE with id: {ide_empregador.fae_id}")
+        logging.info(f"[CALC-STEP] >> Dados CNAE encontrados: codfpas={cod_fpas}, rat_original={rat_original}")
+        
+        logging.info(f"[CALC-STEP] Buscando dados da tabela FAE com id: {ide_empregador.fae_id}")
         fae_data = db.query(models.Fae).filter(models.Fae.id == ide_empregador.fae_id).first()
         aliquota_fae = fae_data.aliquota if fae_data else Decimal("0.0000")
-        logging.info(f"FAE aliquota: {aliquota_fae}")
+        logging.info(f"[CALC-STEP] >> Alíquota FAE encontrada: {aliquota_fae}")
 
-        # Get all periods for the worker
-        logging.info("Querying for calculation periods.")
+        logging.info("[CALC-STEP] Buscando períodos de cálculo (perRef).")
         periods_raw = db.query(distinct(models.CalcTrib.perRef)).filter(models.CalcTrib.ide_trab_id == ide_trab.id).all()
         if not periods_raw:
-            logging.warning("No periods found for this worker to calculate.")
+            logging.warning("[CALC-WARN] Nenhum período encontrado para calcular.")
             return
-        logging.info(f"Found {len(periods_raw)} periods to calculate.")
+        logging.info(f"[CALC-STEP] >> {len(periods_raw)} períodos encontrados.")
 
         periods = [datetime.strptime(p[0], "%m/%Y").date() for p in periods_raw]
-        years_to_calculate = {period.year for period in periods}
+        years_to_calculate = sorted(list({period.year for period in periods}))
 
+        logging.info("[CALC-STEP] Calculando percentual GILRAT ajustado por ano...")
         percentual_gilrat_ajustado_por_ano = {}
         for year in years_to_calculate:
+            logging.info(f"  [SUB-STEP] Verificando ajuste para o ano: {year}")
             ajuste_gilrat_data = db.query(models.AjusteGilrat).filter(
                 models.AjusteGilrat.ano == year,
                 models.AjusteGilrat.cpffuncionario == cleaned_cpf
             ).first()
             percentual_ajuste = ajuste_gilrat_data.percentual if ajuste_gilrat_data else Decimal('1.0000')
-            gilrat_percentual_final = (percentual_ajuste * rat_original)
+            logging.info(f"    [DETAIL] Percentual de ajuste encontrado: {percentual_ajuste}")
+
+            # Fórmula: (RAT * FAP) + FAE
+            gilrat_percentual_final = (rat_original * percentual_ajuste) + aliquota_fae
             percentual_gilrat_ajustado_por_ano[year] = gilrat_percentual_final.quantize(Decimal("0.000000"), rounding=ROUND_HALF_UP)
+            
+            logging.info(f"  [SUB-STEP] CÁLCULO PERCENTUAL GILRAT FINAL PARA {year}:")
+            logging.info(f"    [DETAIL] RAT Original (de CNAE): {rat_original}")
+            logging.info(f"    [DETAIL] Percentual Ajuste (FAP): {percentual_ajuste}")
+            logging.info(f"    [DETAIL] Alíquota FAE: {aliquota_fae}")
+            logging.info(f"    [FORMULA] ({rat_original} * {percentual_ajuste}) + {aliquota_fae} = {gilrat_percentual_final}")
+            logging.info(f"  [SUB-STEP] >> Percentual final para {year}: {gilrat_percentual_final}")
         
-        # Get FPAS contributions
-        logging.info(f"Querying for FPAS contributions with code: {cod_fpas}")
+        logging.info("[CALC-STEP] Buscando contribuições FPAS...")
         coop = getattr(ide_empregador, 'coop', 'N')
         op_port = getattr(ide_empregador, 'op_port', 'N')
         se_pf = getattr(ide_empregador, 'se_pf', 'N')
         pj = getattr(ide_empregador, 'pj', 'N')
         agro = getattr(ide_empregador, 'agro', 'N')
-
+        logging.info(f"[CALC-STEP] >> Critérios FPAS: codfpas={cod_fpas}, coop={coop}, op_port={op_port}, se_pf={se_pf}, pj={pj}, agro={agro}")
+        
         fpas_contribuicoes = db.query(models.Fpas).filter(
             models.Fpas.codfpas == cod_fpas,
             models.Fpas.coop == coop,
@@ -111,20 +290,21 @@ def calculate_and_store(cpf: str, db: Session):
             models.Fpas.agro == agro
         ).all()
         if not fpas_contribuicoes:
-            logging.error(f"No FPAS contributions found for code {cod_fpas} with provided criteria.")
+            logging.error(f"[CALC-ERROR] Nenhuma contribuição FPAS encontrada para o código {cod_fpas} com os critérios fornecidos.")
             raise ValueError(f"No FPAS contributions found for code {cod_fpas} with provided criteria.")
-        logging.info(f"Found {len(fpas_contribuicoes)} FPAS contributions.")
+        logging.info(f"[CALC-STEP] >> {len(fpas_contribuicoes)} contribuições FPAS encontradas.")
         
-        # Delete existing calculation results for this CPF and process to avoid duplicates
-        logging.info(f"Deleting existing calculation results for CPF {cleaned_cpf} and process {ide_proc.nrProc}")
+        logging.info(f"[CALC-STEP] Deletando resultados de cálculos anteriores para CPF {cleaned_cpf} e processo {ide_proc.nrProc}")
         db.query(models.ResultCalc).filter(
             models.ResultCalc.cpf == cleaned_cpf,
             models.ResultCalc.proceso == ide_proc.nrProc
         ).delete(synchronize_session=False)
+        logging.info(f"[CALC-STEP] >> Resultados anteriores deletados.")
 
+        logging.info("="*20 + " INÍCIO DO LOOP DE CÁLCULO POR PERÍODO " + "="*20)
         for period in periods:
-            period_str = period.strftime("%Y-%m")            
-            logging.info(f"Calculating for period: {period_str}")
+            period_str = period.strftime("%m/%Y")
+            logging.info(f"\n[PERIOD-LOOP] Processando período: {period_str}")
             
             calc_trib_period = db.query(models.CalcTrib).filter(
                 models.CalcTrib.ide_trab_id == ide_trab.id,
@@ -132,103 +312,256 @@ def calculate_and_store(cpf: str, db: Session):
             ).first()
 
             if not calc_trib_period:
-                logging.warning(f"No CalcTrib found for period {period_str}. Skipping.")
+                logging.warning(f"[PERIOD-LOOP-WARN] Nenhum CalcTrib encontrado para {period_str}. Pulando.")
                 continue
 
             vr_bc_cp_mensal = calc_trib_period.vrBcCpMensal or Decimal("0.00")
+            vr_inss_mensal = calc_trib_period.vrinss or Decimal("0.00")
             vr_bc_cp_13 = calc_trib_period.vrBcCp13 or Decimal("0.00")
+            vr_inss_13 = calc_trib_period.vrinss13 or Decimal("0.00")
+            base_calculo_total = vr_bc_cp_mensal + vr_bc_cp_13
+            logging.info(f"[PERIOD-LOOP] >> Bases de Cálculo: Mensal={vr_bc_cp_mensal}, 13º={vr_bc_cp_13}, Total={base_calculo_total}")
+            logging.info(f"[PERIOD-LOOP] >> Valores INSS: Mensal={vr_inss_mensal}, 13º={vr_inss_13}")
             
-            # Get INSS contribution for the period
             info_cr_contrib_inss = db.query(models.InfoCRContrib).filter(
                 models.InfoCRContrib.calc_trib_id == calc_trib_period.id,
-                models.InfoCRContrib.tpCR == 108201 # Assuming 108201 is for INSS
+                models.InfoCRContrib.tpCR == 108201
             ).first()
-            inss_valor = info_cr_contrib_inss.vrCR if info_cr_contrib_inss else Decimal("0.00")
             cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss else ''
-
-            # Initialize ResultCalc with base values
+            logging.info(f"[PERIOD-LOOP] >> Código Receita INSS: {cod_receita_inss}")
+        
             result = models.ResultCalc(
                 cpf=cleaned_cpf,
                 proceso=ide_proc.nrProc,
-                periodo=datetime.strptime(f"{period_str}-01", "%Y-%m-%d").date(),
+                periodo=datetime.strptime(period_str, "%m/%Y").date().replace(day=1),
                 basecal=vr_bc_cp_mensal,
                 basecaldec=vr_bc_cp_13,
-                insscal=inss_valor, # Assuming insscal is the monthly value. Needs clarification.
-                inssdec=Decimal("0.00"), # Needs clarification on how to calculate 13th salary INSS
-                insstotal=inss_valor, # Sum of monthly and 13th, for now just monthly
+                insscal=vr_inss_mensal,
+                inssdec=vr_inss_13,
+                insstotal=(vr_inss_mensal + vr_inss_13),
                 codreceitainss=cod_receita_inss
             )
-
-            # GILRAT calculation
+        
+            logging.info("[PERIOD-LOOP] --- Calculando GILRAT ---")
             ano_periodo = period.year
             gilrat_percentual_final = percentual_gilrat_ajustado_por_ano.get(ano_periodo, Decimal("0.0000"))
-            gilrat_valor = (vr_bc_cp_mensal * gilrat_percentual_final) + (vr_bc_cp_13 * gilrat_percentual_final)
-            result.gilrat = gilrat_percentual_final
-
-            gilrat_tpcr = 113851 # Sample from old logic, might need adjustment
-            gilrat_info = db.query(models.InfoCRContrib).filter(
-                models.InfoCRContrib.calc_trib_id == calc_trib_period.id,
-                models.InfoCRContrib.tpCR == gilrat_tpcr
-            ).first()
-            result.codreceitagilrat = gilrat_info.descrRec if gilrat_info else ''
+            logging.info(f"[PERIOD-LOOP] >> Usando percentual GILRAT para o ano {ano_periodo}: {gilrat_percentual_final}")
             
-            # Other contributions
+            gilrat_valor_monetario = base_calculo_total * gilrat_percentual_final
+            result.gilrat = gilrat_valor_monetario.quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
+            logging.info(f"[PERIOD-LOOP] >> Base de cálculo total ({base_calculo_total}) * Percentual ({gilrat_percentual_final}) = Valor ({result.gilrat})")
+        
+            gilrat_codtp = cleaned_cnae[0:2]
+            gilrat_rec_data = db.query(models.Gilrat).filter(models.Gilrat.codtp == gilrat_codtp).first()
+            if gilrat_rec_data:
+                result.codreceitagilrat = gilrat_rec_data.codreceita
+                logging.info(f"[PERIOD-LOOP] >> Código Receita GILRAT encontrado: {result.codreceitagilrat}")
+            else:
+                logging.warning(f"[PERIOD-LOOP-WARN] Código Receita GILRAT não encontrado para codtp: {gilrat_codtp}")
+                result.codreceitagilrat = ''
+        
+            logging.info("[PERIOD-LOOP] --- Calculando Outras Contribuições (Terceiros) ---")
             for contribuicao in fpas_contribuicoes:
-                percentual = contribuicao.percentual / Decimal('100')
-                valor_calculado = (vr_bc_cp_mensal * percentual) + (vr_bc_cp_13 * percentual)
+                percentual_fpas = contribuicao.percentual / Decimal('100')
+                valor_calculado_fpas = base_calculo_total * percentual_fpas
                 
-                # Mapping contribution type to ResultCalc field
                 mapping = {
-                    'Contribuição Patronal': 'contribpatronal',
-                    'Salário-Educação': 'saleduc',
-                    'INCRA': 'incra',
-                    'SENAI': 'senai',
-                    'SESI': 'sesi',
-                    'SEBRAE': 'sebrae',
-                    'SENAC': 'senac',
-                    'SESC': 'sesc',
-                    'DPC': 'dpc',
-                    'Fundaerov': 'fundaerov',
-                    'SEST': 'sest',
-                    'SENAT': 'senat',
-                    'SENAR': 'senar',
-                    'SESCOOP': 'sescoop'
+                    'Prev. Social': 'contribpatronal', 'Salário- Educação': 'saleduc', 'Incra': 'incra',
+                    'SENAI': 'senai', 'SESI': 'sesi', 'Sebrae': 'sebrae', 'SENAC': 'senac', 'SESC': 'sesc',
+                    'DPC': 'dpc', 'Fundaerov': 'fundaerov', 'Sest': 'sest', 'Senat': 'senat', 'SENAR': 'senar', 'SESCOOP': 'sescoop'
+                }
+                receita_mapping = {
+                    'Prev. Social': 'contribpatrondecreceita', 'Salário- Educação': 'saleducreceita', 'Incra': 'incrareceita',
+                    'SENAI': 'senaireceita', 'SESI': 'sesireceita', 'Sebrae': 'sebraireceita', 'SENAC': 'senacreceita',
+                    'SESC': 'sescreceita', 'DPC': 'dpcreceita', 'Fundaerov': 'fundaerocreceita', 'Sest': 'sestreceita',
+                    'Senat': 'senatreceita', 'SENAR': 'senarreceita', 'SESCOOP': 'sescoopreceita'
                 }
                 
-                receita_mapping = {
-                    'Contribuição Patronal': 'contribpatrondecreceita',
-                    'Salário-Educação': 'saleducreceita',
-                    'INCRA': 'incrareceita',
-                    'SENAI': 'senaireceita',
-                    'SESI': 'sesireceita',
-                    'SEBRAE': 'sebraireceita',
-                    'SENAC': 'senacreceita',
-                    'SESC': 'sescreceita',
-                    'DPC': 'dpcreceita',
-                    'Fundaerov': 'fundaerocreceita',
-                    'SEST': 'sestreceita',
-                    'SENAT': 'senatreceita',
-                    'SENAR': 'senarreceita',
-                    'SESCOOP': 'sescoopreceita'
-                }
-
                 field_name = mapping.get(contribuicao.tipo_contribuicao.strip())
                 receita_field_name = receita_mapping.get(contribuicao.tipo_contribuicao.strip())
 
                 if field_name:
-                    setattr(result, field_name, percentual)
+                    valor_final = valor_calculado_fpas.quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
+                    setattr(result, field_name, valor_final)
+                    logging.info(f"[PERIOD-LOOP] >> Calculado para '{contribuicao.tipo_contribuicao.strip()}': Base ({base_calculo_total}) * Percentual ({percentual_fpas}) = Valor ({valor_final})")
                 if receita_field_name:
-                    setattr(result, receita_field_name, contribuicao.cod_receita)
+                    setattr(result, receita_field_name, contribuicao.cod_receita or '')
 
+            logging.info(f"[PERIOD-LOOP] >> Objeto ResultCalc final para o período {period_str}: {result.__dict__}")
             db.add(result)
-            logging.info(f"Finished calculation for period: {period_str}")
+        
+        logging.info("="*20 + " FIM DO LOOP DE CÁLCULO " + "="*20)
 
+        logging.info("[CALC-STEP] Tentando commitar as alterações no banco de dados.")
         db.commit()
-        logging.info(f"Calculation completed and stored for CPF {cleaned_cpf}")
+        logging.info(f"[CALC-STEP] >> SUCESSO! Cálculo concluído e armazenado para o CPF {cleaned_cpf}.")
+
+        logging.info("[SYNC-STEP] Sincronizando resultados do cálculo de volta para a tabela CalcTrib.")
+        all_results = db.query(models.ResultCalc).filter(
+            models.ResultCalc.cpf == cleaned_cpf,
+            models.ResultCalc.proceso == ide_proc.nrProc
+        ).all()
+        
+        for result in all_results:
+            period_str = result.periodo.strftime("%m/%Y")
+            calc_trib_to_update = db.query(models.CalcTrib).filter(
+                models.CalcTrib.ide_trab_id == ide_trab.id,
+                models.CalcTrib.perRef == period_str
+            ).first()
+
+            if calc_trib_to_update:
+                calc_trib_to_update.vrinss = result.insscal
+                calc_trib_to_update.vrinss13 = result.inssdec
+                logging.info(f"[SYNC-STEP] >> Atualizado CalcTrib para o período {period_str}: vrinss={result.insscal}, vrinss13={result.inssdec}")
+        
+        db.commit()
+        logging.info("[SYNC-STEP] >> Sincronização com CalcTrib concluída.")
+
+        if has_installment:
+            logging.info("[CALC-STEP] Iniciando cálculo de parcelas...")
+            # O restante do código de parcelamento continua aqui...
+            # (O código de parcelamento não foi alterado para manter o foco na adição de logs do cálculo principal)
+            result_calcs = db.query(models.ResultCalc).filter(
+                models.ResultCalc.cpf == cleaned_cpf,
+                models.ResultCalc.proceso == ide_proc.nrProc
+            ).all()
+
+            if not result_calcs:
+                logging.warning("No ResultCalc data found for this worker to create installments.")
+                return
+
+            db.query(models.parcelamento).filter(
+                models.parcelamento.cpf == cleaned_cpf,
+                models.parcelamento.proceso == ide_proc.nrProc
+            ).delete(synchronize_session=False)
+            logging.info(f"Existing parcelamento records deleted for CPF {cleaned_cpf}.")
+            
+            def get_payment_date(start_period: date, month_offset: int) -> date:
+                """
+                Calculates the payment date by adding a month offset to the start_period.
+                Returns the first day of the resulting month.
+                """
+                year = start_period.year
+                month = start_period.month + month_offset
+
+                # Handle year rollover
+                while month > 12:
+                    month -= 12
+                    year += 1
+                
+                return date(year, month, 1)
+
+            logging.info("[CALC-STEP] Iniciando cálculo de parcelas...")
+            
+            result_calcs = db.query(models.ResultCalc).filter(
+                models.ResultCalc.cpf == cleaned_cpf,
+                models.ResultCalc.proceso == ide_proc.nrProc
+            ).all()
+
+            if not result_calcs:
+                logging.warning("No ResultCalc data found for this worker to create installments.")
+                db.commit() # Commit the main calculation before returning
+                return
+
+            db.query(models.parcelamento).filter(
+                models.parcelamento.cpf == cleaned_cpf,
+                models.parcelamento.proceso == ide_proc.nrProc
+            ).delete(synchronize_session=False)
+            logging.info(f"Existing parcelamento records deleted for CPF {cleaned_cpf}.")
+            
+            numeric_fields_to_distribute = [
+                "basecal", "basecaldec", "insscal", "inssdec", "insstotal",
+                "gilrat", "contribpatronal", "saleduc", "incra", "senai", "sesi",
+                "sebrae", "senac", "sesc", "dpc", "fundaerov", "sest", "senat",
+                "senar", "sescoop"
+            ]
+
+            parcelamento_records = []
+
+            for rc in result_calcs:
+                # Use per_apur_pgto as the starting month for installments if available, otherwise use the period of the ResultCalc
+                start_date_for_installments = datetime.strptime(per_apur_pgto, "%m/%Y").date() if per_apur_pgto else rc.periodo
+
+                # Copy relevant numeric fields for distribution
+                rc_numeric_values = {field: getattr(rc, field) or Decimal("0.00") for field in numeric_fields_to_distribute}
+
+                rc_non_numeric_data = {
+                    'cpf': rc.cpf,
+                    'proceso': rc.proceso,
+                    'periodo': rc.periodo,
+                    'codreceitainss': rc.codreceitainss,
+                    'codreceitagilrat': rc.codreceitagilrat,
+                    'contribpatrondecreceita': rc.contribpatrondecreceita,
+                    'saleducreceita': rc.saleducreceita,
+                    'incrareceita': rc.incrareceita,
+                    'senaireceita': rc.senaireceita,
+                    'sesireceita': rc.sesireceita,
+                    'sebraireceita': rc.sebraireceita,
+                    'senacreceita': rc.senacreceita,
+                    'sescreceita': rc.sescreceita,
+                    'dpcreceita': rc.dpcreceita,
+                    'fundaerocreceita': rc.fundaerocreceita,
+                    'sestreceita': rc.sestreceita,
+                    'senatreceita': rc.senatreceita,
+                    'senarreceita': rc.senarreceita,
+                    'sescoopreceita': rc.sescoopreceita,
+                }
+
+                if installment_type == 'judicial':
+                    effective_num_installments = num_installments if num_installments and num_installments > 0 else 1
+                    if effective_num_installments == 1:
+                        logging.warning(f"num_installments for judicial is 0 or None, defaulting to 1 installment for CPF {cleaned_cpf}")
+
+                    for i in range(effective_num_installments):
+                        new_parcela = models.parcelamento(
+                            parcela=i + 1,
+                            mesano_pagto=get_payment_date(start_date_for_installments, i),
+                            **rc_non_numeric_data
+                        )
+                        for field, value in rc_numeric_values.items():
+                            setattr(new_parcela, field, (value / effective_num_installments).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP))
+                        parcelamento_records.append(new_parcela)
+                        logging.info(f"  [PARCELAMENTO-JUDICIAL] Adicionada parcela {i+1} para período {rc.periodo}")
+
+                elif installment_type == 'cpc916':
+                    # CPC 916: 30% down payment, remaining 70% in up to 6 installments
+                    effective_num_installments_cpc = num_installments if num_installments and 1 <= num_installments <= 6 else 6
+                    if not (num_installments and 1 <= num_installments <= 6):
+                        logging.warning(f"num_installments for cpc916 is invalid or None, defaulting to 6 installments for CPF {cleaned_cpf}")
+                    
+                    # 1. Down Payment (30%)
+                    down_payment_parcela = models.parcelamento(
+                        parcela=0, # Use 0 to denote down payment
+                        mesano_pagto=start_date_for_installments, # Down payment is due at the start
+                        **rc_non_numeric_data
+                    )
+                    for field, value in rc_numeric_values.items():
+                        setattr(down_payment_parcela, field, (value * Decimal("0.30")).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP))
+                    parcelamento_records.append(down_payment_parcela)
+                    logging.info(f"  [PARCELAMENTO-CPC916] Adicionada entrada (30%) para período {rc.periodo}")
+
+                    # 2. Remaining installments (70%)
+                    for i in range(effective_num_installments_cpc):
+                        new_parcela = models.parcelamento(
+                            parcela=i + 1,
+                            mesano_pagto=get_payment_date(start_date_for_installments, i + 1), # +1 because down payment is month 0
+                            **rc_non_numeric_data
+                        )
+                        for field, value in rc_numeric_values.items():
+                            remaining_70_percent = value * Decimal("0.70")
+                            # TODO: Implement 1% interest and monetary correction here for each remaining_70_percent installment
+                            setattr(new_parcela, field, (remaining_70_percent / effective_num_installments_cpc).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP))
+                        parcelamento_records.append(new_parcela)
+                        logging.info(f"  [PARCELAMENTO-CPC916] Adicionada parcela {i+1} (70%) para período {rc.periodo}")
+
+            # Add all generated parcelamento records to the session
+            db.add_all(parcelamento_records)
+            db.commit() # Moved commit here
+            logging.info(f"Installment calculation completed and stored for CPF {cleaned_cpf}.")
 
     except Exception as e:
         db.rollback()
-        logging.error(f"An error occurred during calculation for CPF {cleaned_cpf}: {e}")
+        logging.error(f"[CALC-ERROR] Ocorreu um erro durante o cálculo para o CPF {cleaned_cpf}: {e}", exc_info=True)
         raise e
 
 def run_calculation_for_cpf(cpf: str):
@@ -236,6 +569,4 @@ def run_calculation_for_cpf(cpf: str):
     calculate_and_store(cpf, db)
 
 if __name__ == '__main__':
-    # Example of how to run the calculation directly for testing
-    # Replace '83833447915' with a valid CPF from your database
     run_calculation_for_cpf('83833447915')

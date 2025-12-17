@@ -1,246 +1,64 @@
-Projeto completo
-C:\Users\marco\s2501\python-backend\& "C:\Users\marco\AppData\Local\Programs\PythoC:\Users\marco\s2501\python-backendn\Python313\python.exe" -m uvicorn main:app --reload
+Compiled with problems:
+×
+ERROR in ./src/MainForm.js
+Module build failed (from ./node_modules/babel-loader/lib/index.js):
+SyntaxError: C:\Users\marco\s2501-project\frontend\src\MainForm.js: Unexpected token (368:68)
 
-s-2501
-Comando para acessar o servidor cd C:\Users\marco\s2501-project\python-backend> "py -m uvicorn main:app --reload"
-Comando para ecessar o frontend C:\Users\marco\s2501-project\frontend> "npm start"
-
-project-previdenciario
-C:\Users\marco\project_previdenciario\app.py
-C:\Users\marco\project_previdenciario\frontend\npm start
-
-
-Caminho do python
-C:\Users\marco\AppData\Local\Programs\Python\Python313
-
-
-
-PS C:\users\marco\s2501\python-backend>  & "C:\Users\marco\AppData\Local\Programs\Python\Python313\python.exe" -m uvicorn main:app --reload               
-INFO:     Will watch for changes in these directories: ['C:\\users\\marco\\s2501\\python-backend']
-INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
-INFO:     Started reloader process [9448] using WatchFiles
-Process SpawnProcess-1:
-Traceback (most recent call last):
-  File "C:\Users\marco\AppData\Local\Programs\Python\Python313\Lib\multiprocessing\process.py", line 313, in _bootstrap
-    self.run()
-    ~~~~~~~~^^
-  File "C:\Users\marco\AppData\Local\Programs\Python\Python313\Lib\multiprocessing\process.py", line 108, in run
-    self._target(*self._args, **self._kwargs)
-    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "C:\Users\marco\AppData\Local\Programs\Python\Python313\Lib\site-packages\uvicorn\_subprocess.py", line 80, in subprocess_started
-    target(sockets=sockets)
-    ~~~~~~^^^^^^^^^^^^^^^^^
-  File "C:\Users\marco\AppData\Local\Programs\Python\Python313\Lib\site-packages\uvicorn\server.py", line 67, in run
-    return asyncio_run(self.serve(sockets=sockets), loop_factory=self.config.get_loop_factory())
-  File "C:\Users\marco\AppData\Local\Programs\Python\Python313\Lib\asyncio\runners.py", line 195, in run
-    return runner.run(main)
-           ~~~~~~~~~~^^^^^^
-  File "C:\Users\marco\AppData\Local\Programs\Python\Python313\Lib\asyncio\runners.py", line 118, in run
-    return self._loop.run_until_complete(task)
-           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
-  File "C:\Users\marco\AppData\Local\Programs\Python\Python313\Lib\asyncio\base_events.py", line 725, in run_until_complete
-    return future.result()
-           ~~~~~~~~~~~~~^^
-  File "C:\Users\marco\AppData\Local\Programs\Python\Python313\Lib\site-packages\uvicorn\server.py", line 71, in serve
-    await self._serve(sockets)
-  File "C:\Users\marco\AppData\Local\Programs\Python\Python313\Lib\site-packages\uvicorn\server.py", line 78, in _serve
-    config.load()
-    ~~~~~~~~~~~^^
-  File "C:\Users\marco\AppData\Local\Programs\Python\Python313\Lib\site-packages\uvicorn\config.py", line 439, in load
-    self.loaded_app = import_from_string(self.app)
-                      ~~~~~~~~~~~~~~~~~~^^^^^^^^^^
-  File "C:\Users\marco\AppData\Local\Programs\Python\Python313\Lib\site-packages\uvicorn\importer.py", line 19, in import_from_string
-    module = importlib.import_module(module_str)
-  File "C:\Users\marco\AppData\Local\Programs\Python\Python313\Lib\importlib\__init__.py", line 88, in import_module
-    return _bootstrap._gcd_import(name[level:], package, level)
-           ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "<frozen importlib._bootstrap>", line 1387, in _gcd_import
-  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
-  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
-  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
-  File "<frozen importlib._bootstrap_external>", line 1026, in exec_module
-  File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
-  File "C:\users\marco\s2501\python-backend\main.py", line 16, in <module>
-    from calculo_router import router as calculo_router # Corrected import
-    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "C:\users\marco\s2501\python-backend\calculo_router.py", line 37, in <module>
-    from schemas import (  # Import schemas from the project's schemas.py
-    ...<7 lines>...
-    )
-ImportError: cannot import name 'CalculationMessage' from 'schemas' (C:\users\marco\s2501\python-backend\schemas.py)
-
-
-
-
-
-
-
-
-
- ███            █████████  ██████████ ██████   ██████ █████ ██████   █████ █████
-░░░███         ███░░░░░███░░███░░░░░█░░██████ ██████ ░░███ ░░██████ ░░███ ░░███
-  ░░░███      ███     ░░░  ░███  █ ░  ░███░█████░███  ░███  ░███░███ ░███  ░███
-    ░░░███   ░███          ░██████    ░███░░███ ░███  ░███  ░███░░███░███  ░███
-     ███░    ░███    █████ ░███░░█    ░███ ░░░  ░███  ░███  ░███ ░░██████  ░███
-   ███░      ░░███  ░░███  ░███ ░   █ ░███      ░███  ░███  ░███  ░░█████  ░███
- ███░         ░░█████████  ██████████ █████     █████ █████ █████  ░░█████ █████
-░░░            ░░░░░░░░░  ░░░░░░░░░░ ░░░░░     ░░░░░ ░░░░░ ░░░░░    ░░░░░ ░░░░░
-
-Tips for getting started:
-1. Ask questions, edit files, or run commands.
-2. Be specific for the best results.
-3. Create GEMINI.md files to customize your interactions with Gemini.
-4. /help for more information.
-
-> Olá, tenho um projeto na unidade c:\users\marco\s2501 que não estou conseguindo iniciar o servidor. O comando que estava usando era este  \&
-  "C:\Users\marco\AppData\Local\Programs\PythoC:\Users\marco\s2501\python-backendn\Python313\python.exe" -m uvicorn main:app --reload.
-
-✦ Olá! Parece que o caminho para o executável do Python no comando que você forneceu está quebrado ou digitado incorretamente.
-
-  Vou examinar os arquivos do seu projeto para ter certeza do comando correto para iniciar o servidor. Começarei lendo o arquivo requirements.txt para ver
-  as dependências do projeto.
-╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ ✓  ReadFile python-backend\requirements.txt                                                                                                            │
-│                                                                                                                                                        │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-✦ Ótimo, uvicorn e fastapi estão listados nas dependências, como esperado.
-
-  Agora, vou verificar o arquivo python-backend/main.py para confirmar como a aplicação FastAPI é iniciada. Isso me ajudará a fornecer o comando de
-  execução correto.
-╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ ✓  ReadFile python-backend\main.py                                                                                                                     │
-│                                                                                                                                                        │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-✦ Ok, o arquivo main.py confirma que a instância do FastAPI se chama app.
-
-  O problema no seu comando original é o caminho para o executável do Python, que está corrompido.
-
-  A maneira correta de iniciar o servidor é navegar até o diretório python-backend e executar o uvicorn a partir de lá. Vou fazer isso por você.          
-
-  Este comando iniciará o servidor de desenvolvimento uvicorn, que recarregará automaticamente quando o código for alterado.
-╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ ✓  Shell python -m uvicorn main:app --reload [in python-backend] (Inicia o servidor de desenvolvimento `uvicorn` para a aplicação FastAPI.)            │
-│                                                                                                                                                        │
-│ python : O termo 'python' não é reconhecido como nome de cmdlet, função, arquivo de script ou programa operável. Verifique a grafia do                 │
-│ nome ou, se um caminho tiver sido incluído, veja se o caminho está correto e tente novamente.                                                          │
-│ No linha:1 caractere:1                                                                                                                                 │
-│ + python -m uvicorn main:app --reload                                                                                                                  │
-│ + ~~~~~~                                                                                                                                               │
-│     + CategoryInfo          : ObjectNotFound: (python:String) [], CommandNotFoundException                                                             │
-│     + FullyQualifiedErrorId : CommandNotFoundException                                                                                                 │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-✦ Parece que o comando python não está no PATH do seu sistema, por isso o comando anterior falhou.
-
-  Vou tentar novamente, desta vez usando o caminho completo para o executável Python que extraí do seu comando original, corrigindo o erro de digitação.  
-
-  Este comando executa a mesma coisa que o anterior, mas especifica o local exato do Python.                                                              
-╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ ⊷  Shell & "C:\Users\marco\AppData\Local\Programs\Python\Python313\python.exe" -m uvicorn main:app --reload [in python-backend] (In… (ctrl+f to focus) │
-│                                                                                                                                                        │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-⠧ Constructing the Execution Path (esc to cancel, 37m 16s)                                                                                                
-
-
-╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ >   Type your message or @path/to/file                                                                                                                 │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- ~\s2501                                                           no sandbox (see /docs)                                                            auto 
-                                                                                                                                                         
-																																						 
-																																						 
-																																						 
-																																						 
-																																						 ✦ Olá! Parece que o caminho para o executável do Python no comando que você forneceu está quebrado ou digitado incorretamente.
-
-  Vou examinar os arquivos do seu projeto para ter certeza do comando correto para iniciar o servidor. Começarei lendo o arquivo requirements.txt para ver
-  as dependências do projeto.
-╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ ✓  ReadFile python-backend\requirements.txt                                                                                                            │
-│                                                                                                                                                        │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-✦ Ótimo, uvicorn e fastapi estão listados nas dependências, como esperado.
-
-  Agora, vou verificar o arquivo python-backend/main.py para confirmar como a aplicação FastAPI é iniciada. Isso me ajudará a fornecer o comando de
-  execução correto.
-╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ ✓  ReadFile python-backend\main.py                                                                                                                     │
-│                                                                                                                                                        │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-✦ Ok, o arquivo main.py confirma que a instância do FastAPI se chama app.
-
-  O problema no seu comando original é o caminho para o executável do Python, que está corrompido.
-
-  A maneira correta de iniciar o servidor é navegar até o diretório python-backend e executar o uvicorn a partir de lá. Vou fazer isso por você.          
-
-  Este comando iniciará o servidor de desenvolvimento uvicorn, que recarregará automaticamente quando o código for alterado.
-╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ ✓  Shell python -m uvicorn main:app --reload [in python-backend] (Inicia o servidor de desenvolvimento `uvicorn` para a aplicação FastAPI.)            │
-│                                                                                                                                                        │
-│ python : O termo 'python' não é reconhecido como nome de cmdlet, função, arquivo de script ou programa operável. Verifique a grafia do                 │
-│ nome ou, se um caminho tiver sido incluído, veja se o caminho está correto e tente novamente.                                                          │
-│ No linha:1 caractere:1                                                                                                                                 │
-│ + python -m uvicorn main:app --reload                                                                                                                  │
-│ + ~~~~~~                                                                                                                                               │
-│     + CategoryInfo          : ObjectNotFound: (python:String) [], CommandNotFoundException                                                             │
-│     + FullyQualifiedErrorId : CommandNotFoundException                                                                                                 │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-✦ Parece que o comando python não está no PATH do seu sistema, por isso o comando anterior falhou.
-
-  Vou tentar novamente, desta vez usando o caminho completo para o executável Python que extraí do seu comando original, corrigindo o erro de digitação.  
-
-  Este comando executa a mesma coisa que o anterior, mas especifica o local exato do Python.                                                              
-╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ -  Shell & "C:\Users\marco\AppData\Local\Programs\Python\Python313\python.exe" -m uvicorn main:app --reload [in python-backend] (Inicia o servidor de… │
-│                                                                                                                                                        │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-
-ℹ Request cancelled.
-
-> Olá, é possível concluir?
-
-✦ Olá! Sim, é possível concluir.
-
-  Da última vez, o comando foi cancelado. Você gostaria que eu tentasse novamente executar o comando para iniciar o servidor uvicorn? O comando seria:
-
-   1 & "C:\Users\marco\AppData\Local\Programs\Python\Python313\python.exe" -m uvicorn main:app --reload
-
-  Este comando seria executado no diretório python-backend.
-
-  Por favor, confirme se o caminho para o seu executável Python (C:\Users\marco\AppData\Local\Programs\Python\Python313\python.exe) está correto. Se não  
-  estiver, me diga o caminho exato para o python.exe em sua máquina.
-
-> Sim, o aplicativo está instalado nesse caminho.
-
-✦ Ótimo, obrigado pela confirmação do caminho.                                                                                                            
-
-╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ x  Shell {"description":"Inicia o servidor FastAPI em segundo plano usando o Uvicorn e o executável Python especificado.","command":"& \"C:\\Users\\m… │
-│                                                                                                                                                        │
-│ Command rejected because it could not be parsed safely                                                                                                 │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  Vou iniciar o servidor usando o caminho fornecido e o comando uvicorn. O servidor será iniciado em segundo plano para que você possa continuar
-  interagindo comigo.
-✦ O comando anterior foi rejeitado por motivos de segurança na análise. Vou tentar novamente iniciar o servidor, mas sem as opções de redirecionamento de
-  saída e execução em segundo plano, para garantir que o comando seja aceito.
-
-  Se precisar interagir com o terminal enquanto o servidor estiver rodando, você pode usar ctrl + f.
-╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ -  Shell & "C:\Users\marco\AppData\Local\Programs\Python\Python313\python.exe" -m uvicorn main:app --reload [in python-backend] (Inicia o servidor Fa… │
-│                                                                                                                                                        │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-
-ℹ Request cancelled.
-
-> Eu preciso ir para o trababalho, podemos continuar depois?
-
-✦ Claro, sem problemas. Estarei aqui quando você retornar. É só me avisar quando estiver pronto para continuar.                                           
-
-
-
-
-
-
-
-
-
-
+  366 |             { key: 'senarreceita', label: 'Cod. Receita SENAR' },
+  367 |             { key: 'sescoop', label: 'SESCOOP', format: formatCurrency },
+> 368 |             { key: 'sescoopreceita', label: 'Cod. Receita SESCOOP' ,
+      |                                                                     ^
+    at constructor (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:367:19)
+    at FlowParserMixin.raise (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:6624:19)
+    at FlowParserMixin.unexpected (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:6644:16)
+    at FlowParserMixin.parsePropertyName (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:12098:18)
+    at FlowParserMixin.parsePropertyDefinition (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:11963:10)
+    at FlowParserMixin.parseObjectLike (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:11904:21)
+    at FlowParserMixin.parseExprAtom (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:11403:23)
+    at FlowParserMixin.parseExprAtom (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:4793:20)
+    at FlowParserMixin.parseExprSubscripts (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:11145:23)
+    at FlowParserMixin.parseUpdate (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:11130:21)
+    at FlowParserMixin.parseMaybeUnary (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:11110:23)
+    at FlowParserMixin.parseMaybeUnaryOrPrivate (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:10963:61)
+    at FlowParserMixin.parseExprOps (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:10968:23)
+    at FlowParserMixin.parseMaybeConditional (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:10945:23)
+    at FlowParserMixin.parseMaybeAssign (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:10895:21)
+    at FlowParserMixin.parseMaybeAssign (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:3578:18)
+    at C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:10864:39
+    at FlowParserMixin.allowInAnd (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:12500:12)
+    at FlowParserMixin.parseMaybeAssignAllowIn (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:10864:17)
+    at FlowParserMixin.parseMaybeAssignAllowInOrVoidPattern (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:12567:17)
+    at FlowParserMixin.parseExprListItem (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:12249:18)
+    at FlowParserMixin.parseExprList (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:12224:22)
+    at FlowParserMixin.parseArrayLike (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:12131:26)
+    at FlowParserMixin.parseArrayLike (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:3260:24)
+    at FlowParserMixin.parseExprAtom (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:11399:23)
+    at FlowParserMixin.parseExprAtom (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:4793:20)
+    at FlowParserMixin.parseExprSubscripts (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:11145:23)
+    at FlowParserMixin.parseUpdate (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:11130:21)
+    at FlowParserMixin.parseMaybeUnary (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:11110:23)
+    at FlowParserMixin.parseMaybeUnaryOrPrivate (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:10963:61)
+    at FlowParserMixin.parseExprOps (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:10968:23)
+    at FlowParserMixin.parseMaybeConditional (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:10945:23)
+    at FlowParserMixin.parseMaybeAssign (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:10895:21)
+    at FlowParserMixin.parseMaybeAssign (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:3578:18)
+    at C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:10864:39
+    at FlowParserMixin.allowInAnd (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:12495:16)
+    at FlowParserMixin.parseMaybeAssignAllowIn (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:10864:17)
+    at FlowParserMixin.parseVar (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:13460:91)
+    at FlowParserMixin.parseVarStatement (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:13306:10)
+    at FlowParserMixin.parseStatementContent (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:12927:23)
+    at FlowParserMixin.parseStatementLike (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:12843:17)
+    at FlowParserMixin.parseStatementLike (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:2945:24)
+    at FlowParserMixin.parseStatementListItem (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:12823:17)
+    at FlowParserMixin.parseBlockOrModuleBlockBody (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:13392:61)
+    at FlowParserMixin.parseBlockBody (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:13385:10)
+    at FlowParserMixin.parseBlock (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:13373:10)
+    at FlowParserMixin.parseFunctionBody (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:12174:24)
+    at C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:2919:63
+    at FlowParserMixin.forwardNoArrowParamsConversionAt (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:3095:16)
+    at FlowParserMixin.parseFunctionBody (C:\Users\marco\s2501-project\frontend\node_modules\@babel\parser\lib\index.js:2919:12)
+ERROR
+[eslint] 
+src\MainForm.js
+  Line 368:68:  Parsing error: Unexpected token (368:68)

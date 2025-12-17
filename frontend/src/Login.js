@@ -27,10 +27,10 @@ function Login() {
       }
 
       const data = await response.json();
-      localStorage.setItem('token', data.access_token);
+      localStorage.setItem('access_token', data.access_token);
       setMessage('Login successful!');
       navigate('/'); // Redirect to the main form page
-      window.location.reload(); // Force a reload to update auth state in App.js
+
     } catch (error) {
       setMessage(error.message);
     }

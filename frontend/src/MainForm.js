@@ -420,7 +420,7 @@ const ResultadosModal = ({ data, onClose, title }) => {
     );
 };
 
-const ParcelamentoModal = ({ data, onClose, title, getVisibleColumns }) => {
+const ParcelamentoModal = ({ data, onClose, title }) => {
     if (!data || data.length === 0) {
         return (
             <div className="modal-overlay">
@@ -504,7 +504,8 @@ const ParcelamentoModal = ({ data, onClose, title, getVisibleColumns }) => {
 
         return allColumns.filter(col => visibleKeys.has(col.key));
     };
-	
+    const visibleColumns = getVisibleParcelamentoColumns(data);
+
     return (
         <div className="modal-overlay">
             <div className="modal-content">
@@ -512,11 +513,11 @@ const ParcelamentoModal = ({ data, onClose, title, getVisibleColumns }) => {
                 <button onClick={onClose} className="modal-close-button">Fechar</button>
                 <div className="modal-body">
                     <table>
-                        <thead>
-                            <tr>
-                                {visibleColumns.map(col => <th key={col.key}>{col.label}</th>)}
-                            </tr>
-                        </thead>
+                                <thead>
+                                    <tr>
+                                        {visibleColumns.map(col => <th key={col.key}>{col.label}</th>)}
+                                    </tr>
+                                </thead>
                         <tbody>
                             {data.map((record, index) => (
                                 <tr key={index}>
@@ -576,6 +577,7 @@ function MainForm() {
     };
 
     const [faeList, setFaeList] = useState([]);
+    const [isFaeLoading, setIsFaeLoading] = useState(false);
     const [formData, setFormData] = useState({
         ideEmpregador: { tplnsc: '1', nrinsc: '', codCNAE: '', natJur: '', fae_id: '' },
         evtContProc: { tpProc: '1', nrProcTrab: '', perApurPgto: '', ideSeqProc: '', obs: '', perprocini: '', perprocfim: '' },
@@ -630,6 +632,51 @@ function MainForm() {
     const toggleResultadosModal = () => {
         setIsResultadosModalOpen(prev => !prev);
     };
+
+    // Carrega lista de Alíquotas FAE do backend
+    useEffect(() => {
+        let mounted = true;
+        const loadFae = async () => {
+            try {
+                setIsFaeLoading(true);
+                const resp = await axios.get('http://localhost:8000/api/fae/');
+                if (!mounted) return;
+                if (resp && resp.status === 200) {
+                    setFaeList(Array.isArray(resp.data) ? resp.data : []);
+                } else {
+                    setFaeList([]);
+                }
+            } catch (err) {
+                console.error('Erro ao carregar fae list:', err);
+                setFaeList([]);
+            } finally {
+                if (mounted) setIsFaeLoading(false);
+            }
+        };
+        loadFae();
+        return () => { mounted = false; };
+    }, []);
+
+    // Carrega lista de Tipos de Dependente do backend
+    useEffect(() => {
+        let mounted = true;
+        const loadTipoDepen = async () => {
+            try {
+                const resp = await axios.get('http://localhost:8000/tipodepen/');
+                if (!mounted) return;
+                if (resp && resp.status === 200) {
+                    setTipoDepenData(Array.isArray(resp.data) ? resp.data : []);
+                } else {
+                    setTipoDepenData([]);
+                }
+            } catch (err) {
+                console.error('Erro ao carregar tipo_depen:', err);
+                setTipoDepenData([]);
+            }
+        };
+        loadTipoDepen();
+        return () => { mounted = false; };
+    }, []);
 
     const toggleParcelamentoModal = () => {
         setIsParcelamentoModalOpen(prev => !prev);
@@ -1959,7 +2006,6 @@ function MainForm() {
                     data={formData.parcelamentos} 
                     onClose={toggleParcelamentoModal} 
                     title="Dados do Parcelamento"
-                    getVisibleColumns={getVisibleParcelamentoColumns}
                 />
             )}
             {isSelectWorkerModalOpen && (

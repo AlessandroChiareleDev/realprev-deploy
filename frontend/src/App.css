@@ -54,9 +54,22 @@
   box-sizing: border-box;
   margin-top: 0 !important;
   margin-bottom: 0 !important;
-  flex-basis: 23%;
+  flex: 0 0 calc(20% - 20px); /* Adjusted for 5 columns with 25px gaps */
   flex-wrap: wrap;
  }
+
+.form-group-perRef-small {
+    flex: 0 0 120px; /* Fixed width for Período field to accommodate 12 characters */
+}
+
+.form-group-perRef-small label {
+    min-width: 50px !important; /* Reduce min-width of label for this specific field */
+    white-space: nowrap; /* Prevent label from wrapping */
+}
+
+.form-group-perRef-small input {
+    min-width: 0 !important; /* Ensure input can shrink */
+}
 
 .form-group label {
   margin-bottom: 5px;
@@ -125,10 +138,35 @@ legend {
 	min-width: 0;
 }
 
+.form-item-narrow {
+    flex: 0 0 calc(10% - 22.5px); /* Adjusted for 10% width with gaps */
+    min-width: 0;
+}
+
 .form-item-full {
 	
 	flex: 0 0 100%;
 }  
+
+/* Specific adjustments for "Informações do Processo" fields */
+.form-item-tpProc {
+    flex: 0 0 calc(16.666% - 20.83px); /* Standard width for SelectField */
+}
+
+.form-item-nrProcTrab {
+    flex: 0 0 calc(30% - 17.5px); /* Larger width for Process Number */
+}
+
+.form-item-perApurPgto {
+    flex: 0 0 calc(16.666% - 20.83px); /* Standard width */
+}
+
+.form-item-perprocini,
+.form-item-perprocfim,
+.form-item-ideSeqProc {
+    flex: 0 0 calc(10% - 22.5px); /* Narrower width for Início, Fim, Sequencial */
+}
+
 
 .gradient-button {
     /*background: linear-gradient(to right, #87CEFA, #FFFF00, #FA8072); /* Light Blue, Yellow, Salmon */
@@ -225,4 +263,21 @@ legend {
   right: 110px !important;		/*right: 20px !important;*/
   left: auto !important;
   margin: 0 !important;
+}
+.form-group-gilrat-adjustment {
+    flex: 0 0 120px; /* Fixed width for GILRAT adjustment field */
+}
+
+.form-group-gilrat-adjustment label {
+    min-width: 50px !important; /* Reduce min-width of label for this specific field */
+    white-space: nowrap; /* Prevent label from wrapping */
+}
+
+.form-group-gilrat-adjustment input {
+    min-width: 0 !important; /* Ensure input can shrink */
+}
+.error-message {
+    color: red;
+    font-size: 0.8em;
+    margin-top: 5px;
 }

@@ -30,6 +30,8 @@ from .models import (
     Fae,
     AjusteGilrat,
     CodReceitaINSS,
+    ResultCalc,
+    parcelamento,
 )
 
 def create_all_tables():
