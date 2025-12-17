@@ -55,11 +55,36 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
         periods = [datetime.strptime(p.perRef, "%m/%Y").date() for p in data.calculoTributos]
         years_to_calculate = sorted(list({period.year for period in periods}))
 
+        # Build adjustments mapping from payload (if provided) or fallback to DB
+        adjustments_map = {}
+        raw_adjustments = getattr(data, 'gilrat_adjustments', None)
+        if raw_adjustments:
+            # frontend may send either dict {"2024": "1"} or list [{"ano": 2024, "percentual": 1.5}]
+            if isinstance(raw_adjustments, dict):
+                adjustments_map = {str(k): str(v) for k, v in raw_adjustments.items()}
+            elif isinstance(raw_adjustments, list):
+                for item in raw_adjustments:
+                    try:
+                        ano = item.get('ano')
+                        perc = item.get('percentual')
+                        if ano is not None:
+                            adjustments_map[str(ano)] = str(perc)
+                    except Exception:
+                        continue
+
+        if not adjustments_map:
+            # attempt to load persisted adjustments from DB for this CPF and requested years
+            try:
+                db_rows = db.query(models.AjusteGilrat).filter(models.AjusteGilrat.cpffuncionario == cleaned_cpf, models.AjusteGilrat.ano.in_(years_to_calculate)).all()
+                for row in db_rows:
+                    adjustments_map[str(row.ano)] = str(row.percentual)
+            except Exception:
+                adjustments_map = {}
+
         percentual_gilrat_ajustado_por_ano = {}
         for year in years_to_calculate:
-            percentual_ajuste_str = data.gilrat_adjustments.get(str(year), '1')
-            percentual_ajuste = Decimal(percentual_ajuste_str.replace(',', '.'))
-            
+            percentual_ajuste_str = adjustments_map.get(str(year), '1')
+            percentual_ajuste = Decimal(str(percentual_ajuste_str).replace(',', '.'))
             gilrat_percentual_final = (rat_original * percentual_ajuste) + aliquota_fae
             percentual_gilrat_ajustado_por_ano[year] = gilrat_percentual_final.quantize(Decimal("0.000000"), rounding=ROUND_HALF_UP)
 
