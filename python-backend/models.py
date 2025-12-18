@@ -36,6 +36,7 @@ class IdeEmpregador(database.Base):
     se_pf = Column(String(1), default='N')
     pj = Column(String(1), default='N')
     agro = Column(String(1), default='N')
+    evtContProcs = relationship("EvtContProc", back_populates="ideEmpregador")
 
 
 class IdeProc(database.Base):
@@ -43,6 +44,7 @@ class IdeProc(database.Base):
     id = Column(Integer, primary_key=True, index=True)
     nrProc = Column(String)
     tpProc = Column(Integer)
+    evtContProcs = relationship("EvtContProc", back_populates="ideProc")
 
 class IdeEvento(database.Base):
     __tablename__ = "ide_eventos"
@@ -53,6 +55,7 @@ class IdeEvento(database.Base):
     tpAmb = Column(Integer, default=1)
     procEmi = Column(Integer, default=1)
     verProc = Column(String, default="1.0")
+    evtContProcs = relationship("EvtContProc", back_populates="ideEvento")
 
 
 class EvtContProc(database.Base):
@@ -70,9 +73,9 @@ class EvtContProc(database.Base):
     ide_proc_id = Column(Integer, ForeignKey("ide_procs.id"))
     ide_evento_id = Column(Integer, ForeignKey("ide_eventos.id"))
 
-    ideEmpregador = relationship("IdeEmpregador")
-    ideProc = relationship("IdeProc")
-    ideEvento = relationship("IdeEvento")
+    ideEmpregador = relationship("IdeEmpregador", back_populates="evtContProcs")
+    ideProc = relationship("IdeProc", back_populates="evtContProcs")
+    ideEvento = relationship("IdeEvento", back_populates="evtContProcs")
     ideTrabs = relationship("IdeTrab", back_populates="evtContProc")
 
 
@@ -88,9 +91,9 @@ class IdeTrab(database.Base):
     calcTribs = relationship("CalcTrib", back_populates="ideTrab", cascade="all, delete-orphan")
     infoCRIRRFs = relationship("InfoCRIRRF", back_populates="ideTrab", cascade="all, delete-orphan")
     infoIRComplem = relationship("InfoIRComplem", uselist=False, back_populates="ideTrab", cascade="all, delete-orphan")
-    parcelamentos = relationship("parcelamento", primaryjoin="IdeTrab.cpfTrab == foreign(parcelamento.cpf)", backref="ideTrab", cascade="all, delete-orphan")
-    ajuste_gilrat = relationship("AjusteGilrat", primaryjoin="IdeTrab.cpfTrab == foreign(AjusteGilrat.cpffuncionario)", backref="ideTrab", cascade="all, delete-orphan")
-    result_calcs = relationship("ResultCalc", primaryjoin="IdeTrab.cpfTrab == foreign(ResultCalc.cpf)", backref="ideTrab", cascade="all, delete-orphan")
+    parcelamentos = relationship("parcelamento", primaryjoin="IdeTrab.cpfTrab == foreign(parcelamento.cpf)", back_populates="ideTrab", cascade="all, delete-orphan")
+    ajuste_gilrat = relationship("AjusteGilrat", primaryjoin="IdeTrab.cpfTrab == foreign(AjusteGilrat.cpffuncionario)", back_populates="ideTrab", cascade="all, delete-orphan")
+    result_calcs = relationship("ResultCalc", primaryjoin="IdeTrab.cpfTrab == foreign(ResultCalc.cpf)", back_populates="ideTrab", cascade="all, delete-orphan")
 
 class CalcTrib(database.Base):
     __tablename__ = "calc_tribs"
@@ -334,6 +337,7 @@ class TipoDepen(database.Base):
     id = Column(String(2), primary_key=True, index=True)
     codigo = Column(String(2), nullable=False)
     descricao = Column(String)
+    infoDeps = relationship("InfoDep", back_populates="tipoDepen")
 
 class Cnae(database.Base):
     __tablename__ = 'cnae'
@@ -379,12 +383,15 @@ class Fae(database.Base):
     id = Column(String(2), primary_key=True, nullable=False)
     aliquota = Column(DECIMAL(5, 4), nullable=False)
     descricao = Column(String(100), nullable=False)
+    ideEmpregadors = relationship("IdeEmpregador", back_populates="fae")
 
 class AjusteGilrat(database.Base):
     __tablename__ = 'ajuste_gilrat'
     ano = Column(Integer, nullable=False)
     percentual = Column(DECIMAL(5, 4), nullable=False)
     cpffuncionario = Column(String(11), nullable=False)
+
+    ideTrab = relationship("IdeTrab", back_populates="ajuste_gilrat", foreign_keys="[AjusteGilrat.cpffuncionario]", primaryjoin="AjusteGilrat.cpffuncionario == foreign(IdeTrab.cpfTrab)")
 
     __table_args__ = (
         PrimaryKeyConstraint('ano', 'cpffuncionario'),
@@ -438,6 +445,8 @@ class ResultCalc(database.Base):
     senarreceita = Column(String(6))
     sescoop = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     sescoopreceita = Column(String(6))
+
+    ideTrab = relationship("IdeTrab", back_populates="result_calcs", foreign_keys="[ResultCalc.cpf]", primaryjoin="ResultCalc.cpf == foreign(IdeTrab.cpfTrab)")
 
     __table_args__ = (
         PrimaryKeyConstraint('cpf', 'proceso', 'periodo', name='pk_cpf_proc_per'),
@@ -535,6 +544,8 @@ class parcelamento(database.Base):
     senarreceita = Column(String(6))
     sescoop = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     sescoopreceita = Column(String(6))
+
+    ideTrab = relationship("IdeTrab", back_populates="parcelamentos", foreign_keys="[parcelamento.cpf]", primaryjoin="parcelamento.cpf == foreign(IdeTrab.cpfTrab)")
 
     __table_args__ = (
         PrimaryKeyConstraint('parcela', 'mesano_pagto', 'cpf', 'proceso', 'periodo', name='pk_parcela_mesano_pagto_cpf_proc_per'),
