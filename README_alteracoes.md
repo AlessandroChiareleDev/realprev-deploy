@@ -211,3 +211,17 @@ Padronização e correção de relacionamentos SQLAlchemy no `python-backend/mod
 
 #### Impacto:
 Estas alterações corrigem inconsistências apontadas no diagnóstico de relacionamentos das tabelas, tornando os modelos mais robustos, previsíveis e fáceis de manter, e evitando potenciais problemas de persistência e carregamento de dados.
+
+#### Data: 18 de Dezembro de 2025
+
+#### Resumo Geral:
+Correção no cálculo de parcelamentos para garantir que a soma das parcelas corresponda exatamente ao valor total, eliminando discrepâncias de arredondamento.
+
+#### Alterações Detalhadas:
+
+1.  **Ajuste de Arredondamento no Cálculo de Parcelas (`python-backend/calculation_logic.py`):**
+    *   **Problema:** A divisão do valor total pelo número de parcelas, seguida de arredondamento para cada parcela individualmente, estava causando pequenas discrepâncias (e.g., 0.01 ou 0.02 centavos) na soma final.
+    *   **Solução:**
+        *   Para os tipos de parcelamento `judicial` e `cpc916`, a lógica foi alterada para que a última parcela absorva qualquer diferença de arredondamento.
+        *   O cálculo agora soma as parcelas arredondadas (exceto a última) e subtrai esse valor do total original arredondado para determinar o valor exato da última parcela.
+    *   **Impacto:** A soma de todas as parcelas agora corresponde precisamente ao valor total do débito, garantindo a exatidão financeira dos parcelamentos gerados.
