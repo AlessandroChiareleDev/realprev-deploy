@@ -37,6 +37,7 @@ class IdeEmpregador(database.Base):
     pj = Column(String(1), default='N')
     agro = Column(String(1), default='N')
     evtContProcs = relationship("EvtContProc", back_populates="ideEmpregador")
+    fae = relationship("Fae", back_populates="ideEmpregadors", foreign_keys=[fae_id])
 
 
 class IdeProc(database.Base):
@@ -454,7 +455,7 @@ class ResultCalc(database.Base):
     )
 
     def __repr__(self):
-        # Helper to format a numeric value or return 0.00 if it's None
+        # Função auxiliar para formatar um valor numérico ou retornar 0,00 se for vazio.
         def fmt(value):
             if value is None:
                 return '0.00'
@@ -553,7 +554,7 @@ class parcelamento(database.Base):
     )
 
     def __repr__(self):
-        # Helper to format a numeric value or return 0.00 if it's None
+        # Função auxiliar para formatar um valor numérico ou retornar 0,00 se for vazio.
         def fmt(value):
             if value is None:
                 return '0.00'
