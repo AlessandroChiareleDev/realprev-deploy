@@ -392,7 +392,7 @@ class AjusteGilrat(database.Base):
     percentual = Column(DECIMAL(5, 4), nullable=False)
     cpffuncionario = Column(String(11), nullable=False)
 
-    ideTrab = relationship("IdeTrab", back_populates="ajuste_gilrat", foreign_keys="[AjusteGilrat.cpffuncionario]", primaryjoin="AjusteGilrat.cpffuncionario == foreign(IdeTrab.cpfTrab)")
+    ideTrab = relationship("IdeTrab", back_populates="ajuste_gilrat")
 
     __table_args__ = (
         PrimaryKeyConstraint('ano', 'cpffuncionario'),
@@ -447,7 +447,7 @@ class ResultCalc(database.Base):
     sescoop = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     sescoopreceita = Column(String(6))
 
-    ideTrab = relationship("IdeTrab", back_populates="result_calcs", foreign_keys="[ResultCalc.cpf]", primaryjoin="ResultCalc.cpf == foreign(IdeTrab.cpfTrab)")
+    ideTrab = relationship("IdeTrab", back_populates="result_calcs")
 
     __table_args__ = (
         PrimaryKeyConstraint('cpf', 'proceso', 'periodo', name='pk_cpf_proc_per'),
@@ -546,7 +546,7 @@ class parcelamento(database.Base):
     sescoop = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     sescoopreceita = Column(String(6))
 
-    ideTrab = relationship("IdeTrab", back_populates="parcelamentos", foreign_keys="[parcelamento.cpf]", primaryjoin="parcelamento.cpf == foreign(IdeTrab.cpfTrab)")
+    ideTrab = relationship("IdeTrab", back_populates="parcelamentos")
 
     __table_args__ = (
         PrimaryKeyConstraint('parcela', 'mesano_pagto', 'cpf', 'proceso', 'periodo', name='pk_parcela_mesano_pagto_cpf_proc_per'),
