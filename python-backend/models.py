@@ -390,9 +390,9 @@ class AjusteGilrat(database.Base):
     __tablename__ = 'ajuste_gilrat'
     ano = Column(Integer, nullable=False)
     percentual = Column(DECIMAL(5, 4), nullable=False)
-    cpffuncionario = Column(String(11), nullable=False)
+    cpffuncionario = Column(String(11), ForeignKey('ide_trabs.cpfTrab'), nullable=False)
 
-    ideTrab = relationship("IdeTrab", back_populates="ajuste_gilrat")
+    ideTrab = relationship("IdeTrab", back_populates="ajuste_gilrat", foreign_keys=[cpffuncionario])
 
     __table_args__ = (
         PrimaryKeyConstraint('ano', 'cpffuncionario'),
@@ -407,7 +407,7 @@ class CodReceitaINSS(database.Base):
 class ResultCalc(database.Base):
     __tablename__ = 'ResultCalc'
 
-    cpf = Column(String, primary_key=True)
+    cpf = Column(String, ForeignKey('ide_trabs.cpfTrab'), primary_key=True)
     proceso = Column(String, primary_key=True)
     periodo = Column(Date, primary_key=True)
     basecal = Column(DECIMAL(10, 2), default=Decimal("0.00"))
@@ -447,7 +447,7 @@ class ResultCalc(database.Base):
     sescoop = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     sescoopreceita = Column(String(6))
 
-    ideTrab = relationship("IdeTrab", back_populates="result_calcs")
+    ideTrab = relationship("IdeTrab", back_populates="result_calcs", foreign_keys=[cpf])
 
     __table_args__ = (
         PrimaryKeyConstraint('cpf', 'proceso', 'periodo', name='pk_cpf_proc_per'),
@@ -506,7 +506,7 @@ class parcelamento(database.Base):
     __tablename__ = 'parcelamento'
     parcela = Column(Integer, nullable=False, primary_key=True)
     mesano_pagto = Column(Date, primary_key=True)
-    cpf = Column(String, primary_key=True)
+    cpf = Column(String, ForeignKey('ide_trabs.cpfTrab'), primary_key=True)
     proceso = Column(String, primary_key=True)
     periodo = Column(Date, primary_key=True)
     basecal = Column(DECIMAL(10, 2), default=Decimal("0.00"))
@@ -546,7 +546,7 @@ class parcelamento(database.Base):
     sescoop = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     sescoopreceita = Column(String(6))
 
-    ideTrab = relationship("IdeTrab", back_populates="parcelamentos")
+    ideTrab = relationship("IdeTrab", back_populates="parcelamentos", foreign_keys=[cpf])
 
     __table_args__ = (
         PrimaryKeyConstraint('parcela', 'mesano_pagto', 'cpf', 'proceso', 'periodo', name='pk_parcela_mesano_pagto_cpf_proc_per'),
