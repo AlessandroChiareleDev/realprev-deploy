@@ -536,18 +536,39 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
                     effective_num_installments = num_installments if num_installments and num_installments > 0 else 1
                     if effective_num_installments == 1:
                         logging.warning(f"num_installments for judicial is 0 or None, defaulting to 1 installment for CPF {cleaned_cpf}")
-
+                    
+                    temp_installment_values = []
                     for i in range(effective_num_installments):
+                        current_installment_values = {}
+                        for field, value in rc_numeric_values.items():
+                            current_installment_values[field] = value / effective_num_installments
+                        temp_installment_values.append(current_installment_values)
+
+                    # Adjust the last installment for rounding discrepancies
+                    for field in numeric_fields_to_distribute:
+                        original_total = rc_numeric_values[field]
+                        sum_of_quantized_previous_installments = Decimal("0.00")
+                        for i in range(effective_num_installments - 1):
+                            quantized_value = temp_installment_values[i][field].quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
+                            temp_installment_values[i][field] = quantized_value # Update with quantized value
+                            sum_of_quantized_previous_installments += quantized_value
+                        
+                        # Calculate the last installment's value
+                        if effective_num_installments > 0:
+                            last_installment_value = original_total.quantize(Decimal("0.00"), rounding=ROUND_HALF_UP) - sum_of_quantized_previous_installments
+                            temp_installment_values[effective_num_installments - 1][field] = last_installment_value
+
+                    for i, values in enumerate(temp_installment_values):
                         new_parcela = models.parcelamento(
                             parcela=i + 1,
                             mesano_pagto=get_payment_date(start_date_for_installments, i),
                             **rc_non_numeric_data
                         )
-                        for field, value in rc_numeric_values.items():
-                            setattr(new_parcela, field, (value / effective_num_installments).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP))
+                        for field, value in values.items():
+                            setattr(new_parcela, field, value)
                         parcelamento_records.append(new_parcela)
-                        logging.info(f"  [PARCELAMENTO-JUDICIAL] Adicionada parcela {i+1} para período {rc.periodo}")
-
+                    logging.info(f"  [PARCELAMENTO-JUDICIAL] Adicionada parcela {i+1} para período {rc.periodo}")
+                    
                 elif installment_type == 'cpc916':
                     # CPC 916: 30% down payment, remaining 70% in up to 6 installments
                     effective_num_installments_cpc = num_installments if num_installments and 1 <= num_installments <= 6 else 6
@@ -566,16 +587,36 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
                     logging.info(f"  [PARCELAMENTO-CPC916] Adicionada entrada (30%) para período {rc.periodo}")
 
                     # 2. Remaining installments (70%)
+                    temp_installment_values = []
                     for i in range(effective_num_installments_cpc):
+                        current_installment_values = {}
+                        for field, value in rc_numeric_values.items():
+                            remaining_70_percent = value * Decimal("0.70")
+                            current_installment_values[field] = remaining_70_percent / effective_num_installments_cpc
+                        temp_installment_values.append(current_installment_values)
+
+                    # Adjust the last installment for rounding discrepancies for the 70% portion
+                    for field in numeric_fields_to_distribute:
+                        original_total_70_percent = rc_numeric_values[field] * Decimal("0.70")
+                        sum_of_quantized_previous_installments = Decimal("0.00")
+                        for i in range(effective_num_installments_cpc - 1):
+                            quantized_value = temp_installment_values[i][field].quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
+                            temp_installment_values[i][field] = quantized_value # Update with quantized value
+                            sum_of_quantized_previous_installments += quantized_value
+                        
+                        # Calculate the last installment's value
+                        if effective_num_installments_cpc > 0:
+                            last_installment_value = original_total_70_percent.quantize(Decimal("0.00"), rounding=ROUND_HALF_UP) - sum_of_quantized_previous_installments
+                            temp_installment_values[effective_num_installments_cpc - 1][field] = last_installment_value
+                    
+                    for i, values in enumerate(temp_installment_values):
                         new_parcela = models.parcelamento(
                             parcela=i + 1,
                             mesano_pagto=get_payment_date(start_date_for_installments, i + 1), # +1 because down payment is month 0
                             **rc_non_numeric_data
                         )
-                        for field, value in rc_numeric_values.items():
-                            remaining_70_percent = value * Decimal("0.70")
-                            # TODO: Implement 1% interest and monetary correction here for each remaining_70_percent installment
-                            setattr(new_parcela, field, (remaining_70_percent / effective_num_installments_cpc).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP))
+                        for field, value in values.items():
+                            setattr(new_parcela, field, value)
                         parcelamento_records.append(new_parcela)
                         logging.info(f"  [PARCELAMENTO-CPC916] Adicionada parcela {i+1} (70%) para período {rc.periodo}")
 
