@@ -14,10 +14,10 @@ from sqlalchemy.orm import Session, joinedload, subqueryload
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 
-import models
-import schemas
-import calculation_logic
-from database import SessionLocal, engine, Base
+from . import models
+from . import schemas
+from . import calculation_logic
+from .database import SessionLocal, engine, Base
 
 # --- Initial Setup ---
 # Create all tables
@@ -76,7 +76,15 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
 # --- Database User Helpers ---
 
 def get_user(db: Session, username: str):
-    return db.query(models.User).filter(models.User.username == username).first()
+    logging.info(f"get_user: Searching for username='{username}'")
+    all_users = db.query(models.User).all()
+    logging.info(f"get_user: Total users in DB: {len(all_users)}")
+    for u in all_users:
+        logging.info(f"  - User: '{u.username}' (id={u.id}, role={u.role})")
+    
+    user = db.query(models.User).filter(models.User.username == username).first()
+    logging.info(f"get_user: Query result for '{username}': {user}")
+    return user
 
 async def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
     logging.info(f"get_current_user: Received token prefix: {token[:20]}...")
@@ -175,8 +183,21 @@ def get_changes_description(old_obj, new_data: dict, excluded_fields: set = None
 
 @app.post("/token", response_model=schemas.Token)
 async def login_for_access_token(db: Session = Depends(get_db), form_data: OAuth2PasswordRequestForm = Depends()):
+    logging.info(f"Login attempt - Username: '{form_data.username}'")
     user = get_user(db, form_data.username)
-    if not user or not verify_password(form_data.password, user.hashed_password):
+    if not user:
+        logging.warning(f"Login failed - User not found: '{form_data.username}'")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    
+    password_valid = verify_password(form_data.password, user.hashed_password)
+    logging.info(f"Password verification for '{form_data.username}': {password_valid}")
+    
+    if not password_valid:
+        logging.warning(f"Login failed - Invalid password for user: '{form_data.username}'")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
@@ -235,13 +256,24 @@ async def change_password(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_active_user),
 ):
-    if not verify_password(password_data.old_password, current_user.hashed_password):
+    logging.info(f"Password change attempt for user: {current_user.username}")
+    
+    # Verify old password
+    password_valid = verify_password(password_data.old_password, current_user.hashed_password)
+    logging.info(f"Old password verification: {password_valid}")
+    
+    if not password_valid:
+        logging.warning(f"Password change failed - incorrect old password for: {current_user.username}")
         raise HTTPException(status_code=400, detail="Senha atual incorreta")
+    
     if password_data.old_password == password_data.new_password:
+        logging.warning(f"Password change failed - new password same as old for: {current_user.username}")
         raise HTTPException(status_code=400, detail="Nova senha não pode ser igual à antiga")
+    
     current_user.hashed_password = get_password_hash(password_data.new_password)
     current_user.force_password_change = False
     db.commit()
+    logging.info(f"Password changed successfully for user: {current_user.username}")
     return {"message": "Password changed successfully"}
 
 @app.get("/users/me/", response_model=schemas.User)
