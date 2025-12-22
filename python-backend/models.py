@@ -17,7 +17,7 @@ from sqlalchemy import (
 )
 from datetime import datetime
 from sqlalchemy.orm import relationship, foreign
-from . import database
+import database
 from datetime import datetime, timezone, timedelta
 import pytz
 
