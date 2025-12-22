@@ -14,10 +14,16 @@ from sqlalchemy.orm import Session, joinedload, subqueryload
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 
-import models
-import schemas
-import calculation_logic
-from database import SessionLocal, engine, Base
+try:
+    from . import models
+    from . import schemas
+    from . import calculation_logic
+    from .database import SessionLocal, engine, Base
+except ImportError:
+    import models
+    import schemas
+    import calculation_logic
+    from database import SessionLocal, engine, Base
 
 # --- Initial Setup ---
 # Create all tables

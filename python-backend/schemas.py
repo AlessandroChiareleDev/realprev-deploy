@@ -1,7 +1,10 @@
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, computed_field
 from typing import Optional, List, Any, Union
 from datetime import date
-from models import RoleEnum
+try:
+    from .models import RoleEnum
+except ImportError:
+    from models import RoleEnum
 
 # This config allows Pydantic to create models from ORM objects
 orm_config = ConfigDict(from_attributes=True, populate_by_name=True)
