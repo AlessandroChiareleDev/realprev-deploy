@@ -14,8 +14,10 @@ from sqlalchemy.orm import Session, joinedload, subqueryload
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 
-from . import models, schemas, calculation_logic
-from .database import SessionLocal, engine, Base
+import models
+import schemas
+import calculation_logic
+from database import SessionLocal, engine, Base
 
 # --- Initial Setup ---
 # Create all tables
@@ -150,6 +152,25 @@ def clean_date(value: str) -> Optional[date]:
         logging.error(f"clean_date input: '{value}' -> output: None (parsing error)")
         return None
 
+def get_changes_description(old_obj, new_data: dict, excluded_fields: set = None) -> str:
+    """
+    Compara um objeto ORM com novos dados e retorna uma descrição das alterações.
+    """
+    if excluded_fields is None:
+        excluded_fields = {'id', 'created_at', 'updated_at'}
+    
+    changes = []
+    for key, new_value in new_data.items():
+        if key in excluded_fields:
+            continue
+        if new_value is None:
+            continue
+        old_value = getattr(old_obj, key, None)
+        if str(old_value) != str(new_value):
+            changes.append(f"{key}: '{old_value}' → '{new_value}'")
+    
+    return "; ".join(changes) if changes else "Nenhuma alteração"
+
 # --- Authentication Endpoints ---
 
 @app.post("/token", response_model=schemas.Token)
@@ -162,7 +183,11 @@ async def login_for_access_token(db: Session = Depends(get_db), form_data: OAuth
             headers={"WWW-Authenticate": "Bearer"},
         )
     
-    log_entry = models.UserLog(username=user.username, action="login")
+    log_entry = models.UserLog(
+        username=user.username, 
+        action="login",
+        description=f"Login realizado com sucesso - Perfil: {user.role.value}"
+    )
     db.add(log_entry)
     db.commit()
 
@@ -187,12 +212,33 @@ async def register_user(username: str = Form(...), password: str = Form(...), db
     db.refresh(db_user)
     return db_user
 
+# Admin-only: create users with a chosen role
+@app.post("/users", response_model=schemas.User)
+async def create_user_with_role(
+    user_data: schemas.UserCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin]))
+):
+    existing = get_user(db, user_data.username)
+    if existing:
+        raise HTTPException(status_code=400, detail="Username already registered")
+    hashed_password = get_password_hash(user_data.password)
+    db_user = models.User(username=user_data.username, hashed_password=hashed_password, role=user_data.role, force_password_change=True)
+    db.add(db_user)
+    db.commit()
+    db.refresh(db_user)
+    return db_user
+
 @app.put("/users/me/password")
 async def change_password(
     password_data: schemas.PasswordChange,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_active_user),
 ):
+    if not verify_password(password_data.old_password, current_user.hashed_password):
+        raise HTTPException(status_code=400, detail="Senha atual incorreta")
+    if password_data.old_password == password_data.new_password:
+        raise HTTPException(status_code=400, detail="Nova senha não pode ser igual à antiga")
     current_user.hashed_password = get_password_hash(password_data.new_password)
     current_user.force_password_change = False
     db.commit()
@@ -201,6 +247,85 @@ async def change_password(
 @app.get("/users/me/", response_model=schemas.User)
 async def read_users_me(current_user: models.User = Depends(check_password_change_required)):
     return current_user
+
+@app.get("/users/", response_model=List[schemas.User])
+async def list_users(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin]))
+):
+    users = db.query(models.User).all()
+    return users
+
+@app.put("/users/{user_id}", response_model=schemas.User)
+async def update_user(
+    user_id: int,
+    user_update: schemas.UserUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin]))
+):
+    user = db.query(models.User).filter(models.User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado")
+    
+    # Proteção: não permitir alteração de usuários admin
+    if user.role == models.RoleEnum.admin:
+        raise HTTPException(status_code=403, detail="Usuários administradores não podem ser alterados")
+    
+    changes = []
+    if user_update.username is not None:
+        existing = db.query(models.User).filter(models.User.username == user_update.username, models.User.id != user_id).first()
+        if existing:
+            raise HTTPException(status_code=400, detail="Username já está em uso")
+        if user.username != user_update.username:
+            changes.append(f"username: '{user.username}' → '{user_update.username}'")
+        user.username = user_update.username
+    
+    if user_update.role is not None:
+        if user.role != user_update.role:
+            changes.append(f"role: '{user.role.value}' → '{user_update.role.value}'")
+        user.role = user_update.role
+    
+    if user_update.password is not None:
+        changes.append("senha resetada")
+        user.hashed_password = get_password_hash(user_update.password)
+        user.force_password_change = True
+    
+    db.commit()
+    db.refresh(user)
+    
+    # Log de auditoria
+    changes_desc = "; ".join(changes) if changes else "Nenhuma alteração"
+    log_entry = models.UserLog(
+        username=current_user.username,
+        action="edit",
+        description=f"Usuário '{user.username}' (ID {user_id}) atualizado. Alterações: {changes_desc}"
+    )
+    db.add(log_entry)
+    db.commit()
+    
+    return user
+
+@app.delete("/users/{user_id}")
+async def delete_user(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin]))
+):
+    user = db.query(models.User).filter(models.User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado")
+    
+    # Proteção: não permitir exclusão de usuários admin
+    if user.role == models.RoleEnum.admin:
+        raise HTTPException(status_code=403, detail="Usuários administradores não podem ser excluídos")
+    
+    # Proteção: não permitir que o usuário exclua a si mesmo
+    if user.id == current_user.id:
+        raise HTTPException(status_code=403, detail="Você não pode excluir sua própria conta")
+    
+    db.delete(user)
+    db.commit()
+    return {"message": f"Usuário '{user.username}' excluído com sucesso"}
 
 # --- Application Endpoints ---
 
@@ -221,14 +346,16 @@ def read_tipodepen(db: Session = Depends(get_db)):
 def read_fae_list(db: Session = Depends(get_db)):
     return db.query(models.Fae).all()
 
-@app.get("/workers/", response_model=List[str])
+@app.get("/workers/")
 def get_workers_list(db: Session = Depends(get_db)):
     """
-    Returns a list of all worker CPFs.
+    Returns a JSON object with a `workers` array containing all worker CPFs.
+    This makes the response shape explicit for the frontend and easier to extend.
     """
     workers = db.query(models.IdeTrab.cpfTrab).order_by(models.IdeTrab.cpfTrab).all()
     # The query returns a list of tuples, so we need to flatten it
-    return [worker[0] for worker in workers]
+    cpf_list = [worker[0] for worker in workers]
+    return JSONResponse(content={"workers": cpf_list})
 
 @app.post("/evtcontproc/", response_model=schemas.IdeTrab)
 def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.user]))):
@@ -237,6 +364,71 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
         raise HTTPException(status_code=400, detail="Invalid CPF provided")
 
     try:
+        # Primeiro, carregar o trabalhador e capturar valores antigos ANTES de qualquer modificação
+        db_ide_trab = db.query(models.IdeTrab).filter(models.IdeTrab.cpfTrab == cleaned_cpf).first()
+        is_new_record = False
+        old_values = {}
+        old_dependents = []
+        old_deductions = []
+        old_calc_tribs = []
+        
+        # Capturar valores antigos do empregador ANTES de atualizar
+        db_empregador_old = db.query(models.IdeEmpregador).filter(models.IdeEmpregador.nrinsc == data.ideEmpregador.nrinsc).first()
+        if db_empregador_old and db_ide_trab:
+            old_values['nrinsc'] = db_empregador_old.nrinsc
+            old_values['codCNAE'] = db_empregador_old.codCNAE
+            old_values['natJur'] = db_empregador_old.natJur
+        
+        if not db_ide_trab:
+            is_new_record = True
+        else:
+            # Capturar valores antigos para comparação
+            old_values['observacao'] = db_ide_trab.observacao
+            if db_ide_trab.evtContProc:
+                old_values['tpProc'] = db_ide_trab.evtContProc.tpProc
+                old_values['nrProcTrab'] = db_ide_trab.evtContProc.ideProc.nrProc if db_ide_trab.evtContProc.ideProc else None
+                old_values['perApurPgto'] = db_ide_trab.evtContProc.perApurPgto
+                old_values['ideSeqProc'] = db_ide_trab.evtContProc.ideSeqProc
+                old_values['obs'] = db_ide_trab.evtContProc.obs
+                old_values['perprocini'] = db_ide_trab.evtContProc.perprocini
+                old_values['perprocfim'] = db_ide_trab.evtContProc.perprocfim
+            
+            # Capturar cálculos de tributos antigos
+            for calc in db_ide_trab.calcTribs:
+                old_calc_tribs.append({
+                    'perRef': calc.perRef,
+                    'vrBcCpMensal': str(calc.vrBcCpMensal) if calc.vrBcCpMensal else '',
+                    'vrinss': str(calc.vrinss) if calc.vrinss else '',
+                    'vrBcCp13': str(calc.vrBcCp13) if calc.vrBcCp13 else '',
+                    'vrinss13': str(calc.vrinss13) if calc.vrinss13 else ''
+                })
+            
+            # Capturar dependentes antigos
+            if db_ide_trab.infoIRComplem:
+                for dep in db_ide_trab.infoIRComplem.infoDep:
+                    old_dependents.append({
+                        'cpfDep': dep.cpfDep,
+                        'nome': dep.nome,
+                        'tpDep': dep.tpDep,
+                        'dtNascto': str(dep.dtNascto) if dep.dtNascto else None
+                    })
+            
+            # Capturar deduções antigas (dedDepen e penAlim)
+            for info_cr in db_ide_trab.infoCRIRRFs:
+                if info_cr.dedDepen:
+                    old_deductions.append({
+                        'tipo': 'Dedução Dependente',
+                        'cpfDep': info_cr.dedDepen.cpfDep,
+                        'valor': str(info_cr.dedDepen.vlrDeducao) if info_cr.dedDepen.vlrDeducao else '0'
+                    })
+                if info_cr.penAlim:
+                    old_deductions.append({
+                        'tipo': 'Pensão Alimentícia',
+                        'cpfDep': info_cr.penAlim.cpfDep,
+                        'valor': str(info_cr.penAlim.vlrPensao) if info_cr.penAlim.vlrPensao else '0'
+                    })
+        
+        # Agora atualizar/criar o empregador
         db_empregador = db.query(models.IdeEmpregador).filter(models.IdeEmpregador.nrinsc == data.ideEmpregador.nrinsc).first()
         if not db_empregador:
             db_empregador = models.IdeEmpregador(**data.ideEmpregador.dict())
@@ -248,27 +440,53 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
         
         db.flush()
 
-        db_ide_trab = db.query(models.IdeTrab).filter(models.IdeTrab.cpfTrab == cleaned_cpf).first()
+        # Criar trabalhador se for novo
         if not db_ide_trab:
             db_ide_trab = models.IdeTrab(cpfTrab=cleaned_cpf)
             db.add(db_ide_trab)
         
         db_ide_trab.observacao = data.ideTrab.observacao
+        db_ide_trab.has_installment = data.ideTrab.has_installment
+        db_ide_trab.installment_type = data.ideTrab.installment_type
+        db_ide_trab.num_installments = data.ideTrab.num_installments
+        db_ide_trab.manual_entry_mode = data.ideTrab.manual_entry_mode
 
-        if data.gilrat_adjustments:
-            for year_str, percentual_str in data.gilrat_adjustments.items():
-                try:
-                    year = int(year_str)
-                    percentual = Decimal(percentual_str.replace(',', '.'))
-                    ajuste_gilrat = db.query(models.AjusteGilrat).filter_by(ano=year, cpffuncionario=cleaned_cpf).first()
-                    if ajuste_gilrat:
-                        ajuste_gilrat.percentual = percentual
-                    else:
-                        new_ajuste = models.AjusteGilrat(ano=year, cpffuncionario=cleaned_cpf, percentual=percentual)
-                        db.add(new_ajuste)
-                    logging.info(f"GILRAT Adjustment saved/updated for CPF {cleaned_cpf}, Year {year}: {percentual}")
-                except (ValueError, InvalidOperation) as e:
-                    logging.error(f"Error processing GILRAT adjustment for year {year_str}, value {percentual_str}: {e}")
+        # Accept gilrat_adjustments either as a dict (year->value) or as a list of { ano, percentual }
+        raw_adjustments = getattr(data, 'gilrat_adjustments', None)
+        adjustments_map = {}
+        if raw_adjustments:
+            try:
+                if isinstance(raw_adjustments, dict):
+                    adjustments_map = {str(k): str(v) for k, v in raw_adjustments.items()}
+                elif isinstance(raw_adjustments, list):
+                    for item in raw_adjustments:
+                        if not item:
+                            continue
+                        if isinstance(item, dict):
+                            ano = item.get('ano')
+                            perc = item.get('percentual')
+                            if ano is None:
+                                continue
+                            adjustments_map[str(int(ano))] = str(perc)
+                        else:
+                            # skip unknown list items
+                            continue
+            except Exception as e:
+                logging.error(f"Error normalizing gilrat_adjustments payload: {e}")
+
+        for year_str, percentual_str in adjustments_map.items():
+            try:
+                year = int(year_str)
+                percentual = Decimal(str(percentual_str).replace(',', '.'))
+                ajuste_gilrat = db.query(models.AjusteGilrat).filter_by(ano=year, cpffuncionario=cleaned_cpf).first()
+                if ajuste_gilrat:
+                    ajuste_gilrat.percentual = percentual
+                else:
+                    new_ajuste = models.AjusteGilrat(ano=year, cpffuncionario=cleaned_cpf, percentual=percentual)
+                    db.add(new_ajuste)
+                logging.info(f"GILRAT Adjustment saved/updated for CPF {cleaned_cpf}, Year {year}: {percentual}")
+            except (ValueError, InvalidOperation) as e:
+                logging.error(f"Error processing GILRAT adjustment for year {year_str}, value {percentual_str}: {e}")
 
         if db_ide_trab.evtContProc:
              evt_data = data.evtContProc.dict()
@@ -281,6 +499,10 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
             db_evt_cont_proc = models.EvtContProc(**data.evtContProc.dict(), ideEmpregador=db_empregador, ideProc=db_ide_proc, ideEvento=db_ide_evento)
             db_ide_trab.evtContProc = db_evt_cont_proc
         
+        # Limpar CalcTrib e InfoCRContrib explicitamente
+        calc_trib_ids = [calc.id for calc in db.query(models.CalcTrib).filter(models.CalcTrib.ide_trab_id == db_ide_trab.id).all()]
+        if calc_trib_ids:
+            db.query(models.InfoCRContrib).filter(models.InfoCRContrib.calc_trib_id.in_(calc_trib_ids)).delete(synchronize_session=False)
         db.query(models.CalcTrib).filter(models.CalcTrib.ide_trab_id == db_ide_trab.id).delete(synchronize_session=False)
         
         logging.info(f"Starting to process {len(data.calculoTributos)} calculation periods for saving.")
@@ -299,7 +521,45 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
             db_ide_trab.calcTribs.append(db_calc)
         logging.info("Finished processing all calculation periods for saving.")
 
-        db.query(models.InfoCRIRRF).filter(models.InfoCRIRRF.ide_trab_id == db_ide_trab.id).delete(synchronize_session=False)
+        # Limpar InfoCRIRRF e todas as tabelas relacionadas explicitamente
+        # Primeiro, pegar os IDs de InfoCRIRRF para limpar as tabelas filhas
+        info_crirrf_ids = [crirrf.id for crirrf in db.query(models.InfoCRIRRF).filter(models.InfoCRIRRF.ide_trab_id == db_ide_trab.id).all()]
+        
+        if info_crirrf_ids:
+            # Limpar InfoRRA e suas tabelas relacionadas
+            info_rra_ids = [rra.id for rra in db.query(models.InfoRRA).filter(models.InfoRRA.info_crirrf_id.in_(info_crirrf_ids)).all()]
+            if info_rra_ids:
+                db.query(models.DespProcJud).filter(models.DespProcJud.info_rra_id.in_(info_rra_ids)).delete(synchronize_session=False)
+                db.query(models.IdeAdv).filter(models.IdeAdv.info_rra_id.in_(info_rra_ids)).delete(synchronize_session=False)
+                db.query(models.InfoRRA).filter(models.InfoRRA.info_crirrf_id.in_(info_crirrf_ids)).delete(synchronize_session=False)
+            
+            # Limpar InfoIR e suas tabelas relacionadas
+            info_ir_ids = [ir.id for ir in db.query(models.InfoIR).filter(models.InfoIR.info_crirrf_id.in_(info_crirrf_ids)).all()]
+            if info_ir_ids:
+                db.query(models.RendIsen0561).filter(models.RendIsen0561.info_ir_id.in_(info_ir_ids)).delete(synchronize_session=False)
+                db.query(models.InfoIR).filter(models.InfoIR.info_crirrf_id.in_(info_crirrf_ids)).delete(synchronize_session=False)
+            
+            # Limpar InfoProcRet e suas tabelas relacionadas
+            info_proc_ret_ids = [proc.id for proc in db.query(models.InfoProcRet).filter(models.InfoProcRet.info_crirrf_id.in_(info_crirrf_ids)).all()]
+            if info_proc_ret_ids:
+                info_valores_ids = [val.id for val in db.query(models.InfoValores).filter(models.InfoValores.info_proc_ret_id.in_(info_proc_ret_ids)).all()]
+                if info_valores_ids:
+                    ded_susp_ids = [ded.id for ded in db.query(models.DedSusp).filter(models.DedSusp.info_valores_id.in_(info_valores_ids)).all()]
+                    if ded_susp_ids:
+                        db.query(models.BenefPen).filter(models.BenefPen.ded_susp_id.in_(ded_susp_ids)).delete(synchronize_session=False)
+                        db.query(models.DedSusp).filter(models.DedSusp.info_valores_id.in_(info_valores_ids)).delete(synchronize_session=False)
+                    db.query(models.InfoValores).filter(models.InfoValores.info_proc_ret_id.in_(info_proc_ret_ids)).delete(synchronize_session=False)
+                db.query(models.InfoProcRet).filter(models.InfoProcRet.info_crirrf_id.in_(info_crirrf_ids)).delete(synchronize_session=False)
+            
+            # Limpar DedDepen e PenAlim
+            db.query(models.DedDepen).filter(models.DedDepen.info_crirrf_id.in_(info_crirrf_ids)).delete(synchronize_session=False)
+            db.query(models.PenAlim).filter(models.PenAlim.info_crirrf_id.in_(info_crirrf_ids)).delete(synchronize_session=False)
+            
+            # Finalmente, limpar InfoCRIRRF
+            db.query(models.InfoCRIRRF).filter(models.InfoCRIRRF.ide_trab_id == db_ide_trab.id).delete(synchronize_session=False)
+        
+        db.flush()
+        
         if data.infoCRIRRF and data.infoCRIRRF.tpCR:
             # Main InfoCRIRRF object
             db_info_crirrf = models.InfoCRIRRF(
@@ -351,7 +611,7 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
                     )
                 for adv_data in info_rra_data.ideAdv:
                     db_info_rra.ideAdv.append(models.IdeAdv(
-                        tpInsc=int(adv_data.tplnsc),
+                        tplnsc=int(adv_data.tplnsc),
                         nrlnsc=adv_data.nrlnsc,
                         vlrAdv=clean_currency(adv_data.vlrAdv)
                     ))
@@ -380,7 +640,8 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
                 proc_ret_data = data.infoCRIRRF.infoProcRet
                 db_proc_ret = models.InfoProcRet(
                     tpProcRet=int(proc_ret_data.tpProcRet),
-                    nrProcRet=proc_ret_data.nrProcRet
+                    nrProcRet=proc_ret_data.nrProcRet,
+                    codSusp=proc_ret_data.codSusp if proc_ret_data.codSusp else None
                 )
                 if proc_ret_data.infoValores:
                     valores_data = proc_ret_data.infoValores
@@ -408,7 +669,12 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
 
             db_ide_trab.infoCRIRRFs.append(db_info_crirrf)
 
+        # Limpar InfoIRComplem e InfoDep explicitamente
+        info_ir_complem_ids = [complem.id for complem in db.query(models.InfoIRComplem).filter(models.InfoIRComplem.ide_trab_id == db_ide_trab.id).all()]
+        if info_ir_complem_ids:
+            db.query(models.InfoDep).filter(models.InfoDep.info_ir_complem_id.in_(info_ir_complem_ids)).delete(synchronize_session=False)
         db.query(models.InfoIRComplem).filter(models.InfoIRComplem.ide_trab_id == db_ide_trab.id).delete(synchronize_session=False)
+        
         if data.infoIRComplem:
             db_info_ir_complem = models.InfoIRComplem(dtLaudo=clean_date(data.infoIRComplem.dtLaudo))
             db_ide_trab.infoIRComplem = db_info_ir_complem
@@ -441,10 +707,218 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
                     db_parcela = models.parcelamento(**parcela_data.model_dump())
                     db_parcela.cpf = cleaned_cpf
                     db.add(db_parcela)
+
                 logging.info(f"Added {len(data.parcelamentos)} Parcelamento records.")
 
         db.commit()
         db.refresh(db_ide_trab)
+        
+        # Função auxiliar para normalizar valores (tratar None e string vazia como iguais)
+        def normalize_value(val):
+            if val is None or val == '' or val == 'None':
+                return ''
+            return str(val).strip()
+        
+        # Log de auditoria com detalhes das alterações
+        if is_new_record:
+            log_entry = models.UserLog(
+                username=current_user.username,
+                action="create",
+                description=f"Cadastro criado para CPF: {cleaned_cpf}"
+            )
+        else:
+            changes = []
+            
+            # Comparar observação
+            old_obs = normalize_value(old_values.get('observacao'))
+            new_obs = normalize_value(data.ideTrab.observacao)
+            if old_obs != new_obs:
+                changes.append(f"observacao: '{old_obs}' → '{new_obs}'")
+            
+            # Comparar dados do processo
+            if data.evtContProc:
+                old_tp = normalize_value(old_values.get('tpProc'))
+                new_tp = normalize_value(data.evtContProc.tpProc)
+                if old_tp != new_tp:
+                    changes.append(f"tpProc: '{old_tp}' → '{new_tp}'")
+                    
+                old_nr = normalize_value(old_values.get('nrProcTrab'))
+                new_nr = normalize_value(data.evtContProc.nrProcTrab)
+                if old_nr != new_nr:
+                    changes.append(f"nrProcTrab: '{old_nr}' → '{new_nr}'")
+                    
+                old_per = normalize_value(old_values.get('perApurPgto'))
+                new_per = normalize_value(data.evtContProc.perApurPgto)
+                if old_per != new_per:
+                    changes.append(f"perApurPgto: '{old_per}' → '{new_per}'")
+                    
+                old_seq = normalize_value(old_values.get('ideSeqProc'))
+                new_seq = normalize_value(data.evtContProc.ideSeqProc)
+                if old_seq != new_seq:
+                    changes.append(f"ideSeqProc: '{old_seq}' → '{new_seq}'")
+                    
+                old_obs_proc = normalize_value(old_values.get('obs'))
+                new_obs_proc = normalize_value(data.evtContProc.obs)
+                if old_obs_proc != new_obs_proc:
+                    changes.append(f"obs: '{old_obs_proc}' → '{new_obs_proc}'")
+                    
+                old_ini = normalize_value(old_values.get('perprocini'))
+                new_ini = normalize_value(data.evtContProc.perprocini)
+                if old_ini != new_ini:
+                    changes.append(f"perprocini: '{old_ini}' → '{new_ini}'")
+                    
+                old_fim = normalize_value(old_values.get('perprocfim'))
+                new_fim = normalize_value(data.evtContProc.perprocfim)
+                if old_fim != new_fim:
+                    changes.append(f"perprocfim: '{old_fim}' → '{new_fim}'")
+            
+            # Comparar dados do empregador
+            if data.ideEmpregador:
+                old_nrinsc = normalize_value(old_values.get('nrinsc'))
+                new_nrinsc = normalize_value(data.ideEmpregador.nrinsc)
+                if old_nrinsc != new_nrinsc:
+                    changes.append(f"nrinsc: '{old_nrinsc}' → '{new_nrinsc}'")
+                    
+                old_cnae = normalize_value(old_values.get('codCNAE'))
+                new_cnae = normalize_value(data.ideEmpregador.codCNAE)
+                if old_cnae != new_cnae:
+                    changes.append(f"codCNAE: '{old_cnae}' → '{new_cnae}'")
+                    
+                old_nat = normalize_value(old_values.get('natJur'))
+                new_nat = normalize_value(data.ideEmpregador.natJur)
+                if old_nat != new_nat:
+                    changes.append(f"natJur: '{old_nat}' → '{new_nat}'")
+            
+            # Comparar dependentes
+            new_dependents = []
+            if data.infoIRComplem and data.infoIRComplem.infoDep:
+                for dep in data.infoIRComplem.infoDep:
+                    if dep.cpfDep:
+                        new_dependents.append({
+                            'cpfDep': dep.cpfDep,
+                            'nome': dep.nome,
+                            'tpDep': dep.tpDep,
+                            'dtNascto': str(dep.dtNascto) if dep.dtNascto else None
+                        })
+            
+            if len(old_dependents) != len(new_dependents):
+                changes.append(f"dependentes: {len(old_dependents)} → {len(new_dependents)}")
+            else:
+                # Comparar cada dependente
+                for old_dep in old_dependents:
+                    found = False
+                    for new_dep in new_dependents:
+                        if old_dep['cpfDep'] == new_dep['cpfDep']:
+                            found = True
+                            if old_dep != new_dep:
+                                changes.append(f"dependente {new_dep['cpfDep']}: dados alterados")
+                            break
+                    if not found:
+                        changes.append(f"dependente {old_dep['cpfDep']}: removido")
+                
+                for new_dep in new_dependents:
+                    found = any(old_dep['cpfDep'] == new_dep['cpfDep'] for old_dep in old_dependents)
+                    if not found:
+                        changes.append(f"dependente {new_dep['cpfDep']} ({new_dep.get('nome', 'sem nome')}) adicionado")
+            
+            # Comparar cálculos de tributos
+            if data.calculoTributos:
+                # Verificar se houve mudança no número de períodos
+                if len(data.calculoTributos) != len(old_calc_tribs):
+                    changes.append(f"períodos de cálculo: {len(old_calc_tribs)} → {len(data.calculoTributos)}")
+                
+                # Comparar valores de cada período
+                for new_calc in data.calculoTributos:
+                    # Buscar período correspondente nos dados antigos
+                    old_calc = next((c for c in old_calc_tribs if c['perRef'] == new_calc.perRef), None)
+                    
+                    if old_calc:
+                        # Comparar BC CP Mensal
+                        old_bc = normalize_value(old_calc.get('vrBcCpMensal'))
+                        new_bc = normalize_value(new_calc.vrBcCpMensal)
+                        if old_bc != new_bc:
+                            changes.append(f"BC CP Mensal ({new_calc.perRef}): '{old_bc}' → '{new_bc}'")
+                        
+                        # Comparar INSS
+                        old_inss = normalize_value(old_calc.get('vrinss'))
+                        new_inss = normalize_value(new_calc.vrinss)
+                        if old_inss != new_inss:
+                            changes.append(f"INSS ({new_calc.perRef}): '{old_inss}' → '{new_inss}'")
+                        
+                        # Comparar BC CP 13º
+                        old_bc13 = normalize_value(old_calc.get('vrBcCp13'))
+                        new_bc13 = normalize_value(new_calc.vrBcCp13)
+                        if old_bc13 != new_bc13:
+                            changes.append(f"BC CP 13º ({new_calc.perRef}): '{old_bc13}' → '{new_bc13}'")
+                        
+                        # Comparar INSS 13º
+                        old_inss13 = normalize_value(old_calc.get('vrinss13'))
+                        new_inss13 = normalize_value(new_calc.vrinss13)
+                        if old_inss13 != new_inss13:
+                            changes.append(f"INSS 13º ({new_calc.perRef}): '{old_inss13}' → '{new_inss13}'")
+                    else:
+                        # Período novo adicionado
+                        changes.append(f"Período {new_calc.perRef} adicionado com BC Mensal: {normalize_value(new_calc.vrBcCpMensal)}")
+                
+                # Verificar períodos removidos
+                for old_calc in old_calc_tribs:
+                    if not any(c.perRef == old_calc['perRef'] for c in data.calculoTributos):
+                        changes.append(f"Período {old_calc['perRef']} removido (tinha BC Mensal: {old_calc.get('vrBcCpMensal', '0')})")
+            
+            # Comparar deduções
+            new_deductions = []
+            if data.infoCRIRRF:
+                if data.infoCRIRRF.dedDepen and data.infoCRIRRF.dedDepen.cpfDep:
+                    new_deductions.append({
+                        'tipo': 'Dedução Dependente',
+                        'cpfDep': data.infoCRIRRF.dedDepen.cpfDep,
+                        'valor': str(data.infoCRIRRF.dedDepen.vlrDeducao) if data.infoCRIRRF.dedDepen.vlrDeducao else '0'
+                    })
+                if data.infoCRIRRF.penAlim and data.infoCRIRRF.penAlim.cpfDep:
+                    new_deductions.append({
+                        'tipo': 'Pensão Alimentícia',
+                        'cpfDep': data.infoCRIRRF.penAlim.cpfDep,
+                        'valor': str(data.infoCRIRRF.penAlim.vlrPensao) if data.infoCRIRRF.penAlim.vlrPensao else '0'
+                    })
+            
+            # Sempre detalhar mudanças nas deduções
+            deduc_changes = []
+            
+            # Verificar deduções removidas
+            for old_ded in old_deductions:
+                found = False
+                for new_ded in new_deductions:
+                    if old_ded['cpfDep'] == new_ded['cpfDep'] and old_ded['tipo'] == new_ded['tipo']:
+                        found = True
+                        # Verificar se o valor mudou
+                        if old_ded['valor'] != new_ded['valor']:
+                            deduc_changes.append(f"{new_ded['tipo']} CPF {new_ded['cpfDep']}: R$ {old_ded['valor']} → R$ {new_ded['valor']}")
+                        break
+                if not found:
+                    deduc_changes.append(f"{old_ded['tipo']} CPF {old_ded['cpfDep']} (R$ {old_ded['valor']}): removida")
+            
+            # Verificar deduções adicionadas
+            for new_ded in new_deductions:
+                found = any(old_ded['cpfDep'] == new_ded['cpfDep'] and old_ded['tipo'] == new_ded['tipo'] for old_ded in old_deductions)
+                if not found:
+                    deduc_changes.append(f"{new_ded['tipo']} CPF {new_ded['cpfDep']} (R$ {new_ded['valor']}): adicionada")
+            
+            if deduc_changes:
+                changes.extend(deduc_changes)
+            
+            # Se não houver mudanças específicas detectadas, indicar atualização de outros dados
+            if not changes:
+                changes.append("cálculos e/ou outros dados atualizados")
+            
+            changes_desc = "; ".join(changes)
+            log_entry = models.UserLog(
+                username=current_user.username,
+                action="edit",
+                description=f"Cadastro atualizado para CPF: {cleaned_cpf}. Alterações: {changes_desc}"
+            )
+        
+        db.add(log_entry)
+        db.commit()
 
     except Exception as e:
         db.rollback()
@@ -465,7 +939,7 @@ def calculate_preview_endpoint(
     Returns the calculated data for preview.
     """
     try:
-        from . import calculation_logic
+        import calculation_logic
         # Ensure the form data is passed correctly to the logic function
         results = calculation_logic.calculate_preview(data=request_data.form_data, params=request_data.calc_params, db=db)
         return results
@@ -493,6 +967,16 @@ def calculate(
             num_installments=calculation_params.num_installments,
             per_apur_pgto=calculation_params.per_apur_pgto
         )
+        
+        # Log de auditoria
+        log_entry = models.UserLog(
+            username=current_user.username,
+            action="calculate",
+            description=f"Cálculo de tributos realizado para CPF: {cpf}"
+        )
+        db.add(log_entry)
+        db.commit()
+        
         return {"message": f"Calculation triggered for CPF {cpf}. See server logs for progress."}
     except Exception as e:
         logging.error(f"Error during calculation for CPF {cpf}: {e}")
@@ -539,21 +1023,74 @@ def delete_calculation(cpf: str, db: Session = Depends(get_db), current_user: mo
         db.delete(ide_trab)
         
         if evt_cont_proc:
+            evt_cont_proc_id = evt_cont_proc.id  # Salvar ID antes de deletar
             db.flush() 
-            other_workers_count = db.query(models.IdeTrab).filter(models.IdeTrab.evt_cont_proc_id == evt_cont_proc.id).count()
+            other_workers_count = db.query(models.IdeTrab).filter(models.IdeTrab.evt_cont_proc_id == evt_cont_proc_id).count()
             
             if other_workers_count == 0:
-                logging.info(f"No other workers are using EvtContProc {evt_cont_proc.id}. Deleting process-related records.")
+                logging.info(f"No other workers are using EvtContProc {evt_cont_proc_id}. Deleting process-related records.")
                 ide_proc = evt_cont_proc.ideProc
                 ide_evento = evt_cont_proc.ideEvento
+                ide_empregador = evt_cont_proc.ideEmpregador
+                ide_empregador_id = ide_empregador.id if ide_empregador else None
+                
+                logging.info(f"IdeEmpregador: {ide_empregador_id} (nrinsc: {ide_empregador.nrinsc if ide_empregador else 'N/A'})")
+                
                 db.delete(evt_cont_proc)
+                db.flush()  # Flush para garantir que o EvtContProc foi deletado
+                
                 if ide_proc:
                     db.delete(ide_proc)
                 if ide_evento:
                     db.delete(ide_evento)
+                
+                # Limpar processos órfãos (EvtContProc sem IdeTrab) do mesmo empregador
+                if ide_empregador:
+                    orphan_processes = db.query(models.EvtContProc).outerjoin(
+                        models.IdeTrab, models.EvtContProc.id == models.IdeTrab.evt_cont_proc_id
+                    ).filter(
+                        models.EvtContProc.ide_empregador_id == ide_empregador_id,
+                        models.IdeTrab.id == None  # Processos sem IdeTrab
+                    ).all()
+                    
+                    if orphan_processes:
+                        logging.warning(f"Found {len(orphan_processes)} orphan processes for IdeEmpregador {ide_empregador_id}. Deleting them.")
+                        for orphan in orphan_processes:
+                            logging.info(f"Deleting orphan EvtContProc ID: {orphan.id}")
+                            if orphan.ideProc:
+                                db.delete(orphan.ideProc)
+                            if orphan.ideEvento:
+                                db.delete(orphan.ideEvento)
+                            db.delete(orphan)
+                        db.flush()
+                    
+                    # Agora verificar se há outros processos válidos usando o mesmo empregador
+                    other_processes_count = db.query(models.EvtContProc).filter(
+                        models.EvtContProc.ide_empregador_id == ide_empregador_id
+                    ).count()
+                    logging.info(f"Checking IdeEmpregador {ide_empregador_id}: found {other_processes_count} other processes using it after cleanup")
+                    
+                    if other_processes_count == 0:
+                        logging.info(f"No other processes are using IdeEmpregador {ide_empregador_id}. Deleting employer record.")
+                        db.delete(ide_empregador)
+                    else:
+                        logging.warning(f"IdeEmpregador {ide_empregador_id} is still in use by {other_processes_count} other process(es). Not deleting.")
+                        other_processes = db.query(models.EvtContProc.id).filter(
+                            models.EvtContProc.ide_empregador_id == ide_empregador_id
+                        ).all()
+                        logging.warning(f"Other processes: {[p[0] for p in other_processes]}")
             else:
-                logging.warning(f"EvtContProc {evt_cont_proc.id} is still in use by {other_workers_count} other worker(s). Not deleting.")
+                logging.warning(f"EvtContProc {evt_cont_proc_id} is still in use by {other_workers_count} other worker(s). Not deleting.")
 
+        db.commit()
+        
+        # Log de auditoria
+        log_entry = models.UserLog(
+            username=current_user.username,
+            action="delete",
+            description=f"Todos os dados excluídos para CPF: {cpf}"
+        )
+        db.add(log_entry)
         db.commit()
         
         return {"message": f"Todos os dados para o CPF {cpf} foram excluídos com sucesso."}
@@ -561,6 +1098,56 @@ def delete_calculation(cpf: str, db: Session = Depends(get_db), current_user: mo
     except Exception as e:
         db.rollback()
         logging.error(f"Error during deletion for CPF {cpf}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.put("/ideevento/{cpf}")
+def update_ide_evento_indretif(
+    cpf: str,
+    update_data: schemas.IdeEventoUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.user]))
+):
+    """
+    Atualiza o campo indRetif na tabela ide_eventos para o trabalhador com o CPF informado.
+    Cria estruturas mínimas se necessário.
+    """
+    cleaned_cpf = "".join(filter(str.isdigit, cpf))
+    if not cleaned_cpf:
+        raise HTTPException(status_code=400, detail="CPF inválido")
+    
+    try:
+        ide_trab = db.query(models.IdeTrab).filter(models.IdeTrab.cpfTrab == cleaned_cpf).first()
+        if not ide_trab:
+            raise HTTPException(status_code=404, detail="CPF não encontrado")
+        
+        if not ide_trab.evtContProc:
+            raise HTTPException(status_code=404, detail="Nenhum evento encontrado para este CPF")
+        
+        evt_cont_proc = ide_trab.evtContProc
+        if not evt_cont_proc.ideEvento:
+            evt_cont_proc.ideEvento = models.IdeEvento()
+            db.flush()
+        
+        old_value = evt_cont_proc.ideEvento.indRetif
+        evt_cont_proc.ideEvento.indRetif = update_data.indRetif
+        db.commit()
+        
+        # Log de auditoria
+        log_entry = models.UserLog(
+            username=current_user.username,
+            action="edit",
+            description=f"IndRetif atualizado para CPF {cleaned_cpf}. Alterações: indRetif: '{old_value}' → '{update_data.indRetif}'"
+        )
+        db.add(log_entry)
+        db.commit()
+        
+        return {"message": "IndRetif atualizado com sucesso", "indRetif": update_data.indRetif}
+    
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        logging.error(f"Erro ao atualizar indRetif para CPF {cpf}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/evtcontproc/{cpf_trab}", response_model=schemas.IdeTrab)
@@ -590,3 +1177,185 @@ def read_evtcontproc_by_cpf(cpf_trab: str, db: Session = Depends(get_db)):
     if db_ide_trab is None:
         raise HTTPException(status_code=404, detail="CPF não encontrado")
     return db_ide_trab
+# --- Repositório WebService Endpoints ---
+
+@app.post("/repos-webservice/", response_model=schemas.ReposWebService)
+def create_repos_webservice(data: schemas.ReposWebServiceCreate, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    db_repos = models.ReposWebService(**data.model_dump())
+    db.add(db_repos)
+    db.commit()
+    db.refresh(db_repos)
+    return db_repos
+
+@app.get("/repos-webservice/", response_model=List[schemas.ReposWebService])
+def list_repos_webservice(skip: int = 0, limit: int = 100, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    repos = db.query(models.ReposWebService).offset(skip).limit(limit).all()
+    return repos
+
+@app.get("/repos-webservice/{cpf}", response_model=List[schemas.ReposWebService])
+def get_repos_by_cpf(cpf: str, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    repos = db.query(models.ReposWebService).filter(models.ReposWebService.cpfTrab == cpf).all()
+    return repos
+
+@app.put("/repos-webservice/{id}", response_model=schemas.ReposWebService)
+def update_repos_webservice(id: int, data: schemas.ReposWebServiceCreate, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    db_repos = db.query(models.ReposWebService).filter(models.ReposWebService.id == id).first()
+    if not db_repos:
+        raise HTTPException(status_code=404, detail="Registro não encontrado")
+    
+    # Capturar alterações
+    changes = get_changes_description(db_repos, data.model_dump())
+    
+    for key, value in data.model_dump().items():
+        setattr(db_repos, key, value)
+    db.commit()
+    db.refresh(db_repos)
+    
+    # Log de auditoria
+    log_entry = models.UserLog(
+        username=current_user.username,
+        action="edit",
+        description=f"Repositório ID {id} atualizado. Alterações: {changes}"
+    )
+    db.add(log_entry)
+    db.commit()
+    
+    return db_repos
+
+@app.delete("/repos-webservice/{id}")
+def delete_repos_webservice(id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    db_repos = db.query(models.ReposWebService).filter(models.ReposWebService.id == id).first()
+    if not db_repos:
+        raise HTTPException(status_code=404, detail="Registro não encontrado")
+    db.delete(db_repos)
+    db.commit()
+    return {"message": "Registro excluído com sucesso"}
+
+# --- User Logs Endpoints ---
+
+@app.get("/user-logs/")
+def get_user_logs(
+    username: str = None,
+    start_date: str = None,
+    end_date: str = None,
+    skip: int = 0,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin]))
+):
+    """
+    Consultar logs de usuários com filtros opcionais.
+    Apenas administradores podem acessar.
+    """
+    query = db.query(models.UserLog)
+    
+    if username:
+        query = query.filter(models.UserLog.username.ilike(f"%{username}%"))
+    
+    if start_date:
+        try:
+            start = datetime.strptime(start_date, "%Y-%m-%d")
+            query = query.filter(models.UserLog.timestamp >= start)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Formato de data inválido. Use YYYY-MM-DD")
+    
+    if end_date:
+        try:
+            end = datetime.strptime(end_date, "%Y-%m-%d")
+            end = end.replace(hour=23, minute=59, second=59)
+            query = query.filter(models.UserLog.timestamp <= end)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Formato de data inválido. Use YYYY-MM-DD")
+    
+    total = query.count()
+    logs = query.order_by(models.UserLog.timestamp.desc()).offset(skip).limit(limit).all()
+    
+    return {
+        "total": total,
+        "logs": [
+            {
+                "id": log.id,
+                "username": log.username,
+                "timestamp": log.timestamp.isoformat() if log.timestamp else None,
+                "action": log.action,
+                "description": log.description
+            }
+            for log in logs
+        ]
+    }
+
+@app.delete("/user-logs/")
+def delete_user_logs(
+    start_date: str = None,
+    end_date: str = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin]))
+):
+    """
+    Limpar logs de usuários por período.
+    Apenas administradores podem executar.
+    Logs marcados como permanentes (is_permanent=True) não são deletados.
+    """
+    if not start_date and not end_date:
+        raise HTTPException(status_code=400, detail="Informe pelo menos uma data (início ou fim)")
+    
+    # Query excluindo logs permanentes
+    query = db.query(models.UserLog).filter(models.UserLog.is_permanent == False)
+    
+    if start_date:
+        try:
+            start = datetime.strptime(start_date, "%Y-%m-%d")
+            query = query.filter(models.UserLog.timestamp >= start)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Formato de data inválido. Use YYYY-MM-DD")
+    
+    if end_date:
+        try:
+            end = datetime.strptime(end_date, "%Y-%m-%d")
+            end = end.replace(hour=23, minute=59, second=59)
+            query = query.filter(models.UserLog.timestamp <= end)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Formato de data inválido. Use YYYY-MM-DD")
+    
+    count = query.count()
+    query.delete(synchronize_session=False)
+    db.commit()
+    
+    # Log da própria limpeza
+    log_entry = models.UserLog(
+        username=current_user.username,
+        action="delete_logs",
+        description=f"Limpeza de logs executada. {count} registros removidos. Período: {start_date or 'início'} até {end_date or 'fim'}",
+        is_permanent=False
+    )
+    db.add(log_entry)
+    db.commit()
+    
+    return {"message": f"{count} registros de log foram excluídos com sucesso (logs permanentes preservados)", "deleted_count": count}
+
+
+@app.post("/user-logs/manual-entry")
+def create_manual_entry_log(
+    data: dict,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Cria um log permanente quando usuário opta por lançamentos manuais.
+    Este log não pode ser deletado, mesmo por admin.
+    """
+    cpf = data.get('cpf_trabalhador', 'N/A')
+    description = data.get('description', f'Opção por lançamentos manuais ativada para CPF {cpf}')
+    
+    log_entry = models.UserLog(
+        username=current_user.username,
+        action="manual_entry_enabled",
+        description=description,
+        is_permanent=True  # Marcado como permanente - não pode ser deletado
+    )
+    db.add(log_entry)
+    db.commit()
+    db.refresh(log_entry)
+    
+    return {"message": "Log de lançamento manual registrado com sucesso", "log_id": log_entry.id}
+

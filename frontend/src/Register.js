@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 
 function Register() {
   const [username, setUsername] = useState('');
@@ -16,7 +16,7 @@ function Register() {
     formData.append('password', password);
 
     try {
-      const response = await fetch('http://127.0.0.1:8000/register', {
+      const response = await fetch(`${process.env.REACT_APP_API_URL || 'http://127.0.0.1:8001'}/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: formData,

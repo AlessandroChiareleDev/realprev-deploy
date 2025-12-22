@@ -58,3 +58,13 @@ Todas as funcionalidades de backend (Salvar, Consultar, Excluir, Pré-visualiza�
 
 ## Próximos Passos Sugeridos
 O trabalho no backend para esta fase está concluído. Podemos continuar com novas funcionalidades ou ajustes finos conforme necessário.
+
+### Integração com Frontend (observações importantes)
+
+- O frontend (`frontend/src/MainForm.js`) passou por ajustes para suportar inputs dinâmicos de ajuste anual de GILRAT. Pontos relevantes para o backend:
+    - O frontend envia, ao salvar (`POST /evtcontproc/`), um campo `gilrat_adjustments` no formato array: `[{ "ano": 2024, "percentual": 1.5 }, ...]`. O backend deve aceitar e persistir esse array quando presente no payload.
+    - Ao solicitar pré-visualização (`POST /calculate-preview/{cpf}`) o frontend NÃO envia `gilrat_adjustments` — o cálculo deve ler os ajustes GILRAT já persistidos no banco de dados (quando aplicável). Isso evita divergências entre cálculo em memória e dados persistidos.
+    - Payloads do frontend são montados por `formatDataForBackend` (frontend) que:
+        - Converte campos monetários formatados (ex.: "1.234,56") para números com ponto decimal (ex.: "1234.56").
+        - Omite objetos aninhados vazios (envia `{}` ou `[]` quando apropriado, evita `null`), para evitar perda de persistência de tabelas filhas.
+    - Para depuração: checar endpoints `/api/fae/` e `/tipodepen/` — o frontend carrega estas listas no mount para popular selects (`Alíquota FAE` e `Tipo de Dependente`).

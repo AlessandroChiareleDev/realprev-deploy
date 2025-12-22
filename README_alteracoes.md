@@ -225,3 +225,73 @@ Correção no cálculo de parcelamentos para garantir que a soma das parcelas co
         *   Para os tipos de parcelamento `judicial` e `cpc916`, a lógica foi alterada para que a última parcela absorva qualquer diferença de arredondamento.
         *   O cálculo agora soma as parcelas arredondadas (exceto a última) e subtrai esse valor do total original arredondado para determinar o valor exato da última parcela.
     *   **Impacto:** A soma de todas as parcelas agora corresponde precisamente ao valor total do débito, garantindo a exatidão financeira dos parcelamentos gerados.
+
+#### Data: 22 de Dezembro de 2025
+
+#### Resumo Geral:
+Implementação de múltiplas melhorias de UX, persistência de dados de parcelamento, sistema de auditoria aprimorado, exportação de PDF e formatação automática de campos.
+
+#### Alterações Detalhadas:
+
+1.  **Persistência Completa de Opções de Parcelamento:**
+    *   **Backend (`python-backend/models.py`):**
+        *   Adicionados 4 novos campos à tabela `ide_trabs`: `has_installment` (BOOLEAN), `installment_type` (TEXT), `num_installments` (INTEGER), `manual_entry_mode` (TEXT).
+        *   Script de migração `add_parcelamento_fields.py` criado para atualizar o banco de dados existente.
+    *   **Backend (`python-backend/schemas.py`):**
+        *   Atualizados schemas `IdeTrabCreate` e `IdeTrab` com os novos campos opcionais.
+    *   **Frontend (`frontend/src/MainForm.js`):**
+        *   Implementada lógica de salvamento e carregamento dos estados de parcelamento e lançamento manual.
+        *   Adicionada propriedade `disabled={!isEditing}` aos checkboxes e radios de parcelamento/lançamento manual para desabilitação em modo consulta.
+        *   Corrigida conversão de `num_installments` para `parseInt()` ou `null` para evitar erros de validação.
+
+2.  **Sistema de Auditoria Aprimorado:**
+    *   **Backend (`python-backend/main.py`):**
+        *   Implementado rastreamento detalhado de mudanças em `calculoTributos` (BC CP Mensal, INSS, BC CP 13º, INSS 13º).
+        *   Adicionado registro de inclusões/exclusões de períodos com detalhes: "Período 01/2025 adicionado com BC Mensal: 1500.00".
+        *   Implementado rastreamento de mudanças em dependentes e deduções com CPF e nome.
+        *   Melhoradas descrições de ações no log de auditoria para maior clareza.
+
+3.  **Formatação Automática de Campos:**
+    *   **Frontend (`frontend/src/MainForm.js`):**
+        *   Implementada formatação em tempo real durante digitação para:
+            *   **Valores monetários:** R$ 1.234,56 (formato brasileiro)
+            *   **CPF:** 123.456.789-01
+            *   **CNPJ:** 12.345.678/0001-90
+            *   **Datas:** DD/MM/AAAA
+            *   **Períodos:** MM/AAAA
+            *   **GILRAT:** Decimais com vírgula (ex: 3,5)
+        *   Melhorada lógica de `handleInputChange` para preservar valores limpos no estado enquanto exibe formatação visual.
+
+4.  **Exportação de PDF de Logs de Auditoria:**
+    *   **Frontend (`frontend/src/components/AuditLogs.js`):**
+        *   Adicionada funcionalidade de exportação seletiva de logs para PDF usando `jspdf` e `jspdf-autotable`.
+        *   Implementados checkboxes individuais e botão "Selecionar Todos".
+        *   Configurada coluna de descrição com quebra automática de linha (`overflow: 'linebreak'`) para evitar cortes.
+        *   PDF inclui cabeçalho com título, data/hora de geração e tabela formatada com logs selecionados.
+
+5.  **Foco Automático ao Trocar de Aba:**
+    *   **Frontend (`frontend/src/MainForm.js`):**
+        *   Implementado `useEffect` que monitora mudanças em `activeTab`.
+        *   Ao trocar de aba, o sistema:
+            *   Rola a página para o topo suavemente.
+            *   Foca automaticamente no primeiro campo visível da aba (incluindo checkboxes e radios).
+            *   Filtra apenas campos visíveis (não colapsados) usando `getBoundingClientRect()`.
+
+6.  **Correção de Visualização de Parcelamento CPC 916:**
+    *   **Backend (`python-backend/calculation_logic.py`):**
+        *   Adicionados logs de debug para rastrear criação de parcelas CPC 916.
+        *   Confirmada geração correta de 7 parcelas: 1 entrada (30%, parcela 0) + 6 prestações (70% dividido, parcelas 1-6).
+        *   Log adicional mostra total de parcelas criadas por período.
+
+#### Problemas Resolvidos:
+
+*   **Parcelamento não persistia:** Campos de parcelamento agora salvos e carregados corretamente do banco de dados.
+*   **Campos não desabilitados em consulta:** Implementada desabilitação correta baseada em `isEditing`.
+*   **Erro de validação `num_installments`:** Corrigida conversão de string vazia para `null`.
+*   **Importação incorreta jspdf:** Corrigida sintaxe de import para `{ jsPDF }` e `autoTable`.
+*   **autoTable não é função:** Alterado de `doc.autoTable()` para `autoTable(doc, ...)`.
+*   **Visualização CPC 916:** Problema de exibição resolvido - todas as 7 parcelas são criadas e exibidas corretamente.
+*   **Foco em campo incorreto:** Implementado filtro de visibilidade para focar no primeiro campo realmente visível da aba.
+
+#### Impacto:
+Estas melhorias proporcionam uma experiência de usuário significativamente aprimorada com formatação automática, rastreamento detalhado de alterações, exportação profissional de relatórios e navegação mais intuitiva entre abas.

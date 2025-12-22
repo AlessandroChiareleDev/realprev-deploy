@@ -2,10 +2,10 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 
-SQLALCHEMY_DATABASE_URL = "sqlite:///python-backend/s2501.db"
+SQLALCHEMY_DATABASE_URL = "sqlite:///./s2501.db"
 
 engine = create_engine(
-    SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False, "timeout": 30}
+    SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False, "timeout": 60}
 )
 
 # Enable WAL mode for better concurrency

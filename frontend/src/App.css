@@ -14,16 +14,17 @@
 }
 
 .form-container {
-  background-color: rgba(255, 255, 255, 0.9);
-  padding: 20px;
-  border-radius: 8px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  background: linear-gradient(to bottom, #ffffff, #f8f9fa);
+  padding: 25px;
+  border-radius: 12px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.04);
   color: #333;
   width: 80%;
   max-width: 1400px;
   margin: 20px auto;
   text-align: left;
   font-size: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.05);
 }
 
 .form-title {
@@ -34,8 +35,12 @@
   text-align: center;
   font-weight: bold;
   font-size: 35px;
-  color: #0000cc;
-  text-shadow: 2px 2px 4px #000000;  
+  background: linear-gradient(135deg, #0000cc, #0066ff);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  filter: drop-shadow(2px 2px 3px rgba(0, 0, 0, 0.2));
+  margin-bottom: 20px;
 }
 
 .form-title img {
@@ -72,23 +77,57 @@
 }
 
 .form-group label {
-  margin-bottom: 5px;
+  margin-bottom: 2px;
   font-weight: bold;
   color: #333;
   min-width: 200px;
+  text-align: center;
 }
 
 .form-group input,
 .form-group textarea,
 .form-group select {
   width: 100%;
-  padding: 6px;
-  border: 1px solid #ccc;
-  border-radius: 4px;
+  padding: 8px 12px;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
   box-sizing: border-box;
-  height: 32px;
+  height: 36px;
   margin: 0;
-  box-sizing: border-box;
+  transition: all 0.3s ease;
+  background: white;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+  font-size: 13px;
+  color: #333;
+}
+
+.form-group input:focus,
+.form-group textarea:focus,
+.form-group select:focus {
+  border-color: #667eea;
+  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+  outline: none;
+}
+
+.form-group select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23333' d='M6 9L1 4h10z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  padding-right: 28px;
+}
+
+.form-group select option {
+  padding: 8px 12px;
+  background-color: white;
+  color: #333;
+}
+
+.form-group select option:checked {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
 }
 
 textarea.form-input {
@@ -98,29 +137,43 @@ textarea.form-input {
 }
 
 fieldset {
-  border: 1px solid #ddd;
-  border-radius: 4px;
+  border: 2px solid #e8eaf6;
+  border-radius: 10px;
   padding: 15px;
   margin-bottom: 20px;
-  background-color: transparent;
+  background: linear-gradient(to bottom, #ffffff, #fafbfc);
   box-sizing: border-box;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  transition: all 0.3s ease;
+}
+
+fieldset:hover {
+  border-color: #c5cae9;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
 legend {
-  color: #0000cc; 
+  background: linear-gradient(135deg, #667eea, #764ba2);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
   font-weight: bold;
   font-size: 1.3em; 
   display: flex;
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding-right: 10px; /* Adiciona um pouco de espaço a direita do texto da legenda */
+  padding: 8px 10px 8px 0;
+  border-bottom: 2px solid #e8eaf6;
+  margin-bottom: 6px;
+  min-height: 40px;
+  overflow: visible;
 }
 
 .form-row {
   display: flex;
   column-gap: 25px;
-  row-gap: 20px;
+  row-gap: 12px;
   align-items: flex-start;
   flex-wrap: wrap;
 }
@@ -150,35 +203,56 @@ legend {
 
 /* Specific adjustments for "Informações do Processo" fields */
 .form-item-tpProc {
-    flex: 0 0 calc(16.666% - 20.83px); /* Standard width for SelectField */
+    flex: 0 0 calc(20% - 20px); /* Increased width for Tipo de Processo */
 }
 
 .form-item-nrProcTrab {
-    flex: 0 0 calc(30% - 17.5px); /* Larger width for Process Number */
+    flex: 0 0 calc(25% - 18.75px); /* Adjusted width for Process Number - 25 chars */
 }
 
 .form-item-perApurPgto {
     flex: 0 0 calc(16.666% - 20.83px); /* Standard width */
 }
 
+.form-item-perApurPgto label,
+.form-item-perprocini label,
+.form-item-perprocfim label,
+.form-item-ideSeqProc label {
+    text-align: left !important; /* Align labels to left for smaller fields */
+}
+
 .form-item-perprocini,
-.form-item-perprocfim,
+.form-item-perprocfim {
+    flex: 0 0 calc(11% - 22px); /* Slightly larger width for Início and Fim */
+}
+
 .form-item-ideSeqProc {
-    flex: 0 0 calc(10% - 22.5px); /* Narrower width for Início, Fim, Sequencial */
+    flex: 0 0 calc(10% - 22.5px); /* Narrower width for Sequencial */
 }
 
 
+.gradient-button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    background: linear-gradient(135deg, #ccc, #999);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+.gradient-button:disabled:hover {
+    transform: none;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
 .gradient-button {
-    /*background: linear-gradient(to right, #87CEFA, #FFFF00, #FA8072); /* Light Blue, Yellow, Salmon */
-	background: linear-gradient(to right, #87CEFA, #FFFFFF, #87CEFA);
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
     border: none;
-    border-radius: 5px;
-    color: #0000cc;
-    padding: 8px 15px;
+    border-radius: 8px;
+    color: white;
+    padding: 10px 20px;
     cursor: pointer;
-    font-weight: bold;
-    font-size: 1em;
-    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+    font-weight: 600;
+    font-size: 0.95em;
+    box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
     transition: all 0.3s ease;
     position: relative;
     overflow: hidden;
@@ -186,13 +260,75 @@ legend {
 }
 
 .gradient-button:hover {
-    box-shadow: 0 6px 8px rgba(0, 0, 0, 0.15);
-    transform: translateY(-2px);
+    box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
+    transform: translateY(-2px) scale(1.02);
+    background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
 }
 
 .gradient-button:active {
-    box-shadow: 0 2px 3px rgba(0, 0, 0, 0.1);
-    transform: translateY(0);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+    transform: translateY(0) scale(1);
+}
+
+.gradient-button.delete-button {
+    background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+    box-shadow: 0 4px 15px rgba(245, 87, 108, 0.4);
+}
+
+.gradient-button.delete-button:hover {
+    background: linear-gradient(135deg, #f5576c 0%, #f093fb 100%);
+    box-shadow: 0 6px 20px rgba(245, 87, 108, 0.6);
+}
+
+.gradient-button.icon-btn {
+    font-size: 20px;
+    padding: 12px 18px;
+    min-width: 50px;
+    min-height: 50px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+}
+
+.gradient-button.icon-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none !important;
+}
+
+.gradient-button.icon-btn:disabled:hover {
+    box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+    transform: none !important;
+}
+
+button.gradient-button.collapse-btn {
+    padding: 6px 14px;
+    min-width: 40px;
+    font-size: 18px;
+    border-radius: 6px;
+    background: linear-gradient(135deg, #FFD700 0%, #FFC700 100%) !important;
+    color: #000 !important;
+    text-shadow: 0px 1px 3px rgba(0,0,0,0.9), 0px -1px 3px rgba(0,0,0,0.9) !important;
+    letter-spacing: 2px;
+    font-weight: bold;
+    box-shadow: 0 4px 15px rgba(255, 215, 0, 0.5) !important;
+}
+
+button.gradient-button.collapse-btn:hover {
+    transform: translateY(-1px) scale(1.08);
+    background: linear-gradient(135deg, #FFED4E 0%, #FFD700 100%) !important;
+    color: #000 !important;
+}
+
+button.gradient-button.delete-button.collapse-btn {
+    background: linear-gradient(135deg, #FFD700 0%, #FFC700 100%) !important;
+    color: #000 !important;
+}
+
+button.gradient-button.delete-button.collapse-btn:hover {
+    background: linear-gradient(135deg, #FFED4E 0%, #FFD700 100%) !important;
+    color: #000 !important;
 }
 
 .modal-overlay {
@@ -220,12 +356,26 @@ legend {
 
 .modal-close-button {
     float: right;
-    background: #ff4d4d;
+    background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
     color: white;
     border: none;
-    border-radius: 4px;
-    padding: 5px 10px;
+    border-radius: 8px;
+    padding: 8px 16px;
     cursor: pointer;
+    font-weight: 600;
+    box-shadow: 0 4px 15px rgba(245, 87, 108, 0.4);
+    transition: all 0.3s ease;
+}
+
+.modal-close-button:hover {
+    background: linear-gradient(135deg, #f5576c 0%, #f093fb 100%);
+    box-shadow: 0 6px 20px rgba(245, 87, 108, 0.6);
+    transform: translateY(-2px);
+}
+
+.modal-close-button:active {
+    transform: translateY(0);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
 }
 
 .modal-body {
@@ -276,8 +426,298 @@ legend {
 .form-group-gilrat-adjustment input {
     min-width: 0 !important; /* Ensure input can shrink */
 }
+
+/* Specific styles for Cálculo de Tributos group */
+.calculo-tributos-row .form-group {
+    flex: 0 0 auto;
+}
+
+.calculo-tributos-row .form-group-perRef-small {
+    flex: 0 0 100px;
+}
+
+.calculo-tributos-row .form-group:not(.form-group-perRef-small) {
+    flex: 0 0 calc((100% - 100px - 125px) / 4);
+}
+
+/* Centralizar campos de Início e Fim no grupo Informações do Processo */
+.form-item-perprocini input,
+.form-item-perprocfim input {
+    text-align: center;
+}
+
 .error-message {
     color: red;
     font-size: 0.8em;
     margin-top: 5px;
 }
+
+/* Tabs navigation for MainForm */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 20px 0;
+  padding: 15px;
+  background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+  border-radius: 12px;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+}
+
+.tab-btn {
+  padding: 10px 20px;
+  border: 2px solid transparent;
+  background: white;
+  border-radius: 25px;
+  cursor: pointer;
+  font-weight: 600;
+  color: #555;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  font-size: 13px;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+}
+
+.tab-btn:hover {
+  background: linear-gradient(135deg, #e8f0ff, #c3d9ff);
+  border-color: #667eea;
+  color: #667eea;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+}
+
+.tab-btn.active {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: #fff;
+  border-color: transparent;
+  box-shadow: 0 4px 15px rgba(102, 126, 234, 0.5);
+  transform: translateY(-1px);
+}
+
+.tab-btn.active:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
+  background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
+}
+
+.tab-navigation {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 10px 0 20px 0;
+}
+
+.tab-navigation button {
+  flex: 1;
+  max-width: 200px;
+}
+
+.tab-navigation button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  background: linear-gradient(135deg, #ccc, #999);
+}
+
+.tab-navigation button:disabled:hover {
+  transform: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+.top-actions {
+  margin: 15px 0;
+  padding: 18px;
+  background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+  border-radius: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  justify-content: center;
+  gap: 15px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.bottom-actions {
+  margin-top: 30px;
+  padding: 15px;
+  background: #f9f9f9;
+  border-radius: 8px;
+  border: 1px solid #e0e0e0;
+  justify-content: center;
+  gap: 15px;
+}
+
+/* Estilos para Repositório WebService */
+.repos-webservice-container {
+  padding: 20px;
+  background: white;
+  border-radius: 8px;
+}
+
+.repos-webservice-container h2 {
+  color: #333;
+  margin-bottom: 20px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid #0066ff;
+}
+
+.repos-filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.repos-filters input {
+  padding: 8px 12px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.repos-filters button {
+    padding: 10px 20px;
+    border: none;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.95em;
+    box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+    transition: all 0.3s ease;
+}
+
+.repos-filters button:hover {
+    background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
+    box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
+    transform: translateY(-2px) scale(1.02);
+}
+
+.repos-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  background: white;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+}
+
+.repos-table th {
+  background: linear-gradient(135deg, #0000cc, #0066ff);
+  color: white;
+  font-weight: 600;
+  padding: 12px 10px;
+  text-align: left;
+  border: 1px solid #0055dd;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.repos-table td {
+  padding: 10px;
+  border: 1px solid #e0e0e0;
+}
+
+.repos-table tbody tr:hover {
+  background-color: #f8f9fa;
+  transition: background-color 0.2s;
+}
+
+.repos-table tbody tr:nth-child(even) {
+  background-color: #fafafa;
+}
+
+.repos-table tbody tr:nth-child(even):hover {
+  background-color: #f0f0f0;
+}
+
+/* Responsive design for tabs and buttons */
+@media (max-width: 768px) {
+  .tabs {
+    gap: 8px;
+    padding: 8px;
+  }
+  
+  .tab-btn {
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+  
+  .gradient-button {
+    padding: 8px 16px;
+    font-size: 0.9em;
+  }
+  
+  .gradient-button.icon-btn {
+    min-width: 42px;
+    min-height: 42px;
+    font-size: 18px;
+    padding: 10px 14px;
+  }
+  
+  .top-actions, .bottom-actions {
+    flex-direction: column;
+    gap: 10px;
+  }
+  
+  .top-actions button, .bottom-actions button {
+    width: 100%;
+  }
+  
+  .repos-filters {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  
+  .repos-filters input,
+  .repos-filters button {
+    width: 100%;
+  }
+  
+  .repos-table {
+    font-size: 11px;
+  }
+  
+  .repos-table th,
+  .repos-table td {
+    padding: 6px 4px;
+  }
+  
+  .modal-close-button {
+    padding: 6px 12px;
+    font-size: 0.9em;
+  }
+}
+
+/* Improved contrast and accessibility */
+@media (prefers-contrast: high) {
+  .gradient-button {
+    border: 2px solid #000;
+    font-weight: 700;
+  }
+  
+  .gradient-button.delete-button {
+    border-color: #8B0000;
+  }
+  
+  .gradient-button:disabled {
+    border-color: #666;
+  }
+}
+
+/* Reduce motion for users who prefer it */
+@media (prefers-reduced-motion: reduce) {
+  .gradient-button,
+  .tab-btn,
+  .modal-close-button,
+  .repos-filters button {
+    transition: none;
+  }
+  
+  .gradient-button:hover,
+  .tab-btn:hover {
+    transform: none;
+  }
+}
+

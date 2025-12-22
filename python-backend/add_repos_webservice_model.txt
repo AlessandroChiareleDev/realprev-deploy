@@ -1,0 +1,15 @@
+# Adicionar ao final do arquivo models.py
+
+
+class ReposWebService(database.Base):
+    __tablename__ = "repos_web_service"
+    id = Column(Integer, primary_key=True, index=True)
+    cnpjEmpr = Column(String, nullable=True)
+    cpfTrab = Column(String, index=True)
+    processo = Column(String)
+    tipo = Column(String)  # E = Envio, R = Retificação, D = Exclusão
+    nrorecibo = Column(String)
+    dtenvio = Column(DateTime, default=datetime.now)
+    dtrecep = Column(DateTime, nullable=True)
+    status = Column(String)  # S = Sucesso, R = Rejeitado
+    ocorr = Column(String(300))  # Crítica do arquivo

@@ -1,10 +1,10 @@
-from pydantic import BaseModel, ConfigDict
-from typing import Optional, List
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, computed_field
+from typing import Optional, List, Any, Union
 from datetime import date
-from .models import RoleEnum
+from models import RoleEnum
 
 # This config allows Pydantic to create models from ORM objects
-orm_config = ConfigDict(from_attributes=True)
+orm_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
 # --- Schemas for data coming FROM the frontend (Create Schemas) ---
 # These match the structure of the React form state, where most things are strings
@@ -28,6 +28,10 @@ class EvtContProcCreate(BaseModel):
 class IdeTrabCreate(BaseModel):
     cpfTrab: str
     observacao: str
+    has_installment: Optional[bool] = False
+    installment_type: Optional[str] = None
+    num_installments: Optional[int] = None
+    manual_entry_mode: Optional[str] = None
 
 class InfoCRContribCreate(BaseModel):
     tpCR: str
@@ -79,6 +83,7 @@ class InfoValoresCreate(BaseModel):
 class InfoProcRetCreate(BaseModel):
     tpProcRet: str
     nrProcRet: str
+    codSusp: Optional[str] = None
     infoValores: Optional[InfoValoresCreate] = None
 
 class DedDepenCreate(BaseModel):
@@ -139,9 +144,10 @@ class S2501Create(BaseModel):
     evtContProc: EvtContProcCreate
     ideTrab: IdeTrabCreate
     calculoTributos: List[CalcTribCreate]
-    infoCRIRRF: InfoCRIRRFCreate
-    infoIRComplem: InfoIRComplemCreate
-    gilrat_adjustments: Optional[dict] = None
+    infoCRIRRF: Optional[InfoCRIRRFCreate] = None
+    infoIRComplem: Optional[InfoIRComplemCreate] = None
+    # Accept either a mapping of year->value or a list of { ano, percentual } objects from the frontend
+    gilrat_adjustments: Optional[Union[dict, List[dict], Any]] = None
     result_calcs: Optional[List['ResultCalc']] = None
     parcelamentos: Optional[List['Parcelamento']] = None
 
@@ -215,6 +221,9 @@ class EvtContProc(BaseModel):
     ideProc: Optional[IdeProc] = None
     ideEvento: Optional[IdeEvento] = None
 
+class IdeEventoUpdate(BaseModel):
+    indRetif: int
+
 class InfoCRContrib(BaseModel):
     model_config = orm_config
     id: int
@@ -265,7 +274,7 @@ class DespProcJud(BaseModel):
     vlrDespAdvogados: Optional[float] = None
 
 class IdeAdv(BaseModel):
-    model_config = orm_config
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
     id: int
     tplnsc: Optional[int] = None
     nrlnsc: Optional[str] = None
@@ -322,6 +331,7 @@ class InfoProcRet(BaseModel):
     id: int
     tpProcRet: Optional[int] = None
     nrProcRet: Optional[str] = None
+    codSusp: Optional[str] = None
     infoValores: Optional[InfoValores] = None
 
 class InfoCRIRRF(BaseModel):
@@ -407,6 +417,10 @@ class IdeTrab(BaseModel):
     id: int
     cpfTrab: str
     observacao: Optional[str] = None
+    has_installment: Optional[bool] = False
+    installment_type: Optional[str] = None
+    num_installments: Optional[int] = None
+    manual_entry_mode: Optional[str] = None
     evtContProc: Optional[EvtContProc] = None
     calcTribs: List[CalcTrib] = []
     infoCRIRRFs: List[InfoCRIRRF] = []
@@ -478,6 +492,11 @@ class UserBase(BaseModel):
 class UserCreate(UserBase):
     password: str
 
+class UserUpdate(BaseModel):
+    username: Optional[str] = None
+    role: Optional[RoleEnum] = None
+    password: Optional[str] = None
+
 class User(UserBase):
     model_config = orm_config
     id: int
@@ -493,4 +512,31 @@ class TokenData(BaseModel):
     role: Optional[RoleEnum] = None
 
 class PasswordChange(BaseModel):
+    old_password: str
     new_password: str
+
+# --- Repositório WebService Schemas ---
+
+class ReposWebServiceCreate(BaseModel):
+    cnpjEmpr: Optional[str] = None
+    cpfTrab: str
+    processo: str
+    tipo: str  # E, R, D
+    nrorecibo: Optional[str] = None
+    dtenvio: Optional[str] = None
+    dtrecep: Optional[str] = None
+    status: Optional[str] = None  # S, R
+    ocorr: Optional[str] = None
+
+class ReposWebService(BaseModel):
+    model_config = orm_config
+    id: int
+    cnpjEmpr: Optional[str] = None
+    cpfTrab: str
+    processo: str
+    tipo: str
+    nrorecibo: Optional[str] = None
+    dtenvio: Optional[str] = None
+    dtrecep: Optional[str] = None
+    status: Optional[str] = None
+    ocorr: Optional[str] = None

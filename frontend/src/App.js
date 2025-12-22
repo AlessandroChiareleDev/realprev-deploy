@@ -3,52 +3,95 @@ import {
   BrowserRouter as Router,
   Routes,
   Route,
-  Link,
-  Navigate,
-  useNavigate
+  Navigate
 } from 'react-router-dom';
 
 import './App.css';
 import Login from './Login';
 import Register from './Register';
 import MainForm from './MainForm';
+import DashboardLayout from './components/DashboardLayout';
+import Settings from './components/Settings';
+import AdminUsers from './components/AdminUsers';
+import ChangePassword from './components/ChangePassword';
+import AuditLogs from './components/AuditLogs';
 
 // A component to handle protected routes
 const PrivateRoute = ({ children }) => {
   const token = localStorage.getItem('access_token');
-  return token ? children : <Navigate to="/login" />;
+  if (!token) return <Navigate to="/login" />;
+  
+  // Check if force_password_change is needed
+  try {
+    const forceChange = localStorage.getItem('force_password_change');
+    if (forceChange === 'true') {
+      return <Navigate to="/change-password" />;
+    }
+  } catch {}
+  
+  return children;
 };
 
-const AuthNav = () => {
-  const navigate = useNavigate();
+// Decode JWT to extract role
+const decodeJwtRole = () => {
+  try {
+    const token = localStorage.getItem('access_token');
+    if (!token) return null;
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
+      return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+    }).join(''));
+    const payload = JSON.parse(jsonPayload);
+    return payload.role || null;
+  } catch {
+    return null;
+  }
+};
+
+// Route guard based on RBAC policy
+const PolicyRoute = ({ permissionKey, children }) => {
   const token = localStorage.getItem('access_token');
+  if (!token) return <Navigate to="/login" />;
 
-  const handleLogout = () => {
-    localStorage.removeItem('access_token');
-    navigate('/login');
+  const role = decodeJwtRole() || 'user';
+  const rbacStrict = (() => {
+    try {
+      const v = localStorage.getItem('rbac_strict');
+      return v === null ? true : JSON.parse(v);
+    } catch {
+      return true;
+    }
+  })();
+
+  const defaultPolicy = {
+    admin: { canSave: true, canEdit: true, canConsult: true, canDelete: true, canCalculate: true, canSettings: true, canAdmin: true },
+    operador: { canSave: true, canEdit: true, canConsult: true, canDelete: false, canCalculate: true, canSettings: false, canAdmin: false },
+    consulta: { canSave: false, canEdit: false, canConsult: true, canDelete: false, canCalculate: false, canSettings: false, canAdmin: false },
+    user: { canSave: true, canEdit: true, canConsult: true, canDelete: false, canCalculate: true, canSettings: false, canAdmin: false },
   };
+  const storedPolicy = (() => {
+    try {
+      const v = localStorage.getItem('rbac_policy');
+      return v ? JSON.parse(v) : null;
+    } catch {
+      return null;
+    }
+  })();
+  const policy = storedPolicy || defaultPolicy;
+  const basePerms = policy[role] || policy.user;
 
-  return (
-    <nav style={{ padding: '1rem', backgroundColor: 'rgba(0, 77, 64, 0.1)', display: 'flex', justifyContent: 'center', gap: '20px' }}>
-      {!token ? (
-        <>
-          <Link to="/login" style={{ color: '#004d40', textDecoration: 'none', fontWeight: 'bold' }}>Login</Link>
-          <Link to="/register" style={{ color: '#004d40', textDecoration: 'none', fontWeight: 'bold' }}>Register</Link>
-        </>
-      ) : (
-        <button onClick={handleLogout} className="submit-button" style={{ padding: '10px 20px', fontSize: '1rem', margin: 0 }}>
-          Logout
-        </button>
-      )}
-    </nav>
-  );
+  // In non-strict mode, allow routes by default
+  const allowed = rbacStrict ? !!basePerms?.[permissionKey] : true;
+
+  return allowed ? children : <Navigate to="/" />;
 };
 
 function App() {
   return (
     <Router>
       <div className="App">
-        <AuthNav />
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
@@ -56,7 +99,60 @@ function App() {
             path="/" 
             element={
               <PrivateRoute>
-                <MainForm />
+                <DashboardLayout>
+                  <MainForm />
+                </DashboardLayout>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/settings" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canSettings">
+                  <DashboardLayout>
+                    <Settings />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/admin" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canAdmin">
+                  <DashboardLayout>
+                    <AdminUsers />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/logs" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canAdmin">
+                  <DashboardLayout>
+                    <AuditLogs />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/change-password" 
+            element={
+              <PrivateRoute>
+                <DashboardLayout>
+                  <ChangePassword 
+                    onPasswordChanged={() => {
+                      localStorage.removeItem('force_password_change');
+                      window.location.href = '/';
+                    }}
+                  />
+                </DashboardLayout>
               </PrivateRoute>
             }
           />

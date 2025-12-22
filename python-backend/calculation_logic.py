@@ -7,8 +7,8 @@ from decimal import Decimal, ROUND_HALF_UP
 from datetime import datetime, date
 from typing import Optional
 
-from . import models
-from .database import SessionLocal, engine
+import models
+from database import SessionLocal, engine
 
 # --- Initial Setup ---
 
@@ -182,26 +182,46 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
 
                 if params.installment_type == 'judicial':
                     effective_num_installments = params.num_installments if params.num_installments and params.num_installments > 0 else 1
+                    # Calculate all installments; adjust last one for rounding
+                    installments_for_this_rc = []
                     for i in range(effective_num_installments):
                         new_parcela = {**rc_non_numeric_data, 'parcela': i + 1, 'mesano_pagto': get_payment_date(start_date_for_installments, i)}
+                        is_last = (i == effective_num_installments - 1)
                         for field in numeric_fields_to_distribute:
-                            new_parcela[field] = (rc.get(field, Decimal("0.00")) / effective_num_installments).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
-                        all_installments.append(new_parcela)
+                            if is_last:
+                                # For last installment, calculate what's needed to match original total
+                                original_value = rc.get(field, Decimal("0.00"))
+                                sum_of_previous = sum(p[field] for p in installments_for_this_rc)
+                                new_parcela[field] = original_value - sum_of_previous
+                            else:
+                                new_parcela[field] = (rc.get(field, Decimal("0.00")) / effective_num_installments).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
+                        installments_for_this_rc.append(new_parcela)
+                    all_installments.extend(installments_for_this_rc)
 
                 elif params.installment_type == 'cpc916':
                     effective_num_installments_cpc = params.num_installments if params.num_installments and 1 <= params.num_installments <= 6 else 6
                     
+                    # Calculate down payment (30%)
                     down_payment_parcela = {**rc_non_numeric_data, 'parcela': 0, 'mesano_pagto': start_date_for_installments}
                     for field in numeric_fields_to_distribute:
                         down_payment_parcela[field] = (rc.get(field, Decimal("0.00")) * Decimal("0.30")).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
                     all_installments.append(down_payment_parcela)
 
+                    # Calculate remaining 70% in installments; adjust last one for rounding
+                    installments_70_for_this_rc = []
                     for i in range(effective_num_installments_cpc):
                         new_parcela = {**rc_non_numeric_data, 'parcela': i + 1, 'mesano_pagto': get_payment_date(start_date_for_installments, i + 1)}
+                        is_last = (i == effective_num_installments_cpc - 1)
                         for field in numeric_fields_to_distribute:
                             remaining_70_percent = rc.get(field, Decimal("0.00")) * Decimal("0.70")
-                            new_parcela[field] = (remaining_70_percent / effective_num_installments_cpc).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
-                        all_installments.append(new_parcela)
+                            if is_last:
+                                # For last installment, calculate what's needed to match 70% total
+                                sum_of_previous_70 = down_payment_parcela[field] + sum(p[field] for p in installments_70_for_this_rc)
+                                new_parcela[field] = rc.get(field, Decimal("0.00")) - sum_of_previous_70
+                            else:
+                                new_parcela[field] = (remaining_70_percent / effective_num_installments_cpc).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
+                        installments_70_for_this_rc.append(new_parcela)
+                    all_installments.extend(installments_70_for_this_rc)
         
         return {"result_calcs": all_result_calcs, "parcelamentos": all_installments}
 
@@ -575,6 +595,8 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
                     if not (num_installments and 1 <= num_installments <= 6):
                         logging.warning(f"num_installments for cpc916 is invalid or None, defaulting to 6 installments for CPF {cleaned_cpf}")
                     
+                    logging.info(f"  [CPC916-DEBUG] effective_num_installments_cpc={effective_num_installments_cpc}, num_installments={num_installments}")
+                    
                     # 1. Down Payment (30%)
                     down_payment_parcela = models.parcelamento(
                         parcela=0, # Use 0 to denote down payment
@@ -619,10 +641,14 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
                             setattr(new_parcela, field, value)
                         parcelamento_records.append(new_parcela)
                         logging.info(f"  [PARCELAMENTO-CPC916] Adicionada parcela {i+1} (70%) para período {rc.periodo}")
+                    
+                    logging.info(f"  [CPC916-DEBUG] Total de parcelas para período {rc.periodo}: {len([p for p in parcelamento_records if p.periodo == rc.periodo])}")
+
 
             # Add all generated parcelamento records to the session
             db.add_all(parcelamento_records)
             db.commit() # Moved commit here
+            logging.info(f"[PARCELAMENTO-TOTAL] Total de {len(parcelamento_records)} parcelas criadas para CPF {cleaned_cpf}")
             logging.info(f"Installment calculation completed and stored for CPF {cleaned_cpf}.")
 
     except Exception as e:

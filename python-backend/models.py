@@ -8,15 +8,18 @@ from sqlalchemy import (
     ForeignKey,
     DateTime,
     DECIMAL,
+    func,
     Date,
     PrimaryKeyConstraint, # Adicionado
     UniqueConstraint, # Adicionado
     Index, # Adicionado
     Enum
 )
-from sqlalchemy.orm import relationship, foreign
-from . import database
 from datetime import datetime
+from sqlalchemy.orm import relationship, foreign
+import database
+from datetime import datetime, timezone, timedelta
+import pytz
 
 # This file will contain all the SQLAlchemy models, correctly structured
 # to match the form data and the database schema we reverse-engineered
@@ -85,6 +88,10 @@ class IdeTrab(database.Base):
     id = Column(Integer, primary_key=True, index=True)
     cpfTrab = Column(String, unique=True, index=True)
     observacao = Column(String, nullable=True)
+    has_installment = Column(Boolean, default=False)
+    installment_type = Column(String, nullable=True)
+    num_installments = Column(Integer, nullable=True)
+    manual_entry_mode = Column(String, nullable=True)  # 'sim', 'nao', or null
 
     evt_cont_proc_id = Column(Integer, ForeignKey("evt_cont_procs.id"))
     evtContProc = relationship("EvtContProc", back_populates="ideTrabs")
@@ -198,7 +205,7 @@ class DespProcJud(database.Base):
 class IdeAdv(database.Base):
     __tablename__ = "ide_advs"
     id = Column(Integer, primary_key=True, index=True)
-    tpInsc = Column(Integer)
+    tplnsc = Column('tpInsc', Integer)  # Map tplnsc to database column tpInsc
     nrlnsc = Column(String)
     vlrAdv = Column(DECIMAL(14, 2), nullable=True)
 
@@ -233,6 +240,7 @@ class InfoProcRet(database.Base):
     id = Column(Integer, primary_key=True, index=True)
     tpProcRet = Column(Integer)
     nrProcRet = Column(String)
+    codSusp = Column(String)
 
     info_crirrf_id = Column(Integer, ForeignKey("info_crirfs.id"))
     infoCRIRRF = relationship("InfoCRIRRF", back_populates="infoProcRet")
@@ -320,12 +328,19 @@ class User(database.Base):
     disabled = Column(Boolean, default=False)
     force_password_change = Column(Boolean, default=False)
 
+def get_brazil_time():
+    """Retorna o horário atual no fuso horário de Brasília"""
+    brazil_tz = pytz.timezone('America/Sao_Paulo')
+    return datetime.now(brazil_tz)
+
 class UserLog(database.Base):
     __tablename__ = "user_logs"
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String, index=True)
-    timestamp = Column(DateTime, default=datetime.utcnow)
+    timestamp = Column(DateTime, default=get_brazil_time)
     action = Column(String)
+    description = Column(String, nullable=True)
+    is_permanent = Column(Boolean, default=False)  # Logs permanentes não podem ser deletados
 
 class tabCRPrev(database.Base):
     __tablename__ = "tabCRPrev"
@@ -602,3 +617,15 @@ class parcelamento(database.Base):
                 f"senarreceita='{self.senarreceita}', "
                 f"sescoop={fmt(self.sescoop)}, "
                 f"sescoopreceita='{self.sescoopreceita}')>")
+class ReposWebService(database.Base):
+    __tablename__ = "repos_web_service"
+    id = Column(Integer, primary_key=True, index=True)
+    cnpjEmpr = Column(String, nullable=True)
+    cpfTrab = Column(String, index=True)
+    processo = Column(String)
+    tipo = Column(String)  # E = Envio, R = Retificação, D = Exclusão
+    nrorecibo = Column(String)
+    dtenvio = Column(DateTime, default=datetime.now)
+    dtrecep = Column(DateTime, nullable=True)
+    status = Column(String)  # S = Sucesso, R = Rejeitado
+    ocorr = Column(String(300))  # Crítica do arquivo
