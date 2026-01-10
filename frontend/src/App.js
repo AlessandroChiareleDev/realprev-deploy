@@ -15,6 +15,9 @@ import Settings from './components/Settings';
 import AdminUsers from './components/AdminUsers';
 import ChangePassword from './components/ChangePassword';
 import AuditLogs from './components/AuditLogs';
+import Companies from './components/Companies';
+import Employees from './components/Employees';
+import WizardS2500 from './components/wizard/WizardS2500';
 
 // A component to handle protected routes
 const PrivateRoute = ({ children }) => {
@@ -153,6 +156,42 @@ function App() {
                     }}
                   />
                 </DashboardLayout>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/companies" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canEdit">
+                  <DashboardLayout>
+                    <Companies />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/employees" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canEdit">
+                  <DashboardLayout>
+                    <Employees />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/wizard-s2500" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canEdit">
+                  <DashboardLayout>
+                    <WizardS2500 />
+                  </DashboardLayout>
+                </PolicyRoute>
               </PrivateRoute>
             }
           />

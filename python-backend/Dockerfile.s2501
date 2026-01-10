@@ -1,0 +1,45 @@
+# Dockerfile S-2501 Backend
+# RealizandoPrev - Sistema de Cálculos Previdenciários
+
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Instalar dependências do sistema
+RUN apt-get update && apt-get install -y \
+    gcc \
+    libpq-dev \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copiar requirements e instalar dependências Python
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Instalar dependências extras para MongoDB e SERPRO
+RUN pip install --no-cache-dir \
+    motor==3.3.2 \
+    pymongo==4.6.1 \
+    httpx==0.25.2 \
+    python-multipart==0.0.6 \
+    aiofiles==23.2.1
+
+# Copiar código da aplicação
+COPY . .
+
+# Criar diretórios necessários
+RUN mkdir -p /app/data /app/logs /app/certificates
+
+# Expor porta
+EXPOSE 8001
+
+# Variáveis de ambiente padrão
+ENV PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD curl -f http://localhost:8001/health || exit 1
+
+# Comando para iniciar
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001", "--reload"]

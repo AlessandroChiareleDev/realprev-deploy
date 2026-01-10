@@ -1,0 +1,347 @@
+import React, { useEffect, useState } from 'react';
+import { useWizard } from './WizardContext';
+
+/**
+ * Step 7: Validação e Revisão S-2500
+ */
+export default function Step7Validation() {
+  const { formData, updateFormData } = useWizard();
+  const [validationResult, setValidationResult] = useState({ errors: [], warnings: [], isValid: false });
+
+  useEffect(() => {
+    validateForm();
+  }, [formData]);
+
+  const validateForm = () => {
+    const errors = [];
+    const warnings = [];
+
+    // Validar Step 1 - Evento
+    if (!formData.ideEvento?.indRetif) {
+      errors.push({ step: 1, field: 'indRetif', message: 'Tipo de arquivo é obrigatório' });
+    }
+    if (!formData.ideEvento?.tpAmb) {
+      errors.push({ step: 1, field: 'tpAmb', message: 'Ambiente é obrigatório' });
+    }
+    if (formData.ideEvento?.indRetif === '2' && !formData.ideEvento?.nrRecibo) {
+      errors.push({ step: 1, field: 'nrRecibo', message: 'Número do recibo é obrigatório para retificação' });
+    }
+
+    // Validar Step 2 - Empregador
+    if (!formData.ideEmpregador?.tpInsc) {
+      errors.push({ step: 2, field: 'tpInsc', message: 'Tipo de inscrição do empregador é obrigatório' });
+    }
+    if (!formData.ideEmpregador?.nrInsc) {
+      errors.push({ step: 2, field: 'nrInsc', message: 'Número de inscrição do empregador é obrigatório' });
+    } else {
+      const nrInsc = formData.ideEmpregador.nrInsc.replace(/\D/g, '');
+      if (formData.ideEmpregador?.tpInsc === '1' && nrInsc.length !== 14) {
+        errors.push({ step: 2, field: 'nrInsc', message: 'CNPJ deve ter 14 dígitos' });
+      }
+      if (formData.ideEmpregador?.tpInsc === '2' && nrInsc.length !== 11) {
+        errors.push({ step: 2, field: 'nrInsc', message: 'CPF deve ter 11 dígitos' });
+      }
+    }
+
+    // Validar Step 3 - Processo
+    if (!formData.infoProcesso?.origem) {
+      errors.push({ step: 3, field: 'origem', message: 'Origem do processo é obrigatória' });
+    }
+    if (!formData.infoProcesso?.nrProcTrab) {
+      errors.push({ step: 3, field: 'nrProcTrab', message: 'Número do processo é obrigatório' });
+    }
+    if (formData.infoProcesso?.origem === '1') {
+      if (!formData.infoProcesso?.dadosCompl?.infoProcJud?.dtSent) {
+        errors.push({ step: 3, field: 'dtSent', message: 'Data da sentença é obrigatória' });
+      }
+      if (!formData.infoProcesso?.dadosCompl?.infoProcJud?.ufVara) {
+        errors.push({ step: 3, field: 'ufVara', message: 'UF da vara é obrigatória' });
+      }
+    }
+
+    // Validar Step 4 - Trabalhador
+    if (!formData.ideTrab?.cpfTrab) {
+      errors.push({ step: 4, field: 'cpfTrab', message: 'CPF do trabalhador é obrigatório' });
+    } else if (formData.ideTrab.cpfTrab.replace(/\D/g, '').length !== 11) {
+      errors.push({ step: 4, field: 'cpfTrab', message: 'CPF deve ter 11 dígitos' });
+    }
+    if (!formData.ideTrab?.nmTrab) {
+      errors.push({ step: 4, field: 'nmTrab', message: 'Nome do trabalhador é obrigatório' });
+    }
+
+    // Validar Step 5 - Contrato
+    if (!formData.infoContr?.tpContr) {
+      errors.push({ step: 5, field: 'tpContr', message: 'Tipo de contrato é obrigatório' });
+    }
+    if (!formData.infoContr?.codCateg) {
+      errors.push({ step: 5, field: 'codCateg', message: 'Categoria do trabalhador é obrigatória' });
+    }
+
+    // Validar Step 6 - Períodos
+    if (!formData.infoBaseTrib?.periodos || formData.infoBaseTrib.periodos.length === 0) {
+      errors.push({ step: 6, field: 'periodos', message: 'Adicione pelo menos um período de apuração' });
+    }
+
+    // Warnings
+    if (formData.ideEvento?.tpAmb === '1') {
+      warnings.push({ step: 1, message: 'Atenção: Evento será enviado para PRODUÇÃO' });
+    }
+    if (!formData.infoContr?.matricula) {
+      warnings.push({ step: 5, message: 'Matrícula não informada - recomendado para identificação' });
+    }
+
+    const isValid = errors.length === 0;
+    setValidationResult({ errors, warnings, isValid });
+    updateFormData('validacao', { errors, warnings, isValid });
+  };
+
+  const styles = {
+    container: {
+      padding: '20px'
+    },
+    section: {
+      backgroundColor: '#fff',
+      borderRadius: '8px',
+      padding: '24px',
+      marginBottom: '20px',
+      border: '1px solid #e0e0e0'
+    },
+    sectionTitle: {
+      fontSize: '16px',
+      fontWeight: '600',
+      color: '#1976d2',
+      marginBottom: '20px',
+      paddingBottom: '10px',
+      borderBottom: '2px solid #e3f2fd'
+    },
+    statusBox: {
+      padding: '20px',
+      borderRadius: '8px',
+      marginBottom: '20px',
+      textAlign: 'center'
+    },
+    statusValid: {
+      backgroundColor: '#e8f5e9',
+      border: '2px solid #4caf50'
+    },
+    statusInvalid: {
+      backgroundColor: '#ffebee',
+      border: '2px solid #f44336'
+    },
+    statusIcon: {
+      fontSize: '48px',
+      marginBottom: '10px'
+    },
+    statusText: {
+      fontSize: '18px',
+      fontWeight: '600'
+    },
+    errorList: {
+      listStyle: 'none',
+      padding: 0,
+      margin: 0
+    },
+    errorItem: {
+      padding: '12px 16px',
+      marginBottom: '8px',
+      backgroundColor: '#ffebee',
+      borderLeft: '4px solid #f44336',
+      borderRadius: '4px',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '10px'
+    },
+    warningItem: {
+      padding: '12px 16px',
+      marginBottom: '8px',
+      backgroundColor: '#fff3e0',
+      borderLeft: '4px solid #ff9800',
+      borderRadius: '4px',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '10px'
+    },
+    stepBadge: {
+      backgroundColor: '#f44336',
+      color: 'white',
+      padding: '2px 8px',
+      borderRadius: '12px',
+      fontSize: '11px',
+      fontWeight: '600'
+    },
+    stepBadgeWarning: {
+      backgroundColor: '#ff9800',
+      color: 'white',
+      padding: '2px 8px',
+      borderRadius: '12px',
+      fontSize: '11px',
+      fontWeight: '600'
+    },
+    reviewGrid: {
+      display: 'grid',
+      gridTemplateColumns: 'repeat(2, 1fr)',
+      gap: '20px'
+    },
+    reviewCard: {
+      backgroundColor: '#f5f5f5',
+      borderRadius: '8px',
+      padding: '16px'
+    },
+    reviewTitle: {
+      fontSize: '14px',
+      fontWeight: '600',
+      color: '#333',
+      marginBottom: '12px',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px'
+    },
+    reviewItem: {
+      display: 'flex',
+      justifyContent: 'space-between',
+      padding: '8px 0',
+      borderBottom: '1px solid #e0e0e0',
+      fontSize: '13px'
+    },
+    reviewLabel: {
+      color: '#666'
+    },
+    reviewValue: {
+      fontWeight: '500',
+      color: '#333'
+    }
+  };
+
+  const formatCPF = (cpf) => {
+    if (!cpf) return '-';
+    const digits = cpf.replace(/\D/g, '');
+    return digits.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
+  };
+
+  return (
+    <div>
+      {/* Status da Validação */}
+      <div style={{
+        ...styles.statusBox,
+        ...(validationResult.isValid ? styles.statusValid : styles.statusInvalid)
+      }}>
+        <div style={styles.statusIcon}>
+          {validationResult.isValid ? '✅' : '❌'}
+        </div>
+        <div style={{ ...styles.statusText, color: validationResult.isValid ? '#2e7d32' : '#c62828' }}>
+          {validationResult.isValid ? 'Evento válido para geração' : `${validationResult.errors.length} erro(s) encontrado(s)`}
+        </div>
+      </div>
+
+      {/* Erros */}
+      {validationResult.errors.length > 0 && (
+        <div style={styles.section}>
+          <h3 style={{ ...styles.sectionTitle, color: '#c62828' }}>❌ Erros de Validação</h3>
+          <ul style={styles.errorList}>
+            {validationResult.errors.map((error, index) => (
+              <li key={index} style={styles.errorItem}>
+                <span style={styles.stepBadge}>Step {error.step}</span>
+                <span>{error.message}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Avisos */}
+      {validationResult.warnings.length > 0 && (
+        <div style={styles.section}>
+          <h3 style={{ ...styles.sectionTitle, color: '#e65100' }}>⚠️ Avisos</h3>
+          <ul style={styles.errorList}>
+            {validationResult.warnings.map((warning, index) => (
+              <li key={index} style={styles.warningItem}>
+                <span style={styles.stepBadgeWarning}>Step {warning.step}</span>
+                <span>{warning.message}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Resumo dos Dados */}
+      <div style={styles.section}>
+        <h3 style={styles.sectionTitle}>📋 Resumo dos Dados</h3>
+        
+        <div style={styles.reviewGrid}>
+          <div style={styles.reviewCard}>
+            <div style={styles.reviewTitle}>📋 Evento</div>
+            <div style={styles.reviewItem}>
+              <span style={styles.reviewLabel}>Tipo:</span>
+              <span style={styles.reviewValue}>
+                {formData.ideEvento?.indRetif === '1' ? 'Original' : 'Retificação'}
+              </span>
+            </div>
+            <div style={styles.reviewItem}>
+              <span style={styles.reviewLabel}>Ambiente:</span>
+              <span style={styles.reviewValue}>
+                {formData.ideEvento?.tpAmb === '1' ? 'Produção' : 'Testes'}
+              </span>
+            </div>
+          </div>
+
+          <div style={styles.reviewCard}>
+            <div style={styles.reviewTitle}>🏢 Empregador</div>
+            <div style={styles.reviewItem}>
+              <span style={styles.reviewLabel}>CNPJ/CPF:</span>
+              <span style={styles.reviewValue}>{formData.ideEmpregador?.nrInsc || '-'}</span>
+            </div>
+          </div>
+
+          <div style={styles.reviewCard}>
+            <div style={styles.reviewTitle}>⚖️ Processo</div>
+            <div style={styles.reviewItem}>
+              <span style={styles.reviewLabel}>Número:</span>
+              <span style={styles.reviewValue}>{formData.infoProcesso?.nrProcTrab || '-'}</span>
+            </div>
+            <div style={styles.reviewItem}>
+              <span style={styles.reviewLabel}>Origem:</span>
+              <span style={styles.reviewValue}>
+                {formData.infoProcesso?.origem === '1' ? 'Judicial' : 
+                 formData.infoProcesso?.origem === '2' ? 'CCP/NINTER' : '-'}
+              </span>
+            </div>
+          </div>
+
+          <div style={styles.reviewCard}>
+            <div style={styles.reviewTitle}>👤 Trabalhador</div>
+            <div style={styles.reviewItem}>
+              <span style={styles.reviewLabel}>Nome:</span>
+              <span style={styles.reviewValue}>{formData.ideTrab?.nmTrab || '-'}</span>
+            </div>
+            <div style={styles.reviewItem}>
+              <span style={styles.reviewLabel}>CPF:</span>
+              <span style={styles.reviewValue}>{formatCPF(formData.ideTrab?.cpfTrab)}</span>
+            </div>
+          </div>
+
+          <div style={styles.reviewCard}>
+            <div style={styles.reviewTitle}>📄 Contrato</div>
+            <div style={styles.reviewItem}>
+              <span style={styles.reviewLabel}>Categoria:</span>
+              <span style={styles.reviewValue}>{formData.infoContr?.codCateg || '-'}</span>
+            </div>
+            <div style={styles.reviewItem}>
+              <span style={styles.reviewLabel}>Tipo:</span>
+              <span style={styles.reviewValue}>{formData.infoContr?.tpContr || '-'}</span>
+            </div>
+          </div>
+
+          <div style={styles.reviewCard}>
+            <div style={styles.reviewTitle}>💰 Períodos</div>
+            <div style={styles.reviewItem}>
+              <span style={styles.reviewLabel}>Quantidade:</span>
+              <span style={styles.reviewValue}>
+                {formData.infoBaseTrib?.periodos?.length || 0} período(s)
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

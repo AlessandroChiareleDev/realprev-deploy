@@ -543,3 +543,195 @@ class ReposWebService(BaseModel):
     dtrecep: Optional[str] = None
     status: Optional[str] = None
     ocorr: Optional[str] = None
+
+
+# =============================================================================
+# SCHEMAS EMPRESA (Company) - FASE 3
+# =============================================================================
+
+class CompanyBase(BaseModel):
+    """Campos comuns de Company"""
+    cnpj: str = Field(..., min_length=14, max_length=14, description="CNPJ 14 dígitos sem formatação")
+    razao_social: str = Field(..., max_length=200)
+    nome_fantasia: Optional[str] = Field(None, max_length=200)
+    cod_cnae: Optional[str] = Field(None, max_length=7, description="Código CNAE 7 dígitos")
+    nat_jur: Optional[str] = Field(None, max_length=4, description="Natureza Jurídica 4 dígitos")
+    tp_insc: Optional[int] = Field(1, description="Tipo de inscrição: 1-CNPJ, 2-CPF")
+    ind_coop: Optional[str] = Field('N', max_length=1, description="Indicador de cooperativa: S/N")
+    ind_constr: Optional[str] = Field('N', max_length=1, description="Indicador de construtora: S/N")
+    classificacao_tributaria: Optional[str] = Field(None, max_length=2)
+    logradouro: Optional[str] = Field(None, max_length=200)
+    numero: Optional[str] = Field(None, max_length=20)
+    complemento: Optional[str] = Field(None, max_length=100)
+    bairro: Optional[str] = Field(None, max_length=100)
+    municipio: Optional[str] = Field(None, max_length=100)
+    uf: Optional[str] = Field(None, max_length=2)
+    cep: Optional[str] = Field(None, max_length=8)
+    telefone: Optional[str] = Field(None, max_length=15)
+    email: Optional[str] = Field(None, max_length=150)
+
+
+class CompanyCreate(CompanyBase):
+    """Criação de Company"""
+    pass
+
+
+class CompanyUpdate(BaseModel):
+    """Atualização parcial de Company"""
+    razao_social: Optional[str] = Field(None, max_length=200)
+    nome_fantasia: Optional[str] = Field(None, max_length=200)
+    cod_cnae: Optional[str] = Field(None, max_length=7)
+    nat_jur: Optional[str] = Field(None, max_length=4)
+    tp_insc: Optional[int] = None
+    ind_coop: Optional[str] = None
+    ind_constr: Optional[str] = None
+    classificacao_tributaria: Optional[str] = None
+    logradouro: Optional[str] = None
+    numero: Optional[str] = None
+    complemento: Optional[str] = None
+    bairro: Optional[str] = None
+    municipio: Optional[str] = None
+    uf: Optional[str] = None
+    cep: Optional[str] = None
+    telefone: Optional[str] = None
+    email: Optional[str] = None
+    serpro_data: Optional[bool] = None
+
+
+class Company(CompanyBase):
+    """Response Company completo"""
+    model_config = orm_config
+    id: int
+    ativa: bool = True
+    serpro_data: bool = False
+    created_at: Optional[Any] = None
+    updated_at: Optional[Any] = None
+
+
+class CompanyList(BaseModel):
+    """Lista paginada de Companies"""
+    items: List[Company]
+    total: int
+    page: int
+    per_page: int
+
+
+# =============================================================================
+# SCHEMAS FUNCIONÁRIO (Employee) - FASE 3
+# =============================================================================
+
+class EmployeeBase(BaseModel):
+    """Campos comuns de Employee"""
+    cpf: str = Field(..., min_length=11, max_length=11, description="CPF 11 dígitos sem formatação")
+    nome: str = Field(..., max_length=200)
+    company_id: int = Field(..., description="ID da empresa vinculada")
+    matricula: Optional[str] = Field(None, max_length=30)
+    data_nascimento: Optional[str] = Field(None, description="Data YYYY-MM-DD")
+    data_admissao: Optional[str] = Field(None, description="Data YYYY-MM-DD")
+    cbo: Optional[str] = Field(None, max_length=6)
+    cargo: Optional[str] = Field(None, max_length=100)
+    salario: Optional[float] = None
+    tipo_contrato: Optional[int] = None
+    grau_instrucao: Optional[str] = Field(None, max_length=2)
+    sexo: Optional[str] = Field(None, max_length=1)
+    estado_civil: Optional[int] = None
+    raca_cor: Optional[int] = None
+    nis_pis_pasep: Optional[str] = Field(None, max_length=11)
+    ctps: Optional[str] = Field(None, max_length=20)
+    ctps_serie: Optional[str] = Field(None, max_length=10)
+    rg: Optional[str] = Field(None, max_length=20)
+    cep: Optional[str] = Field(None, max_length=8)
+    logradouro: Optional[str] = Field(None, max_length=255)
+    numero: Optional[str] = Field(None, max_length=10)
+    bairro: Optional[str] = Field(None, max_length=100)
+    municipio: Optional[str] = Field(None, max_length=100)
+    uf: Optional[str] = Field(None, max_length=2)
+    telefone: Optional[str] = Field(None, max_length=20)
+    email: Optional[str] = Field(None, max_length=255)
+
+
+class EmployeeCreate(EmployeeBase):
+    """Criação de Employee"""
+    pass
+
+
+class EmployeeUpdate(BaseModel):
+    """Atualização parcial de Employee"""
+    nome: Optional[str] = Field(None, max_length=200)
+    company_id: Optional[int] = None
+    matricula: Optional[str] = None
+    data_nascimento: Optional[str] = None
+    data_admissao: Optional[str] = None
+    cbo: Optional[str] = None
+    cargo: Optional[str] = None
+    salario: Optional[float] = None
+    tipo_contrato: Optional[int] = None
+    grau_instrucao: Optional[str] = None
+    sexo: Optional[str] = None
+    estado_civil: Optional[int] = None
+    raca_cor: Optional[int] = None
+    nis_pis_pasep: Optional[str] = None
+    ctps: Optional[str] = None
+    ctps_serie: Optional[str] = None
+    rg: Optional[str] = None
+    cep: Optional[str] = None
+    logradouro: Optional[str] = None
+    numero: Optional[str] = None
+    bairro: Optional[str] = None
+    municipio: Optional[str] = None
+    uf: Optional[str] = None
+    telefone: Optional[str] = None
+    email: Optional[str] = None
+    serpro_data: Optional[bool] = None
+    ativo: Optional[bool] = None
+
+
+class Employee(EmployeeBase):
+    """Response Employee completo"""
+    model_config = orm_config
+    id: int
+    ativo: bool = True
+    serpro_data: bool = False
+    created_at: Optional[Any] = None
+    updated_at: Optional[Any] = None
+
+
+class EmployeeWithCompany(Employee):
+    """Employee com dados da empresa aninhados"""
+    company: Optional[Company] = None
+
+
+class EmployeeList(BaseModel):
+    """Lista paginada de Employees"""
+    items: List[Employee]
+    total: int
+    page: int
+    per_page: int
+
+
+# =============================================================================
+# SCHEMAS SERPRO - FASE 3
+# =============================================================================
+
+class SerproCNPJResponse(BaseModel):
+    """Resposta consulta CNPJ SERPRO"""
+    cnpj: str
+    razao_social: Optional[str] = None
+    nome_fantasia: Optional[str] = None
+    situacao_cadastral: Optional[str] = None
+    data_situacao: Optional[str] = None
+    natureza_juridica: Optional[str] = None
+    cnae_principal: Optional[str] = None
+    endereco: Optional[dict] = None
+    raw_data: Optional[dict] = None
+    from_cache: bool = False
+
+
+class SerpoCPFResponse(BaseModel):
+    """Resposta consulta CPF SERPRO"""
+    cpf: str
+    nome: Optional[str] = None
+    situacao_cadastral: Optional[str] = None
+    data_nascimento: Optional[str] = None
+    raw_data: Optional[dict] = None
+    from_cache: bool = False

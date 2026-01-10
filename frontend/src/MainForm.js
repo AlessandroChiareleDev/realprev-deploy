@@ -4,6 +4,8 @@ import './App.css';
 import eSocialLogo from './image2.png';
 import ReposWebService from './components/ReposWebService';
 
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
+
 // Helper functions for formatting data between frontend and backend
 const toCurrency = (num) => {
     if (num === null || num === undefined || num === '') return '';
@@ -63,16 +65,16 @@ const formatBackendData = (data) => {
         evtContProc: { tpProc: '1', nrProcTrab: '', perApurPgto: '', ideSeqProc: '', obs: '', perprocini: '', perprocfim: '' },
         ideTrab: { cpfTrab: '', observacao: '' },
         calculoTributos: [],
-        infoCRIRRF: { tpCR: '', vrCR: '', vrCR13: '' },
-        infoIR: { vrRendTrib: '', vrRendTrib13: '', vrRendMoleGrave: '', vrRendMoleGrave13: '', vrRendIsen65: '', vrRendIsen65Dec: '', vrPrevOficial: '', vrPrevOficial13: '', vrJurosMora: '', vrJurosMora13: '', vlrRendIsenNTrib: '', descRedimentolsenNTrib: '' },
+        infoCRIRRF: { tpCR: '', vrCR: '', vrCR13º: '' },
+        infoIR: { vrRendTrib: '', vrRendTrib13º: '', vrRendMoleGrave: '', vrRendMoleGrave13º: '', vrRendIsen65: '', vrRendIsen65Dec: '', vrPrevOficial: '', vrPrevOficial13º: '', vrJurosMora: '', vrJurosMora13º: '', vlrRendIsenNTrib: '', descRedimentolsenNTrib: '' },
         infoRRA: { descRRA: '', qtdMesesRRA: '' },
         despProcJud: { vlrDespCustas: '', vlrDespAdvogados: '' },
         ideAdv: { tplnsc: '1', nrlnsc: '', vlrAdv: '' },
-        rendIsen0561: { vlrDiarias: '', vlrAjudaCusto: '', vlrindResContrato: '', vlrAbonoPec: '', vlrAuxMoradia: '' },
+        rendIsen0561: { vlrDiarias: '', vlrAjudaCusto: '', vlrindResContrato: '', vlrAbonãoPec: '', vlrAuxMoradia: '' },
         dedDepen: { tpRend: '11', cpfDep: '', vlrDeducao: '' }, //, codSusp: '' },
         penAlim: { tpRend: '11', cpfDep: '', vlrPensao: '' }, //, codSusp: '' },
         infoProcRet: { tpProcRet: '1', nrProcRet: '', codSusp: '' },
-        infoValores: { indApuracao: '1', vlrNRetido: '', vlrDepJud: '', vlrCmpAnoCal: '', vlrCmpAnoAnt: '', vlrRendSusp: '' },
+        infoValores: { indApuracao: '1', vlrNRetido: '', vlrDepJud: '', vlrCmpAnãoCal: '', vlrCmpAnãoAnt: '', vlrRendSusp: '' },
         dedSusp: [],
         benefPen: [],
         infoIRComplem: { dtLaudo: '', infoDep: [] }, // Corrected structure for initial empty state
@@ -121,8 +123,8 @@ const formatBackendData = (data) => {
             perRef: s(calc.perRef),
             vrBcCpMensal: c(calc.vrBcCpMensal),
             vrinss: c(calc.vrinss),
-			vrBcCp13: c(calc.vrBcCp13),
-			vrinss13: c(calc.vrinss13),
+			vrBcCp13º: c(calc.vrBcCp13º),
+			vrinss13º: c(calc.vrinss13º),
 			
             infoCRContrib: (calc.infoCRContrib || []).map(contrib => ({
                 tpCR: n(contrib.tpCR),
@@ -133,19 +135,19 @@ const formatBackendData = (data) => {
         infoCRIRRF: {
             tpCR: n(infoCRIRRF.tpCR),
             vrCR: c(infoCRIRRF.vrCR),
-            vrCR13: c(infoCRIRRF.vrCR13),
+            vrCR13º: c(infoCRIRRF.vrCR13º),
         },
         infoIR: {
             vrRendTrib: c(infoIR.vrRendTrib),
-            vrRendTrib13: c(infoIR.vrRendTrib13),
+            vrRendTrib13º: c(infoIR.vrRendTrib13º),
             vrRendMoleGrave: c(infoIR.vrRendMoleGrave),
-            vrRendMoleGrave13: c(infoIR.vrRendMoleGrave13),
+            vrRendMoleGrave13º: c(infoIR.vrRendMoleGrave13º),
             vrRendIsen65: c(infoIR.vrRendIsen65),
             vrRendIsen65Dec: c(infoIR.vrRendIsen65Dec),
             vrPrevOficial: c(infoIR.vrPrevOficial),
-            vrPrevOficial13: c(infoIR.vrPrevOficial13),
+            vrPrevOficial13º: c(infoIR.vrPrevOficial13º),
             vrJurosMora: c(infoIR.vrJurosMora),
-            vrJurosMora13: c(infoIR.vrJurosMora13),
+            vrJurosMora13º: c(infoIR.vrJurosMora13º),
             vlrRendIsenNTrib: c(infoIR.vlrRendIsenNTrib),
             descRedimentolsenNTrib: s(infoIR.descRedimentolsenNTrib),
         },
@@ -166,7 +168,7 @@ const formatBackendData = (data) => {
              vlrDiarias: c(infoIR.rendIsen0561?.vlrDiarias),
              vlrAjudaCusto: c(infoIR.rendIsen0561?.vlrAjudaCusto),
              vlrindResContrato: c(infoIR.rendIsen0561?.vlrindResContrato),
-             vlrAbonoPec: c(infoIR.rendIsen0561?.vlrAbonoPec),
+             vlrAbonãoPec: c(infoIR.rendIsen0561?.vlrAbonãoPec),
              vlrAuxMoradia: c(infoIR.rendIsen0561?.vlrAuxMoradia),
         },
         dedDepen: {
@@ -190,8 +192,8 @@ const formatBackendData = (data) => {
             indApuracao: n(infoValores.indApuracao),
             vlrNRetido: c(infoValores.vlrNRetido),
             vlrDepJud: c(infoValores.vlrDepJud),
-            vlrCmpAnoCal: c(infoValores.vlrCmpAnoCal),
-            vlrCmpAnoAnt: c(infoValores.vlrCmpAnoAnt),
+            vlrCmpAnãoCal: c(infoValores.vlrCmpAnãoCal),
+            vlrCmpAnãoAnt: c(infoValores.vlrCmpAnãoAnt),
             vlrRendSusp: c(infoValores.vlrRendSusp),
         },
         dedSusp: (infoValores.dedSusp || []).map(d => ({
@@ -209,7 +211,7 @@ const formatBackendData = (data) => {
              infoDep: (infoIRComplem.infoDep || []).map(dep => ({
                 cpfDep: formatCPF(s(dep.cpfDep)),
                 dtNascto: d(dep.dtNascto),
-                nome: s(dep.nome),
+                nãome: s(dep.nãome),
                 depIRRF: s(dep.depIRRF),
                 tpDep: n(dep.tpDep),
                 descrDep: s(dep.descrDep),
@@ -217,7 +219,7 @@ const formatBackendData = (data) => {
         },
         parcelamentos: (data.parcelamentos || []).map(parcela => ({
             parcela: parcela.parcela,
-            mesano_pagto: parcela.mesano_pagto,
+            mesanão_pagto: parcela.mesanão_pagto,
             cpf: parcela.cpf,
             proceso: parcela.proceso,
             periodo: parcela.periodo,
@@ -352,8 +354,8 @@ const ResultadosModal = ({ data, onClose, title }) => {
             { key: 'codreceitagilrat', label: 'Cod. Receita GILRAT' },
             { key: 'contribpatronal', label: 'Contrib. Patronal', format: formatCurrency },
             { key: 'contribpatrondecreceita', label: 'Cod. Receita Patronal' },
-            { key: 'saleduc', label: 'Salário-Educação', format: formatCurrency },
-            { key: 'saleducreceita', label: 'Cod. Receita Salário-Educ.' },
+            { key: 'saleduc', label: 'Salrio-Educaço', format: formatCurrency },
+            { key: 'saleducreceita', label: 'Cod. Receita Salrio-Educ.' },
             { key: 'incra', label: 'Incra', format: formatCurrency },
             { key: 'incrareceita', label: 'Cod. Receita Incra' },
             { key: 'senai', label: 'SENAI', format: formatCurrency },
@@ -377,7 +379,7 @@ const ResultadosModal = ({ data, onClose, title }) => {
             { key: 'senar', label: 'SENAR', format: formatCurrency },
             { key: 'senarreceita', label: 'Cod. Receita SENAR' },
             { key: 'sescoop', label: 'SESCOOP', format: formatCurrency },
-            { key: 'sescoopreceita', label: 'Cod. Receita SESCOOP' } // Vírgula removida aqui
+            { key: 'sescoopreceita', label: 'Cod. Receita SESCOOP' } // Vrgula removida aqui
         ];
 
         const visibleKeys = new Set(['periodo']);
@@ -450,7 +452,7 @@ const ParcelamentoModal = ({ data, onClose, title }) => {
     const getVisibleParcelamentoColumns = (parcelamentos) => {
         const allColumns = [
             { key: 'parcela', label: 'Parcela' },
-            { key: 'mesano_pagto', label: 'Mês/Ano Pagto', format: (val) => toMonthYearString(val) },
+            { key: 'mesanão_pagto', label: 'Ms/Anão Pagto', format: (val) => toMonthYearString(val) },
             { key: 'cpf', label: 'CPF' },
             { key: 'proceso', label: 'Processo' },
             { key: 'periodo', label: 'Período', format: (val) => toMonthYearString(val) },
@@ -464,8 +466,8 @@ const ParcelamentoModal = ({ data, onClose, title }) => {
             { key: 'codreceitagilrat', label: 'Cod. Receita GILRAT' },
             { key: 'contribpatronal', label: 'Contrib. Patronal', format: toCurrency },
             { key: 'contribpatrondecreceita', label: 'Cod. Receita Patronal' },
-            { key: 'saleduc', label: 'Salário-Educação', format: toCurrency },
-            { key: 'saleducreceita', label: 'Cod. Receita Salário-Educ.' },
+            { key: 'saleduc', label: 'Salrio-Educaço', format: toCurrency },
+            { key: 'saleducreceita', label: 'Cod. Receita Salrio-Educ.' },
             { key: 'incra', label: 'Incra', format: toCurrency },
             { key: 'incrareceita', label: 'Cod. Receita Incra' },
             { key: 'senai', label: 'SENAI', format: toCurrency },
@@ -512,7 +514,7 @@ const ParcelamentoModal = ({ data, onClose, title }) => {
         }
 
         visibleKeys.add('parcela');
-        visibleKeys.add('mesano_pagto');
+        visibleKeys.add('mesanão_pagto');
         visibleKeys.add('periodo');
 
         return allColumns.filter(col => visibleKeys.has(col.key));
@@ -665,16 +667,16 @@ function MainForm() {
         evtContProc: { tpProc: '', nrProcTrab: '', perApurPgto: '', ideSeqProc: '', obs: '', perprocini: '', perprocfim: '' },
         ideTrab: { cpfTrab: '', observacao: '' },
         calculoTributos: [],
-        infoCRIRRF: { tpCR: '', vrCR: '', vrCR13: '' },
-        infoIR: { vrRendTrib: '', vrRendTrib13: '', vrRendMoleGrave: '', vrRendMoleGrave13: '', vrRendIsen65: '', vrRendIsen65Dec: '', vrPrevOficial: '', vrPrevOficial13: '', vrJurosMora: '', vrJurosMora13: '', vlrRendIsenNTrib: '', descRedimentolsenNTrib: '' },
+        infoCRIRRF: { tpCR: '', vrCR: '', vrCR13º: '' },
+        infoIR: { vrRendTrib: '', vrRendTrib13º: '', vrRendMoleGrave: '', vrRendMoleGrave13º: '', vrRendIsen65: '', vrRendIsen65Dec: '', vrPrevOficial: '', vrPrevOficial13º: '', vrJurosMora: '', vrJurosMora13º: '', vlrRendIsenNTrib: '', descRedimentolsenNTrib: '' },
         infoRRA: { descRRA: '', qtdMesesRRA: '' },
         despProcJud: { vlrDespCustas: '', vlrDespAdvogados: '' },
         ideAdv: { tplnsc: '', nrlnsc: '', vlrAdv: '' },
-        rendIsen0561: { vlrDiarias: '', vlrAjudaCusto: '', vlrindResContrato: '', vlrAbonoPec: '', vlrAuxMoradia: '' },
+        rendIsen0561: { vlrDiarias: '', vlrAjudaCusto: '', vlrindResContrato: '', vlrAbonãoPec: '', vlrAuxMoradia: '' },
         dedDepen: { tpRend: '', cpfDep: '', vlrDeducao: '' },
         penAlim: { tpRend: '', cpfDep: '', vlrPensao: '' },
         infoProcRet: { tpProcRet: '', nrProcRet: '', codSusp: '' },
-        infoValores: { indApuracao: '', vlrNRetido: '', vlrDepJud: '', vlrCmpAnoCal: '', vlrCmpAnoAnt: '', vlrRendSusp: '' },
+        infoValores: { indApuracao: '', vlrNRetido: '', vlrDepJud: '', vlrCmpAnãoCal: '', vlrCmpAnãoAnt: '', vlrRendSusp: '' },
         dedSusp: [],
         benefPen: [],
         infoIRComplem: { dtLaudo: '', infoDep: [] },
@@ -699,7 +701,7 @@ function MainForm() {
     const [isBeneficiariosPensaoCollapsed, setIsBeneficiariosPensaoCollapsed] = useState(false);
     const [isMolestiaGraveCollapsed, setIsMolestiaGraveCollapsed] = useState(false);
     const [isDependentesNaoCadastradosCollapsed, setIsDependentesNaoCadastradosCollapsed] = useState(false);
-    // Parcelamento colapse removido do UI; estado não é mais necessário
+    // Parcelamento colapse removido do UI; estado no  mais necessrio
     const [isResultadosModalOpen, setIsResultadosModalOpen] = useState(false);
     const [isParcelamentoModalOpen, setIsParcelamentoModalOpen] = useState(false);
     const [isSelectWorkerModalOpen, setIsSelectWorkerModalOpen] = useState(false);
@@ -718,12 +720,12 @@ function MainForm() {
         { key: 'processo', label: 'Processo' },
         { key: 'trabalhador', label: 'Trabalhador' },
         { key: 'calculos', label: 'Cálculos de Tributos' },
-        { key: 'ir', label: 'Imposto de Renda / Moléstia Grave' },
+        { key: 'ir', label: 'Imposto de Renda / Molstia Grave' },
         { key: 'rra', label: 'RRA' },
         { key: 'isentos', label: 'Rendimentos Isentos' },
         { key: 'deducoes', label: 'Deduções' },
         { key: 'pensao', label: 'Pensão Alimentícia' },
-        { key: 'naoRetencao', label: 'Proc. Não Retenção' },
+        { key: 'naoRetencao', label: 'Proc. No Retenção' },
         { key: 'dependentes', label: 'Dependentes' },
         { key: 'repos', label: 'Repositório WebService' }
     ];
@@ -842,7 +844,7 @@ function MainForm() {
                 setIsDependentesNaoCadastradosCollapsed(false);
                 break;
             case 'repos':
-                // Repositório WebService não tem seções colapsáveis
+                // Repositório WebService no tem sees colapsveis
                 break;
             default:
                 break;
@@ -850,8 +852,8 @@ function MainForm() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeTab]);
 
-    const honorariosValue = parseFloat(formData.despProcJud.vlrDespAdvogados.replace(',', '.') || '0');
-    const shouldDisableAdvogadoFields = honorariosValue <= 0;
+    const honãorariosValue = parseFloat(formData.despProcJud.vlrDespAdvogados.replace(',', '.') || '0');
+    const shouldDisableAdvogadoFields = honãorariosValue <= 0;
 
     const toggleResultadosModal = () => {
         setIsResultadosModalOpen(prev => !prev);
@@ -862,7 +864,7 @@ function MainForm() {
         let mounted = true;
         const loadFae = async () => {
             try {
-                const resp = await axios.get('http://localhost:8001/api/fae/');
+                const resp = await axios.get(`${API_URL}/api/fae/`);
                 if (!mounted) return;
                 if (resp && resp.status === 200) {
                     setFaeList(Array.isArray(resp.data) ? resp.data : []);
@@ -882,7 +884,7 @@ function MainForm() {
         let mounted = true;
         const loadTipoDepen = async () => {
             try {
-                const resp = await axios.get('http://localhost:8001/tipodepen/');
+                const resp = await axios.get(`${API_URL}/tipodepen/`);
                 if (!mounted) return;
                 if (resp && resp.status === 200) {
                     setTipoDepenData(Array.isArray(resp.data) ? resp.data : []);
@@ -902,7 +904,7 @@ function MainForm() {
         let mounted = true;
         const loadCr = async () => {
             try {
-                const resp = await axios.get('http://localhost:8001/tabcrprev/');
+                const resp = await axios.get(`${API_URL}/tabcrprev/`);
                 if (!mounted) return;
                 if (resp && resp.status === 200) {
                     setCrData(Array.isArray(resp.data) ? resp.data : []);
@@ -996,7 +998,7 @@ function MainForm() {
     const handleOpenSelectWorkerModal = async () => {
         try {
             setMessage('Buscando lista de trabalhadores...');
-            const response = await axios.get('http://localhost:8001/workers/', { headers: getAuthHeaders() });
+            const response = await axios.get(`${API_URL}/workers/`, { headers: getAuthHeaders() });
             if (response.status === 200) {
                 // Normalize possible response shapes:
                 // - Array of CPF strings: ["123...", ...]
@@ -1050,15 +1052,15 @@ function MainForm() {
     const handleManualEntryChange = async (option) => {
         if (option === 'sim') {
             const cpf = formData.ideTrab.cpfTrab || 'N/A';
-            // Registrar log de auditoria especial (não deletável)
+            // Registrar log de auditoria especial (no deletvel)
             try {
-                await axios.post('http://localhost:8001/user-logs/manual-entry', {
+                await axios.post(`${API_URL}/user-logs/manual-entry`, {
                     cpf_trabalhador: cpf,
                     action: 'manual_entry_enabled',
-                    description: `Usuário optou por lançamentos manuais para CPF ${cpf}`
+                    description: `Usuário optou por lanamentos manuais para CPF ${cpf}`
                 }, { headers: getAuthHeaders() });
             } catch (error) {
-                console.error('Erro ao registrar log de lançamento manual:', error);
+                console.error('Erro ao registrar log de lanamento manual:', error);
             }
         }
         setManualEntryMode(option);
@@ -1132,8 +1134,8 @@ function MainForm() {
                             perRef: perRef,
                             vrBcCpMensal: existingPeriodData ? existingPeriodData.vrBcCpMensal : '',
                             vrinss: existingPeriodData ? existingPeriodData.vrinss : '',
-                            vrBcCp13: existingPeriodData ? existingPeriodData.vrBcCp13 : '',
-                            vrinss13: existingPeriodData ? existingPeriodData.vrinss13 : '',
+                            vrBcCp13º: existingPeriodData ? existingPeriodData.vrBcCp13º : '',
+                            vrinss13º: existingPeriodData ? existingPeriodData.vrinss13º : '',
                             infoCRContrib: existingPeriodData ? existingPeriodData.infoCRContrib : []
                         });
                         currentDate.setMonth(currentDate.getMonth() + 1);
@@ -1151,7 +1153,7 @@ function MainForm() {
         }
     }, [formData.evtContProc.perprocini, formData.evtContProc.perprocfim]);
 
-    // Inicializa/atualiza campos de ajuste GILRAT com base no período (por ano)
+    // Inicializa/atualiza campos de ajuste GILRAT com base no período (por anão)
     useEffect(() => {
         const startStr = formData.evtContProc.perprocini;
         const endStr = formData.evtContProc.perprocfim;
@@ -1321,20 +1323,20 @@ function MainForm() {
                 break;
             case 'vrBcCpMensal':
 			case 'vrinss':
-            case 'vrBcCp13':
-			case 'vrinss13':
+            case 'vrBcCp13º':
+			case 'vrinss13º':
             case 'vrCR':
-            case 'vrCR13':
+            case 'vrCR13º':
             case 'vrRendTrib':
-            case 'vrRendTrib13':
+            case 'vrRendTrib13º':
             case 'vrRendMoleGrave':
-            case 'vrRendMoleGrave13':
+            case 'vrRendMoleGrave13º':
             case 'vrRendIsen65':
             case 'vrRendIsen65Dec':
             case 'vrPrevOficial':
-            case 'vrPrevOficial13':
+            case 'vrPrevOficial13º':
             case 'vrJurosMora':
-            case 'vrJurosMora13':
+            case 'vrJurosMora13º':
             case 'vlrRendIsenNTrib':
             case 'vlrDespCustas':
             case 'vlrDespAdvogados':
@@ -1342,18 +1344,18 @@ function MainForm() {
             case 'vlrDiarias':
             case 'vlrAjudaCusto':
             case 'vlrindResContrato':
-            case 'vlrAbonoPec':
+            case 'vlrAbonãoPec':
             case 'vlrAuxMoradia':
             case 'vlrDeducao':
             case 'vlrPensao':
             case 'vlrNRetido':
             case 'vlrDepJud':
-            case 'vlrCmpAnoCal':
-            case 'vlrCmpAnoAnt':
+            case 'vlrCmpAnãoCal':
+            case 'vlrCmpAnãoAnt':
             case 'vlrRendSusp':
             case 'vlrDedSusp':
             case 'vlrDepenSusp':
-                // Aplicar formatação de moeda
+                // Aplicar formatao de moeda
                 const cleanedValue = value.replace(/\D/g, '');
                 if (cleanedValue.length === 0) {
                     formattedValue = '';
@@ -1383,7 +1385,7 @@ function MainForm() {
             if (name === 'tpCR') {
                 const isDuplicate = currentContributions.some((contrib, i) => contrib.tpCR === formattedValue && i !== parseInt(subindex));
                 if (isDuplicate) {
-                    alert("Código de Receita já utilizado neste período.");
+                    alert("Código de Receita j utilizado neste período.");
                     currentContributions[subindex][name] = '';
                 } else {
                     const selectedCR = crData.find(cr => cr.tpCRcod === formattedValue);
@@ -1491,7 +1493,7 @@ function MainForm() {
 
     const addInfoDep = () => {
         const newInfoIRComplem = { ...formData.infoIRComplem };
-        newInfoIRComplem.infoDep = [...newInfoIRComplem.infoDep, { cpfDep: '', dtNascto: '', nome: '', depIRRF: '', tpDep: '', descrDep: '' }];
+        newInfoIRComplem.infoDep = [...newInfoIRComplem.infoDep, { cpfDep: '', dtNascto: '', nãome: '', depIRRF: '', tpDep: '', descrDep: '' }];
         setFormData(prev => ({ ...prev, infoIRComplem: newInfoIRComplem }));
     };
 
@@ -1604,22 +1606,22 @@ function MainForm() {
 
     const handleSave = async () => {
         if (!perms.canSave) {
-            setMessage('Ação não permitida para seu perfil.');
+            setMessage('Ao no permitida para seu perfil.');
             return;
         }
         
         console.log('Iniciando salvamento...');
         
         if (!validateForm()) {
-            setMessage('Por favor, corrija os erros de validação antes de salvar.');
-            console.log('Validação falhou');
+            setMessage('Por favor, corrija os erros de validao antes de salvar.');
+            console.log('Validao falhou');
             return;
         }
         
-        console.log('Validação passou, preparando dados...');
+        console.log('Validao passou, preparando dados...');
 
         try {
-            // Atualizar formData com os valores dos estados de parcelamento e lançamento manual
+            // Atualizar formData com os valores dos estados de parcelamento e lanamento manual
             const updatedFormData = {
                 ...formData,
                 ideTrab: {
@@ -1634,11 +1636,11 @@ function MainForm() {
             const unformattedFormData = formatDataForBackend(updatedFormData);
             console.log('Dados formatados:', unformattedFormData);
 
-            // transforma gilratAdjustments (obj) em array [{ ano, percentual }]
+            // transforma gilratAdjustments (obj) em array [{ anão, percentual }]
             const adjustmentsArray = Object.entries(gilratAdjustments || {})
-                .filter(([ano, val]) => val !== '' && val !== undefined && val !== null)
-                .map(([ano, val]) => ({
-                    ano: parseInt(ano, 10),
+                .filter(([anão, val]) => val !== '' && val !== undefined && val !== null)
+                .map(([anão, val]) => ({
+                    anão: parseInt(anão, 10),
                     percentual: parseFloat(String(val).replace(/\./g, '').replace(',', '.')) || 0
                 }));
 
@@ -1646,41 +1648,41 @@ function MainForm() {
                 ...unformattedFormData,
                 gilrat_adjustments: adjustmentsArray.length > 0 ? adjustmentsArray : undefined,
                 result_calcs: calculationResults,
-                // NÃO enviar result_calcs ao salvar
+                // NO enviar result_calcs ao salvar
             };
             
             console.log('Dados a enviar:', dataToSend);
             console.log('Headers:', getAuthHeaders());
-            console.log('Enviando requisição para: http://localhost:8001/evtcontproc/');
+            console.log(`Enviando requisição para: ${API_URL}/evtcontproc/`);
 
-            const response = await axios.post('http://localhost:8001/evtcontproc/', dataToSend, { 
+            const response = await axios.post(`${API_URL}/evtcontproc/`, dataToSend, { 
                 headers: getAuthHeaders(),
                 timeout: 30000 // 30 segundos
             });
             console.log('Resposta do servidor:', response);
             
             if (response.status === 200 && response.data) {
-                setMessage('Dados salvos com sucesso! Formulário será limpo em 2 segundos...');
+                setMessage('Dados salvos com sucesso! Formulrio ser limpo em 2 segundos...');
                 console.log('Dados salvos com sucesso!');
                 
                 // Use the data returned from the save operation as the new source of truth
                 const formattedData = formatBackendData(response.data);
                 setFormData(formattedData);
 
-                // Carregar estados de parcelamento e lançamento manual
+                // Carregar estados de parcelamento e lanamento manual
                 setHasInstallment(response.data.has_installment || false);
                 setInstallmentType(response.data.installment_type || 'mensal');
                 setNumInstallments(response.data.num_installments || 1);
                 setManualEntryMode(response.data.manual_entry_mode || null);
 
-                // Salvar CPF do trabalhador no localStorage para ser usado em Configurações
+                // Salvar CPF do trabalhador no localStorage para ser usado em Configuraes
                 if (formattedData.ideTrab.cpfTrab) {
                     localStorage.setItem('last_worker_cpf', formattedData.ideTrab.cpfTrab);
                 }
 
                 if (response.data.ajuste_gilrat) {
                     const adjustments = response.data.ajuste_gilrat.reduce((acc, item) => {
-                        acc[item.ano] = String(item.percentual).replace('.', ',');
+                        acc[item.anão] = String(item.percentual).replace('.', ',');
                         return acc;
                     }, {});
                     setGilratAdjustments(adjustments);
@@ -1716,25 +1718,25 @@ function MainForm() {
         setCalculationResults([]);
         setIsEditing(true);
         setOriginalFormData(null);
-        setMessage('Formulário limpo para novo lançamento.');
+        setMessage('Formulrio limpo para nãovo lanamento.');
     };
 
     const handleEditToggle = () => {
         if (!perms.canEdit) {
-            setMessage('Ação não permitida para seu perfil.');
+            setMessage('Ao no permitida para seu perfil.');
             return;
         }
         // enter edit mode and snapshot current data
         setOriginalFormData(JSON.parse(JSON.stringify(formData)));
         setIsEditing(true);
-        setMessage('Modo edição ativado. Faça as alterações e clique em Salvar.');
+        setMessage('Modo edio ativado. Faa as alteraes e clique em Salvar.');
     };
 
-    // Cancelar edição não utilizado
+    // Cancelar edio no utilizado
 
     const handleDeleteAll = async () => {
         if (!perms.canDelete) {
-            setMessage('Ação não permitida para seu perfil.');
+            setMessage('Ao no permitida para seu perfil.');
             return;
         }
         const cpfToDelete = formData.ideTrab.cpfTrab;
@@ -1742,13 +1744,13 @@ function MainForm() {
             setMessage('Por favor, informe o CPF do Trabalhador para excluir os dados.');
             return;
         }
-        if (!window.confirm(`Tem certeza que deseja EXCLUIR TODOS os dados cadastrados para o CPF ${cpfToDelete}? Esta ação não pode ser desfeita.`)) return;
+        if (!window.confirm(`Tem certeza que deseja EXCLUIR TODOS os dados cadastrados para o CPF ${cpfToDelete}? Esta ao no pode ser desfeita.`)) return;
         try {
             setMessage('Excluindo todos os dados do trabalhador...');
-            const response = await axios.delete(`http://localhost:8001/calculation/${cpfToDelete.replace(/\D/g, '')}`, { headers: getAuthHeaders() });
+            const response = await axios.delete(`${API_URL}/calculation/${cpfToDelete.replace(/\D/g, '')}`, { headers: getAuthHeaders() });
             if (response.status === 200) {
                 // Clear form after deletion with success message
-                setMessage('Todos os dados foram excluídos com sucesso! Formulário será limpo...');
+                setMessage('Todos os dados foram excluídos com sucesso! Formulrio ser limpo...');
                 setTimeout(() => clearForm(), 1500);
             } else {
                 setMessage('Erro ao excluir os dados.');
@@ -1768,12 +1770,12 @@ function MainForm() {
         try {
             setMessage('Consultando dados...');
             // Query the detailed worker record from the evtcontproc endpoint
-            const response = await axios.get(`http://localhost:8001/evtcontproc/${cpfToQuery.replace(/\D/g, '')}`, { headers: getAuthHeaders() });
+            const response = await axios.get(`${API_URL}/evtcontproc/${cpfToQuery.replace(/\D/g, '')}`, { headers: getAuthHeaders() });
             if (response.status === 200) {
                 const formattedData = formatBackendData(response.data);
                 setFormData(formattedData);
 
-                // Carregar estados de parcelamento e lançamento manual
+                // Carregar estados de parcelamento e lanamento manual
                 setHasInstallment(response.data.has_installment || false);
                 setInstallmentType(response.data.installment_type || 'mensal');
                 setNumInstallments(response.data.num_installments || 1);
@@ -1781,7 +1783,7 @@ function MainForm() {
 
                 if (response.data.ajuste_gilrat) {
                     const adjustments = response.data.ajuste_gilrat.reduce((acc, item) => {
-                        acc[item.ano] = String(item.percentual).replace('.', ',');
+                        acc[item.anão] = String(item.percentual).replace('.', ',');
                         return acc;
                     }, {});
                     setGilratAdjustments(adjustments);
@@ -1798,7 +1800,7 @@ function MainForm() {
                 setMessage('Dados consultados e carregados com sucesso!');
                 setIsEditing(false); // Lock form after successful query
             } else {
-                setMessage(`Registro não encontrado: ${response.status} - ${response.statusText}`);
+                setMessage(`Registro no encontrado: ${response.status} - ${response.statusText}`);
                 setGilratAdjustments({});
                 setCalculationResults([]);
             }
@@ -1820,7 +1822,7 @@ function MainForm() {
             try {
                 setMessage('Excluindo cálculo...');
                 const response = await axios.delete(
-                    `http://localhost:8001/calculation/${cpfToDelete.replace(/\D/g, '')}`,
+                    `${API_URL}/calculation/${cpfToDelete.replace(/\D/g, '')}`,
                     { headers: getAuthHeaders() }
                 );
                 if (response.status === 200) {
@@ -1837,7 +1839,7 @@ function MainForm() {
 
     const handleCalculate = async () => {
         if (!perms.canCalculate) {
-            setMessage('Ação não permitida para seu perfil.');
+            setMessage('Ao no permitida para seu perfil.');
             return;
         }
         const cpfToCalculate = formData.ideTrab.cpfTrab;
@@ -1859,10 +1861,10 @@ function MainForm() {
                     per_apur_pgto: formData.evtContProc.perApurPgto
                 }
             };
-            // IMPORTANTE: não enviar gilrat_adjustments aqui — o cálculo deverá ler do banco
+            // IMPORTANTE: no enviar gilrat_adjustments aqui  o cálculo dever ler do banco
 
             const response = await axios.post(
-                `http://localhost:8001/calculate-preview/${cpfToCalculate.replace(/\D/g, '')}`,
+                `${API_URL}/calculate-preview/${cpfToCalculate.replace(/\D/g, '')}`,
                 payload,
                 { headers: getAuthHeaders() }
             );
@@ -1890,7 +1892,7 @@ function MainForm() {
         <div className="form-container">
             <h2 className="form-title">
                 <img src={eSocialLogo} alt="eSocial Logo" />
-                <span>PREVIDENCIÁRIOS E IMPOSTO DE RENDA - S2501</span>
+                <span>PREVIDENCIRIOS E IMPOSTO DE RENDA - S2501</span>
             </h2>
 
             <div className="button-group top-actions">
@@ -1932,9 +1934,9 @@ function MainForm() {
             {activeTab === 'empregador' && (
             <fieldset>
                 <legend>
-                    Identificação do Empregador
+                    Identificao do Empregador
                     <button type="button" onClick={toggleIdeEmpregador} className="gradient-button collapse-btn">
-                        {isIdeEmpregadorCollapsed ? '+' : '−'}
+                        {isIdeEmpregadorCollapsed ? '+' : '-'}
                     </button>
                 </legend>
                 {!isIdeEmpregadorCollapsed && (								
@@ -1973,9 +1975,9 @@ function MainForm() {
             {activeTab === 'processo' && (
             <fieldset>
 				<legend>
-                    Informações do Processo
+                    Informaes do Processo
                     <button type="button" onClick={toggleProcessoInfo} className="gradient-button collapse-btn">
-                        {isProcessoInfoCollapsed ? '+' : '−'}
+                        {isProcessoInfoCollapsed ? '+' : '-'}
                     </button>
                 </legend>
                 {!isProcessoInfoCollapsed && (
@@ -1992,10 +1994,10 @@ function MainForm() {
                                 <InputField label="Número do Processo" name="nrProcTrab" section="evtContProc" value={formData.evtContProc.nrProcTrab} onChange={handleInputChange} maxLength="25" />
                             </div>
                             <div className="form-item form-item-perApurPgto">
-                            <InputField label="Mês e Ano de Pagamento" name="perApurPgto" section="evtContProc" value={formData.evtContProc.perApurPgto} onChange={handleInputChange} maxLength="22" />					
+                            <InputField label="Ms e Anão de Pagamento" name="perApurPgto" section="evtContProc" value={formData.evtContProc.perApurPgto} onChange={handleInputChange} maxLength="22" />					
                             </div>
                             <div className="form-item form-item-perprocini">
-                                <InputField label="Início" name="perprocini" section="evtContProc" value={formData.evtContProc.perprocini} onChange={handleInputChange} maxLength="7" />
+                                <InputField label="Incio" name="perprocini" section="evtContProc" value={formData.evtContProc.perprocini} onChange={handleInputChange} maxLength="7" />
                             </div>
                             <div className="form-item form-item-perprocfim">
                                 <InputField label="Fim" name="perprocfim" section="evtContProc" value={formData.evtContProc.perprocfim} onChange={handleInputChange} maxLength="7" />
@@ -2006,7 +2008,7 @@ function MainForm() {
                         </div>
                             <div className="form-row form-row-obs">
                                 <div className="form-item form-item-full">
-                                <TextAreaField label="Observação" name="obs" section="evtContProc" value={formData.evtContProc.obs} onChange={handleInputChange} maxLength="999" />
+                                <TextAreaField label="Observao" name="obs" section="evtContProc" value={formData.evtContProc.obs} onChange={handleInputChange} maxLength="999" />
                             </div>
                         </div>
                     </>
@@ -2017,9 +2019,9 @@ function MainForm() {
             {activeTab === 'trabalhador' && (
             <fieldset>
                 <legend>
-                    Identificação do Trabalhador
+                    Identificao do Trabalhador
                     <button type="button" onClick={toggleIdeTrabalhador} className="gradient-button collapse-btn">
-                        {isIdeTrabalhadorCollapsed ? '+' : '−'}
+                        {isIdeTrabalhadorCollapsed ? '+' : '-'}
                     </button>
                 </legend>
                 {!isIdeTrabalhadorCollapsed && (
@@ -2033,7 +2035,7 @@ function MainForm() {
             {activeTab === 'calculos' && (
             <fieldset>
                 <legend>
-                    Opções de Parcelamento
+                    Opes de Parcelamento
                 </legend>
                 <div className="form-row">
                     <label>
@@ -2057,7 +2059,7 @@ function MainForm() {
                             onChange={(e) => setInstallmentType(e.target.value)}
                             disabled={!isEditing}
                         >
-                            <option value="none">Selecione</option>
+                            <option value="nãone">Selecione</option>
                             <option value="cpc916">Artigo 916 do CPC</option>
                             <option value="judicial">Parcelamento Judicial</option>
                         </SelectField>
@@ -2082,10 +2084,10 @@ function MainForm() {
             {activeTab === 'calculos' && (
             <fieldset>
                 <legend>
-                    Opção por Lançamentos Manuais
+                    Opção por Lanamentos Manuais
                 </legend>
                 <div className="form-row">
-                    <label style={{ marginRight: '20px' }}>Deseja a opção por lançamentos manuais?</label>
+                    <label style={{ marginRight: '20px' }}>Deseja a opção por lanamentos manuais?</label>
                     <label style={{ marginRight: '15px' }}>
                         <input
                             type="radio"
@@ -2104,7 +2106,7 @@ function MainForm() {
                             onChange={() => handleManualEntryChange('nao')}
                             disabled={!isEditing}
                         />
-                        {' '}NÃO
+                        {' '}NO
                     </label>
                 </div>
 
@@ -2153,7 +2155,7 @@ function MainForm() {
                 <legend>
                     Cálculo de Tributos
                     <button type="button" onClick={toggleCalculoTributos} className="gradient-button collapse-btn">
-                        {isCalculoTributosCollapsed ? '+' : '−'}
+                        {isCalculoTributosCollapsed ? '+' : '-'}
                     </button>
                 </legend>
                 <div className="button-group" style={{ marginBottom: '15px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
@@ -2196,19 +2198,19 @@ function MainForm() {
                 </div>
                 {!isCalculoTributosCollapsed && (
                     <>
-                        {formData.calculoTributos.length === 0 && <p>Preencha os campos "Início" e "Fim" no formato mm/aaaa para gerar os períodos.</p>}
+                        {formData.calculoTributos.length === 0 && <p>Preencha os campos "Incio" e "Fim" no formato mm/aaaa para gerar os períodos.</p>}
                         {currentPeriod && (
                             <>
                                 <div className="form-row calculo-tributos-row">									
                                     <InputField label="Período" name="perRef" section="calculoTributos" index={currentPeriodIndex} readOnly value={currentPeriod.perRef} containerClassName="form-group-perRef-small" />
                                     <InputField ref={bcCpMensalRef} label="BC CP Mensal" name="vrBcCpMensal" section="calculoTributos" index={currentPeriodIndex} value={currentPeriod.vrBcCpMensal} onChange={handleInputChange} maxLength="14" />
                                     <InputField label="INSS SAL" name="vrinss" section="calculoTributos" index={currentPeriodIndex} value={currentPeriod.vrinss} onChange={handleInputChange} maxLength="14" />
-                                    <InputField label="BC CP 13°" name="vrBcCp13" section="calculoTributos" index={currentPeriodIndex} value={currentPeriod.vrBcCp13} onChange={handleInputChange} maxLength="14" />
-                                    <InputField label="INSS 13°" name="vrinss13" section="calculoTributos" index={currentPeriodIndex} value={currentPeriod.vrinss13} onChange={handleInputChange} maxLength="14" />									
+                                    <InputField label="BC CP 13º" name="vrBcCp13º" section="calculoTributos" index={currentPeriodIndex} value={currentPeriod.vrBcCp13º} onChange={handleInputChange} maxLength="14" />
+                                    <InputField label="INSS 13º" name="vrinss13º" section="calculoTributos" index={currentPeriodIndex} value={currentPeriod.vrinss13º} onChange={handleInputChange} maxLength="14" />									
                                 </div>
                                 {manualEntryMode === 'sim' && (
                                 <fieldset>
-                                    <legend>Informações das Contribuições Sociais</legend>
+                                    <legend>Informaes das Contribuies Sociais</legend>
                                     <datalist id="cr-list">
                                     { (crData || []).map(cr => (
                                             <option key={cr.id} value={cr.tpCRcod}>{cr.descricaoCR}</option>
@@ -2222,14 +2224,14 @@ function MainForm() {
                                                 <InputField
                                                     ref={el => receitaRefs.current[contribIndex] = el}
                                                     label="Receita" name="tpCR" section="infoCRContrib" index={currentPeriodIndex} subindex={contribIndex} value={contrib.tpCR} onChange={handleInputChange} maxLength="6" list="cr-list" style={{ flex: 2 }} />
-                                                <TextAreaField label="Descrição da Receita" name="descrRec" section="infoCRContrib" index={currentPeriodIndex} subindex={contribIndex} value={contrib.descrRec} onChange={handleInputChange} maxLength="150" readOnly containerStyle={{ flex: 7 }} />
+                                                <TextAreaField label="Descrio da Receita" name="descrRec" section="infoCRContrib" index={currentPeriodIndex} subindex={contribIndex} value={contrib.descrRec} onChange={handleInputChange} maxLength="150" readOnly containerStyle={{ flex: 7 }} />
                                                 <InputField label="Valor" name="vrCR" section="infoCRContrib" index={currentPeriodIndex} subindex={contribIndex} value={contrib.vrCR} onChange={handleInputChange} maxLength="17" style={{ flex: 2 }} />
                                                 <button type="button" onClick={() => removeContribution(currentPeriodIndex, contribIndex)}>Remover</button>
                                             </div>
                                         ));
                                     })()
                                     }
-                                    <button type="button" className="gradient-button" onClick={() => addContribution(currentPeriodIndex)}>Adicionar Contribuição</button>
+                                    <button type="button" className="gradient-button" onClick={() => addContribution(currentPeriodIndex)}>Adicionar Contribuio</button>
                                 </fieldset>
                                 )}
                             </>
@@ -2249,21 +2251,21 @@ function MainForm() {
             <>
             <fieldset>
                 <legend>
-                    Informações de Imposto de Renda
+                    Informaes de Imposto de Renda
                     <button type="button" onClick={toggleInfoIR} className="gradient-button collapse-btn">
-                        {isInfoIRCollapsed ? '+' : '−'}
+                        {isInfoIRCollapsed ? '+' : '-'}
                     </button>
                 </legend>
                 {!isInfoIRCollapsed && (
                     <div className="form-row">
                         <SelectField label="Código da Receita" name="tpCR" section="infoCRIRRF" value={formData.infoCRIRRF.tpCR} onChange={handleInputChange}>
                             <option value="">Selecione</option>
-                            <option value="593656">593656 - IRRF - Decisão da Justiça do Trabalho</option>
+                            <option value="593656">593656 - IRRF - Deciso da Justia do Trabalho</option>
                             <option value="056152">056152 - IRRF - CCP/NINTER</option>
                             <option value="188951">188951 - IRRF - RRA</option>
                         </SelectField>
                         <InputField label="Valor do Imposto de Renda" name="vrCR" section="infoCRIRRF" value={formData.infoCRIRRF.vrCR} onChange={handleInputChange} maxLength="17" />
-                        <InputField label="Valor do IR 13º" name="vrCR13" section="infoCRIRRF" value={formData.infoCRIRRF.vrCR13} onChange={handleInputChange} maxLength="17" />
+                        <InputField label="Valor do IR 13º" name="vrCR13º" section="infoCRIRRF" value={formData.infoCRIRRF.vrCR13º} onChange={handleInputChange} maxLength="17" />
                     </div>
                 )}
             </fieldset>
@@ -2272,28 +2274,28 @@ function MainForm() {
                 <legend>
                     Imposto de Renda
                     <button type="button" onClick={toggleImpostoRenda} className="gradient-button collapse-btn">
-                        {isImpostoRendaCollapsed ? '+' : '−'}
+                        {isImpostoRendaCollapsed ? '+' : '-'}
                     </button>
                 </legend>
                 {!isImpostoRendaCollapsed && (
                     <>
                         <div className="form-row">
-                            <InputField label="Rendimento Tributável" name="vrRendTrib" section="infoIR" value={formData.infoIR.vrRendTrib} onChange={handleInputChange} />
-                            <InputField label="Rendimento Tributável 13°" name="vrRendTrib13" section="infoIR" value={formData.infoIR.vrRendTrib13} onChange={handleInputChange} disabled={formData.infoCRIRRF.tpCR === '188951'} />
-                            <InputField label="Moléstia Grave" name="vrRendMoleGrave" section="infoIR" value={formData.infoIR.vrRendMoleGrave} onChange={handleInputChange} />
-                            <InputField label="Moléstia Grave 13°" name="vrRendMoleGrave13" section="infoIR" value={formData.infoIR.vrRendMoleGrave13} onChange={handleInputChange} />
+                            <InputField label="Rendimento Tributvel" name="vrRendTrib" section="infoIR" value={formData.infoIR.vrRendTrib} onChange={handleInputChange} />
+                            <InputField label="Rendimento Tributvel 13º" name="vrRendTrib13º" section="infoIR" value={formData.infoIR.vrRendTrib13º} onChange={handleInputChange} disabled={formData.infoCRIRRF.tpCR === '188951'} />
+                            <InputField label="Molstia Grave" name="vrRendMoleGrave" section="infoIR" value={formData.infoIR.vrRendMoleGrave} onChange={handleInputChange} />
+                            <InputField label="Molstia Grave 13º" name="vrRendMoleGrave13º" section="infoIR" value={formData.infoIR.vrRendMoleGrave13º} onChange={handleInputChange} />
                         </div>
                         <div className="form-row">
-                            <InputField label="Isenção 65 anos" name="vrRendIsen65" section="infoIR" value={formData.infoIR.vrRendIsen65} onChange={handleInputChange} />
-                            <InputField label="Isenção 65 anos 13°" name="vrRendIsen65Dec" section="infoIR" value={formData.infoIR.vrRendIsen65Dec} onChange={handleInputChange} />
+                            <InputField label="Iseno 65 anãos" name="vrRendIsen65" section="infoIR" value={formData.infoIR.vrRendIsen65} onChange={handleInputChange} />
+                            <InputField label="Iseno 65 anãos 13º" name="vrRendIsen65Dec" section="infoIR" value={formData.infoIR.vrRendIsen65Dec} onChange={handleInputChange} />
                             <InputField label="Juros de Mora" name="vrJurosMora" section="infoIR" value={formData.infoIR.vrJurosMora} onChange={handleInputChange} />
-                            <InputField label="Juros de Mora 13°" name="vrJurosMora13" section="infoIR" value={formData.infoIR.vrJurosMora13} onChange={handleInputChange} />
+                            <InputField label="Juros de Mora 13º" name="vrJurosMora13º" section="infoIR" value={formData.infoIR.vrJurosMora13º} onChange={handleInputChange} />
                         </div>
                         <div className="form-row">
-                            <InputField label="Previdência Oficial" name="vrPrevOficial" section="infoIR" value={formData.infoIR.vrPrevOficial} onChange={handleInputChange} />
-                            <InputField label="Previdência Oficial 13°" name="vrPrevOficial13" section="infoIR" value={formData.infoIR.vrPrevOficial13} onChange={handleInputChange} />                                                
+                            <InputField label="Previdncia Oficial" name="vrPrevOficial" section="infoIR" value={formData.infoIR.vrPrevOficial} onChange={handleInputChange} />
+                            <InputField label="Previdncia Oficial 13º" name="vrPrevOficial13º" section="infoIR" value={formData.infoIR.vrPrevOficial13º} onChange={handleInputChange} />                                                
                                 <InputField label="Outros Rendimentos Isentos" name="vlrRendIsenNTrib" section="infoIR" value={formData.infoIR.vlrRendIsenNTrib} onChange={handleInputChange} disabled={formData.infoCRIRRF.tpCR === '188951'} />
-                            <TextAreaField label="Descrição Outros Rendimentos" name="descRedimentolsenNTrib" section="infoIR" value={formData.infoIR.descRedimentolsenNTrib} onChange={handleInputChange} disabled={formData.infoCRIRRF.tpCR === '188951'} />
+                            <TextAreaField label="Descrio Outros Rendimentos" name="descRedimentolsenNTrib" section="infoIR" value={formData.infoIR.descRedimentolsenNTrib} onChange={handleInputChange} disabled={formData.infoCRIRRF.tpCR === '188951'} />
                         </div>
                     </>
                 )}
@@ -2301,9 +2303,9 @@ function MainForm() {
 
             <fieldset>
                 <legend>
-                    Moléstia Grave
+                    Molstia Grave
                     <button type="button" onClick={toggleMolestiaGrave} className="gradient-button collapse-btn">
-                        {isMolestiaGraveCollapsed ? '+' : '−'}
+                        {isMolestiaGraveCollapsed ? '+' : '-'}
                     </button>
                 </legend>
                 {!isMolestiaGraveCollapsed && (
@@ -2318,37 +2320,37 @@ function MainForm() {
             {activeTab === 'rra' && (
             <fieldset>
                 <legend>
-                    Informação Rendimentos Recebidos Acumuladamente - RRA
+                    Informao Rendimentos Recebidos Acumuladamente - RRA
                     <button type="button" onClick={toggleInfoRRA} className="gradient-button collapse-btn">
-                        {isInfoRRACollapsed ? '+' : '−'}
+                        {isInfoRRACollapsed ? '+' : '-'}
                     </button>
                 </legend>
                 {!isInfoRRACollapsed && (
                     <>
                         <div className="form-row">
-                            <InputField label="Descrição" name="descRRA" section="infoRRA" value={formData.infoRRA.descRRA} onChange={handleInputChange} />
+                            <InputField label="Descrio" name="descRRA" section="infoRRA" value={formData.infoRRA.descRRA} onChange={handleInputChange} />
                             <InputField label="Número de Meses" name="qtdMesesRRA" section="infoRRA" value={formData.infoRRA.qtdMesesRRA} onChange={handleInputChange} />
                         </div>
                         <fieldset>
                             <legend>
                                 Despesas com Processo Judicial
                                 <button type="button" onClick={toggleDespesasProcJud} className="gradient-button collapse-btn">
-                                    {isDespesasProcJudCollapsed ? '+' : '−'}
+                                    {isDespesasProcJudCollapsed ? '+' : '-'}
                                 </button>
                             </legend>
                             {!isDespesasProcJudCollapsed && (
                                 <div className="form-row">
                                     <InputField label="Custas Judiciais" name="vlrDespCustas" section="despProcJud" value={formData.despProcJud.vlrDespCustas} onChange={handleInputChange} />
-                                    <InputField label="Honorários Advocatícios" name="vlrDespAdvogados" section="despProcJud" value={formData.despProcJud.vlrDespAdvogados} onChange={handleInputChange} />
+                                    <InputField label="Honãorrios Advocatcios" name="vlrDespAdvogados" section="despProcJud" value={formData.despProcJud.vlrDespAdvogados} onChange={handleInputChange} />
                                 </div>
                             )}
                         </fieldset>
                         {!shouldDisableAdvogadoFields && (
                             <fieldset>
                                 <legend>
-                                    Identificação do Advogado
+                                    Identificao do Advogado
                                     <button type="button" onClick={toggleIdeAdvogado} className="gradient-button collapse-btn">
-                                        {isIdeAdvogadoCollapsed ? '+' : '−'}
+                                        {isIdeAdvogadoCollapsed ? '+' : '-'}
                                     </button>
                                 </legend>
                                 {!isIdeAdvogadoCollapsed && (
@@ -2374,16 +2376,16 @@ function MainForm() {
                 <legend>
                     Rendimentos Isentos (0561)
                     <button type="button" onClick={toggleRendimentosIsentos} className="gradient-button collapse-btn">
-                        {isRendimentosIsentosCollapsed ? '+' : '−'}
+                        {isRendimentosIsentosCollapsed ? '+' : '-'}
                     </button>
                 </legend>
                 {!isRendimentosIsentosCollapsed && (
                     <div className="form-row">
-                        <InputField label="Diárias" name="vlrDiarias" section="rendIsen0561" value={formData.rendIsen0561.vlrDiarias} onChange={handleInputChange} />
+                        <InputField label="Dirias" name="vlrDiarias" section="rendIsen0561" value={formData.rendIsen0561.vlrDiarias} onChange={handleInputChange} />
                         <InputField label="Ajuda de Custo" name="vlrAjudaCusto" section="rendIsen0561" value={formData.rendIsen0561.vlrAjudaCusto} onChange={handleInputChange} />
-                        <InputField label="Ind. Rescisão Contrato" name="vlrindResContrato" section="rendIsen0561" value={formData.rendIsen0561.vlrindResContrato} onChange={handleInputChange} />
-                        <InputField label="Abono Pecuniário" name="vlrAbonoPec" section="rendIsen0561" value={formData.rendIsen0561.vlrAbonoPec} onChange={handleInputChange} />
-                        <InputField label="Auxílio Moradia" name="vlrAuxMoradia" section="rendIsen0561" value={formData.rendIsen0561.vlrAuxMoradia} onChange={handleInputChange} />
+                        <InputField label="Ind. Resciso Contrato" name="vlrindResContrato" section="rendIsen0561" value={formData.rendIsen0561.vlrindResContrato} onChange={handleInputChange} />
+                        <InputField label="Abonão Pecunirio" name="vlrAbonãoPec" section="rendIsen0561" value={formData.rendIsen0561.vlrAbonãoPec} onChange={handleInputChange} />
+                        <InputField label="Auxlio Moradia" name="vlrAuxMoradia" section="rendIsen0561" value={formData.rendIsen0561.vlrAuxMoradia} onChange={handleInputChange} />
                     </div>
                 )}
             </fieldset>
@@ -2394,18 +2396,18 @@ function MainForm() {
                 <legend>
                     Deduções de Dependentes
                     <button type="button" onClick={toggleDedDependentes} className="gradient-button collapse-btn">
-                        {isDedDependentesCollapsed ? '+' : '−'}
+                        {isDedDependentesCollapsed ? '+' : '-'}
                     </button>
                 </legend>
                 {!isDedDependentesCollapsed && (
                     <div className="form-row">
                         <SelectField label="Tipo de Rendimento" name="tpRend" section="dedDepen" value={formData.dedDepen.tpRend} onChange={handleFieldChange}>
                             <option value="">Selecione</option>
-                            <option value="11">Remuneração Mensal</option>
-                            <option value="12">13º Salário</option>
+                            <option value="11">Remunerao Mensal</option>
+                            <option value="12">13º Salrio</option>
                         </SelectField>
                         <InputField label="CPF do Dependente" name="cpfDep" section="dedDepen" value={formData.dedDepen.cpfDep} onChange={handleInputChange} maxLength="14" />
-                        <InputField label="Valor da Dedução" name="vlrDeducao" section="dedDepen" value={formData.dedDepen.vlrDeducao} onChange={handleInputChange} />
+                        <InputField label="Valor da Deduo" name="vlrDeducao" section="dedDepen" value={formData.dedDepen.vlrDeducao} onChange={handleInputChange} />
 
                     </div>
                 )}
@@ -2417,17 +2419,17 @@ function MainForm() {
                 <legend>
                     Pensão Alimentícia
                     <button type="button" onClick={togglePensaoAlimenticia} className="gradient-button collapse-btn">
-                        {isPensaoAlimenticiaCollapsed ? '+' : '−'}
+                        {isPensaoAlimenticiaCollapsed ? '+' : '-'}
                     </button>
                 </legend>
                 {!isPensaoAlimenticiaCollapsed && (
                     <div className="form-row">
                         <SelectField label="Tipo de Rendimento" name="tpRend" section="penAlim" value={formData.penAlim.tpRend} onChange={handleFieldChange}>
                             <option value="">Selecione</option>
-                            <option value="11">Remuneração Mensal</option>
-                            <option value="12">13º Salário</option>
+                            <option value="11">Remunerao Mensal</option>
+                            <option value="12">13º Salrio</option>
                             <option value="18">RRA</option>
-                            <option value="79">Rendimento Isento ou Não Tributável</option>
+                            <option value="79">Rendimento Isento ou No Tributvel</option>
                         </SelectField>
                         <InputField label="CPF do Dependente" name="cpfDep" section="penAlim" value={formData.penAlim.cpfDep} onChange={handleInputChange} maxLength="14" error={validationErrors.cpfDep} />
                         <InputField label="Valor da Pensão" name="vlrPensao" section="penAlim" value={formData.penAlim.vlrPensao} onChange={handleInputChange} error={validationErrors.vlrPensao} onBlur={handleBlur} />
@@ -2440,9 +2442,9 @@ function MainForm() {
             {activeTab === 'naoRetencao' && (
             <fieldset>
                 <legend>
-                    Processos de Não Retenção de Tributos
+                    Processos de No Retenção de Tributos
                     <button type="button" onClick={toggleProcNaoRetencao} className="gradient-button collapse-btn">
-                        {isProcNaoRetencaoCollapsed ? '+' : '−'}
+                        {isProcNaoRetencaoCollapsed ? '+' : '-'}
                     </button>
                 </legend>
                 {!isProcNaoRetencaoCollapsed && (
@@ -2460,24 +2462,24 @@ function MainForm() {
                             <legend>
                                 Valores
                                 <button type="button" onClick={toggleValores} className="gradient-button collapse-btn">
-                                    {isValoresCollapsed ? '+' : '−'}
+                                    {isValoresCollapsed ? '+' : '-'}
                                 </button>
                             </legend>
                             {!isValoresCollapsed && (
                                 <>
                                     <div className="form-row">
-                                        <SelectField label="Indicador de Apuração" name="indApuracao" section="infoValores" value={formData.infoValores.indApuracao} onChange={handleFieldChange}>
+                                        <SelectField label="Indicador de Apurao" name="indApuracao" section="infoValores" value={formData.infoValores.indApuracao} onChange={handleFieldChange}>
                                             <option value="">Selecione</option>
                                             <option value="1">Mensal</option>
-                                            <option value="2">Anual (13º Salário)</option>
+                                            <option value="2">Anual (13º Salrio)</option>
                                         </SelectField>
-                                        <InputField label="Valor Não Retido" name="vlrNRetido" section="infoValores" value={formData.infoValores.vlrNRetido} onChange={handleInputChange} />
+                                        <InputField label="Valor No Retido" name="vlrNRetido" section="infoValores" value={formData.infoValores.vlrNRetido} onChange={handleInputChange} />
                                         <InputField label="Depósito Judicial" name="vlrDepJud" section="infoValores" value={formData.infoValores.vlrDepJud} onChange={handleInputChange} />
                                     </div>
                                     <div className="form-row">
                                         <InputField label="Valor Comp. Ano Calendário" name="vlrCmpAnoCal" section="infoValores" value={formData.infoValores.vlrCmpAnoCal} onChange={handleInputChange} />
                                         <InputField label="Valor Comp. Ano Anterior" name="vlrCmpAnoAnt" section="infoValores" value={formData.infoValores.vlrCmpAnoAnt} onChange={handleInputChange} />
-                                        <InputField label="Valor Rendimento Suspenso" name="vlrRendSusp" section="infoValores" value={formData.infoValores.vlrRendSusp} onChange={handleInputChange} />
+                                        <InputField label="Valor Rendimento Suspensão" name="vlrRendSusp" section="infoValores" value={formData.infoValores.vlrRendSusp} onChange={handleInputChange} />
                                     </div>
                                 </>
                             )}
@@ -2486,33 +2488,33 @@ function MainForm() {
                             <legend>
                                 Deduções Suspensas
                                 <button type="button" onClick={toggleDeducoesSuspensas} className="gradient-button collapse-btn">
-                                    {isDeducoesSuspensasCollapsed ? '+' : '−'}
+                                    {isDeducoesSuspensasCollapsed ? '+' : '-'}
                                 </button>
                             </legend>
                             {!isDeducoesSuspensasCollapsed && (
                                 <>
                                     {formData.dedSusp.map((ded, index) => (
                                         <div key={index} className="form-row">
-                                            <SelectField label="Tipo de Dedução" name="indTpDeducao" section="dedSusp" index={index} value={ded.indTpDeducao} onChange={handleInputChange}>
+                                            <SelectField label="Tipo de Deduo" name="indTpDeducao" section="dedSusp" index={index} value={ded.indTpDeducao} onChange={handleInputChange}>
 												<option value="">Selecione</option>
-                                                <option value="1">Previdência Oficial</option>
+                                                <option value="1">Previdncia Oficial</option>
                                                 <option value="5">Pensão Alimentícia</option>
                                                 <option value="7">Dependentes</option>
                                             </SelectField>
-                                            <InputField label="Valor da Dedução Suspensa" name="vlrDedSusp" section="dedSusp" index={index} value={ded.vlrDedSusp} onChange={handleInputChange} />
+                                            <InputField label="Valor da Deduo Suspensa" name="vlrDedSusp" section="dedSusp" index={index} value={ded.vlrDedSusp} onChange={handleInputChange} />
 
                                             <button type="button" onClick={() => removeDedSusp(index)}>Remover</button>
                                         </div>
                                     ))}
-                                    <button type="button" className="gradient-button" onClick={addDedSusp}>Adicionar Dedução Suspensa</button>
+                                    <button type="button" className="gradient-button" onClick={addDedSusp}>Adicionar Deduo Suspensa</button>
                                 </>
                             )}
                         </fieldset>
                         <fieldset>
                             <legend>
-                                Beneficiários da Pensão
+                                Beneficirios da Pensão
                                 <button type="button" onClick={toggleBeneficiariosPensao} className="gradient-button collapse-btn">
-                                    {isBeneficiariosPensaoCollapsed ? '+' : '−'}
+                                    {isBeneficiariosPensaoCollapsed ? '+' : '-'}
                                 </button>
                             </legend>
                             {!isBeneficiariosPensaoCollapsed && (
@@ -2520,12 +2522,12 @@ function MainForm() {
                                     {formData.benefPen.map((benef, index) => (
                                         <div key={index} className="form-row">
                                             <InputField label="CPF do Dependente" name="cpfDep" section="benefPen" index={index} value={benef.cpfDep} onChange={handleInputChange} maxLength="14" />
-                                            <InputField label="Valor da Dependência Suspensa" name="vlrDepenSusp" section="benefPen" index={index} value={benef.vlrDepenSusp} onChange={handleInputChange} />
+                                            <InputField label="Valor da Dependncia Suspensa" name="vlrDepenSusp" section="benefPen" index={index} value={benef.vlrDepenSusp} onChange={handleInputChange} />
 
                                             <button type="button" onClick={() => removeBenefPen(index)}>Remover</button>
                                         </div>
                                     ))}
-                                    <button type="button" className="gradient-button" onClick={addBenefPen}>Adicionar Beneficiário</button>
+                                    <button type="button" className="gradient-button" onClick={addBenefPen}>Adicionar Beneficirio</button>
                                 </>
                             )}
                         </fieldset>
@@ -2537,9 +2539,9 @@ function MainForm() {
             {activeTab === 'dependentes' && (
             <fieldset>
                 <legend>
-                    Dependentes não Cadastrados
+                    Dependentes no Cadastrados
                     <button type="button" onClick={toggleDependentesNaoCadastrados} className="gradient-button collapse-btn">
-                        {isDependentesNaoCadastradosCollapsed ? '+' : '−'}
+                        {isDependentesNaoCadastradosCollapsed ? '+' : '-'}
                     </button>
                 </legend>
                 {!isDependentesNaoCadastradosCollapsed && (
@@ -2549,7 +2551,7 @@ function MainForm() {
                                 <div className="form-row">
                                     <InputField label="CPF do Dependente" name="cpfDep" section="infoDep" index={index} value={dep.cpfDep} onChange={handleInputChange} maxLength="14" />
                                     <InputField label="Data de Nascimento" name="dtNascto" section="infoDep" index={index} value={dep.dtNascto} onChange={handleInputChange} maxLength="10" />
-                                    <InputField label="Nome" name="nome" section="infoDep" index={index} value={dep.nome} onChange={handleInputChange} />
+                                    <InputField label="Nome" name="nãome" section="infoDep" index={index} value={dep.nãome} onChange={handleInputChange} />
                                 </div>
                                 <div className="form-row">
                                     <SelectField label="Dependente IRRF" name="depIRRF" section="infoDep" index={index} value={dep.depIRRF} onChange={handleInputChange}>
@@ -2565,7 +2567,7 @@ function MainForm() {
                                             </option>
                                         ))}
                                     </SelectField>
-                                    <TextAreaField label="Descrição" name="descrDep" section="infoDep" index={index} value={dep.descrDep} onChange={handleInputChange} readOnly />
+                                    <TextAreaField label="Descrio" name="descrDep" section="infoDep" index={index} value={dep.descrDep} onChange={handleInputChange} readOnly />
                                     <button type="button" onClick={() => removeInfoDep(index)}>Remover</button>
                                 </div>
                             </div>
@@ -2588,7 +2590,7 @@ function MainForm() {
                     disabled={isFirstTab}
                     title="Aba Anterior"
                 >
-                    ◀ Anterior
+                    ← Anterior
                 </button>
                 <button 
                     type="button" 
@@ -2597,7 +2599,7 @@ function MainForm() {
                     disabled={isLastTab}
                     title="Próxima Aba"
                 >
-                    Próximo ▶
+                    Próximo →
                 </button>
             </div>
 

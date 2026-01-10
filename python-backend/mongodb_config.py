@@ -1,0 +1,185 @@
+"""
+MongoDB Configuration - RealizandoPrev S-2501
+Conexão com MongoDB para drafts S-2500 e cache SERPRO
+"""
+
+import os
+import logging
+from typing import Optional
+from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
+from pymongo import MongoClient
+from pymongo.database import Database
+
+logger = logging.getLogger(__name__)
+
+# ============================================================================
+# CONFIGURAÇÃO
+# ============================================================================
+
+def get_mongo_url() -> str:
+    """Retorna URL do MongoDB"""
+    return os.environ.get('MONGODB_URL', 'mongodb://localhost:27017')
+
+def get_db_name() -> str:
+    """Retorna nome do banco de dados"""
+    return os.environ.get('DATABASE_NAME', 'esocial_system')
+
+# ============================================================================
+# CLIENTE ASYNC (Motor) - para FastAPI async
+# ============================================================================
+
+_async_client: Optional[AsyncIOMotorClient] = None
+_async_db: Optional[AsyncIOMotorDatabase] = None
+
+async def get_async_client() -> AsyncIOMotorClient:
+    """Retorna cliente MongoDB async (Motor)"""
+    global _async_client
+    if _async_client is None:
+        mongo_url = get_mongo_url()
+        logger.info(f"Conectando ao MongoDB (async): {mongo_url}")
+        _async_client = AsyncIOMotorClient(mongo_url)
+    return _async_client
+
+async def get_async_db() -> AsyncIOMotorDatabase:
+    """Retorna database MongoDB async"""
+    global _async_db
+    if _async_db is None:
+        client = await get_async_client()
+        db_name = get_db_name()
+        _async_db = client[db_name]
+        logger.info(f"Usando database: {db_name}")
+    return _async_db
+
+async def close_async_client():
+    """Fecha conexão async com MongoDB"""
+    global _async_client, _async_db
+    if _async_client:
+        _async_client.close()
+        _async_client = None
+        _async_db = None
+        logger.info("Conexão MongoDB (async) fechada")
+
+# ============================================================================
+# CLIENTE SYNC (PyMongo) - para operações síncronas
+# ============================================================================
+
+_sync_client: Optional[MongoClient] = None
+_sync_db: Optional[Database] = None
+
+def get_sync_client() -> MongoClient:
+    """Retorna cliente MongoDB sync (PyMongo)"""
+    global _sync_client
+    if _sync_client is None:
+        mongo_url = get_mongo_url()
+        logger.info(f"Conectando ao MongoDB (sync): {mongo_url}")
+        _sync_client = MongoClient(mongo_url)
+    return _sync_client
+
+def get_sync_db() -> Database:
+    """Retorna database MongoDB sync"""
+    global _sync_db
+    if _sync_db is None:
+        client = get_sync_client()
+        db_name = get_db_name()
+        _sync_db = client[db_name]
+    return _sync_db
+
+def close_sync_client():
+    """Fecha conexão sync com MongoDB"""
+    global _sync_client, _sync_db
+    if _sync_client:
+        _sync_client.close()
+        _sync_client = None
+        _sync_db = None
+        logger.info("Conexão MongoDB (sync) fechada")
+
+# ============================================================================
+# COLLECTIONS - Nomes padronizados
+# ============================================================================
+
+class Collections:
+    """Nomes das collections MongoDB"""
+    
+    # S-2500 (do sistema antigo, compartilhado)
+    ESOCIAL_EVENTS = "esocial_events"         # Eventos S-2500
+    
+    # S-2501 (novo sistema)
+    S2501_EVENTS = "s2501_events"             # Eventos S-2501 processados
+    S2501_DRAFTS = "s2501_drafts"             # Rascunhos S-2501
+    
+    # Compartilhados
+    CERTIFIED_COMPANIES = "certified_companies"  # Cache SERPRO (90 dias)
+    EMPLOYEE_REGISTRATIONS = "employee_registrations"
+    EMPLOYER_REGISTRATIONS = "employer_registrations"
+    AUDIT_LOGS = "audit_logs"
+    API_CREDENTIALS = "api_credentials"
+
+# ============================================================================
+# HELPERS
+# ============================================================================
+
+async def check_mongodb_connection() -> bool:
+    """Verifica se MongoDB está acessível"""
+    try:
+        client = await get_async_client()
+        await client.admin.command('ping')
+        logger.info("MongoDB conectado com sucesso!")
+        return True
+    except Exception as e:
+        logger.error(f"Erro ao conectar MongoDB: {e}")
+        return False
+
+def check_mongodb_connection_sync() -> bool:
+    """Verifica se MongoDB está acessível (sync)"""
+    try:
+        client = get_sync_client()
+        client.admin.command('ping')
+        logger.info("MongoDB conectado com sucesso! (sync)")
+        return True
+    except Exception as e:
+        logger.error(f"Erro ao conectar MongoDB (sync): {e}")
+        return False
+
+async def ensure_indexes():
+    """Cria índices necessários nas collections"""
+    db = await get_async_db()
+    
+    # Índices para esocial_events (S-2500)
+    await db[Collections.ESOCIAL_EVENTS].create_index("event_id", unique=True)
+    await db[Collections.ESOCIAL_EVENTS].create_index("ideTrab.cpfTrab")
+    await db[Collections.ESOCIAL_EVENTS].create_index("ideEmpregador.nrInsc")
+    await db[Collections.ESOCIAL_EVENTS].create_index("infoProcesso.nrProcTrab")
+    await db[Collections.ESOCIAL_EVENTS].create_index("status")
+    await db[Collections.ESOCIAL_EVENTS].create_index([("created_at", -1)])
+    
+    # Índices para s2501_events
+    await db[Collections.S2501_EVENTS].create_index("event_id", unique=True)
+    await db[Collections.S2501_EVENTS].create_index("cpf_trab")
+    await db[Collections.S2501_EVENTS].create_index("cnpj_empregador")
+    await db[Collections.S2501_EVENTS].create_index([("created_at", -1)])
+    
+    # Índices para s2501_drafts
+    await db[Collections.S2501_DRAFTS].create_index("username")
+    await db[Collections.S2501_DRAFTS].create_index([("createdAt", -1)])
+    
+    # Índices para certified_companies (cache SERPRO)
+    await db[Collections.CERTIFIED_COMPANIES].create_index("cnpj", unique=True)
+    await db[Collections.CERTIFIED_COMPANIES].create_index([("cached_at", 1)], expireAfterSeconds=7776000)  # 90 dias
+    
+    logger.info("Índices MongoDB criados/verificados")
+
+# ============================================================================
+# LIFECYCLE - Para usar com FastAPI
+# ============================================================================
+
+async def startup_mongodb():
+    """Inicializa MongoDB na startup da aplicação"""
+    connected = await check_mongodb_connection()
+    if connected:
+        await ensure_indexes()
+    return connected
+
+async def shutdown_mongodb():
+    """Fecha conexões MongoDB no shutdown da aplicação"""
+    await close_async_client()
+    close_sync_client()

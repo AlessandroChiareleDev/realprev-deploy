@@ -2,11 +2,17 @@ import logging
 from datetime import date, datetime, timedelta
 from typing import Optional, List
 from decimal import Decimal, InvalidOperation
+import traceback
+import os
+
+# Load environment variables from .env file
+from dotenv import load_dotenv
+load_dotenv()
 
 # Configure root logger once
 logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 
-from fastapi import Depends, FastAPI, HTTPException, status, Form
+from fastapi import Depends, FastAPI, HTTPException, status, Form, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
@@ -30,6 +36,16 @@ except ImportError:
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI()
+
+# Global exception handler for debugging
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    logging.error(f"Unhandled exception: {exc}")
+    logging.error(traceback.format_exc())
+    return JSONResponse(
+        status_code=500,
+        content={"detail": str(exc), "type": type(exc).__name__}
+    )
 
 # --- Database Session Dependency ---
 def get_db():
@@ -1365,3 +1381,824 @@ def create_manual_entry_log(
     
     return {"message": "Log de lançamento manual registrado com sucesso", "log_id": log_entry.id}
 
+
+# =============================================================================
+# ROTAS EMPRESA (Company) - FASE 3
+# =============================================================================
+
+@app.post("/api/companies", response_model=schemas.Company)
+async def create_company(
+    company_data: schemas.CompanyCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.operador]))
+):
+    """Criar nova empresa - auto-preenche dados do SERPRO se razao_social vazio"""
+    # Verificar se CNPJ já existe
+    cnpj_limpo = ''.join(filter(str.isdigit, company_data.cnpj))
+    existing = db.query(models.Company).filter(models.Company.cnpj == cnpj_limpo).first()
+    if existing:
+        raise HTTPException(status_code=400, detail=f"Empresa com CNPJ {cnpj_limpo} já cadastrada")
+    
+    # Se razao_social vazio ou genérico, buscar no SERPRO
+    data_dict = company_data.model_dump()
+    data_dict['cnpj'] = cnpj_limpo
+    
+    if not data_dict.get('razao_social') or data_dict['razao_social'] in ['', 'Não informado', 'N/A']:
+        try:
+            from services.serpro_service import SerpoCNPJService, SerproCacheService
+            cache_service = SerproCacheService()
+            resultado = await cache_service.get_cached_cnpj(cnpj_limpo)
+            
+            if not resultado:
+                cnpj_service = SerpoCNPJService()
+                resultado = await cnpj_service.query_basica(cnpj_limpo)
+                if resultado:
+                    await cache_service.save_cnpj_cache(cnpj_limpo, resultado)
+            
+            if resultado:
+                data_dict['razao_social'] = resultado.get('razaoSocial') or resultado.get('razao_social') or 'Não informado'
+                if not data_dict.get('nome_fantasia'):
+                    data_dict['nome_fantasia'] = resultado.get('nomeFantasia') or resultado.get('nome_fantasia')
+                data_dict['serpro_data'] = True
+        except Exception as e:
+            logging.warning(f"Não foi possível consultar SERPRO para preencher razao_social: {e}")
+            # Se ainda não tem razao_social, usar nome_fantasia ou default
+            if not data_dict.get('razao_social') or data_dict['razao_social'] in ['', 'Não informado', 'N/A']:
+                data_dict['razao_social'] = data_dict.get('nome_fantasia') or f"Empresa CNPJ {cnpj_limpo}"
+    
+    db_company = models.Company(**data_dict)
+    db.add(db_company)
+    db.commit()
+    db.refresh(db_company)
+    
+    # Log da operação
+    log_entry = models.UserLog(
+        username=current_user.username,
+        action="create_company",
+        description=f"Empresa criada: {company_data.razao_social} (CNPJ: {company_data.cnpj})"
+    )
+    db.add(log_entry)
+    db.commit()
+    
+    return db_company
+
+
+@app.get("/api/companies", response_model=schemas.CompanyList)
+async def list_companies(
+    page: int = 1,
+    per_page: int = 20,
+    search: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_active_user)
+):
+    """Listar empresas com paginação e busca"""
+    try:
+        query = db.query(models.Company)
+        
+        if search:
+            search_filter = f"%{search}%"
+            query = query.filter(
+                (models.Company.cnpj.like(search_filter)) |
+                (models.Company.razao_social.ilike(search_filter)) |
+                (models.Company.nome_fantasia.ilike(search_filter))
+            )
+        
+        total = query.count()
+        items = query.offset((page - 1) * per_page).limit(per_page).all()
+        
+        return schemas.CompanyList(items=items, total=total, page=page, per_page=per_page)
+    except Exception as e:
+        logging.exception(f"Error in list_companies: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/companies/{company_id}", response_model=schemas.Company)
+async def get_company(
+    company_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_active_user)
+):
+    """Buscar empresa por ID"""
+    company = db.query(models.Company).filter(models.Company.id == company_id).first()
+    if not company:
+        raise HTTPException(status_code=404, detail="Empresa não encontrada")
+    return company
+
+
+@app.get("/api/companies/cnpj/{cnpj}", response_model=schemas.Company)
+async def get_company_by_cnpj(
+    cnpj: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_active_user)
+):
+    """Buscar empresa por CNPJ"""
+    company = db.query(models.Company).filter(models.Company.cnpj == cnpj).first()
+    if not company:
+        raise HTTPException(status_code=404, detail="Empresa não encontrada")
+    return company
+
+
+@app.put("/api/companies/{company_id}", response_model=schemas.Company)
+async def update_company(
+    company_id: int,
+    company_data: schemas.CompanyUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.operador]))
+):
+    """Atualizar empresa"""
+    company = db.query(models.Company).filter(models.Company.id == company_id).first()
+    if not company:
+        raise HTTPException(status_code=404, detail="Empresa não encontrada")
+    
+    update_data = company_data.model_dump(exclude_unset=True)
+    changes = get_changes_description(company, update_data)
+    
+    for key, value in update_data.items():
+        setattr(company, key, value)
+    
+    db.commit()
+    db.refresh(company)
+    
+    # Log da operação
+    log_entry = models.UserLog(
+        username=current_user.username,
+        action="update_company",
+        description=f"Empresa atualizada (ID: {company_id}): {changes}"
+    )
+    db.add(log_entry)
+    db.commit()
+    
+    return company
+
+
+@app.delete("/api/companies/{company_id}")
+async def delete_company(
+    company_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin]))
+):
+    """Deletar empresa (apenas admin)"""
+    company = db.query(models.Company).filter(models.Company.id == company_id).first()
+    if not company:
+        raise HTTPException(status_code=404, detail="Empresa não encontrada")
+    
+    # Verificar se tem funcionários vinculados
+    employee_count = db.query(models.Employee).filter(models.Employee.company_id == company_id).count()
+    if employee_count > 0:
+        raise HTTPException(
+            status_code=400, 
+            detail=f"Não é possível excluir empresa com {employee_count} funcionários vinculados"
+        )
+    
+    razao_social = company.razao_social
+    cnpj = company.cnpj
+    db.delete(company)
+    db.commit()
+    
+    # Log da operação
+    log_entry = models.UserLog(
+        username=current_user.username,
+        action="delete_company",
+        description=f"Empresa excluída: {razao_social} (CNPJ: {cnpj})"
+    )
+    db.add(log_entry)
+    db.commit()
+    
+    return {"message": "Empresa excluída com sucesso"}
+
+
+# =============================================================================
+# ROTAS FUNCIONÁRIO (Employee) - FASE 3
+# =============================================================================
+
+@app.post("/api/employees", response_model=schemas.Employee)
+def create_employee(
+    employee_data: schemas.EmployeeCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.operador]))
+):
+    """Criar novo funcionário"""
+    # Verificar se empresa existe
+    company = db.query(models.Company).filter(models.Company.id == employee_data.company_id).first()
+    if not company:
+        raise HTTPException(status_code=404, detail="Empresa não encontrada")
+    
+    # Verificar se CPF já existe na mesma empresa
+    existing = db.query(models.Employee).filter(
+        models.Employee.cpf == employee_data.cpf,
+        models.Employee.company_id == employee_data.company_id
+    ).first()
+    if existing:
+        raise HTTPException(
+            status_code=400, 
+            detail=f"Funcionário com CPF {employee_data.cpf} já cadastrado nesta empresa"
+        )
+    
+    db_employee = models.Employee(**employee_data.model_dump())
+    db.add(db_employee)
+    db.commit()
+    db.refresh(db_employee)
+    
+    # Log da operação
+    log_entry = models.UserLog(
+        username=current_user.username,
+        action="create_employee",
+        description=f"Funcionário criado: {employee_data.nome} (CPF: {employee_data.cpf}) na empresa {company.razao_social}"
+    )
+    db.add(log_entry)
+    db.commit()
+    
+    return db_employee
+
+
+@app.get("/api/employees", response_model=schemas.EmployeeList)
+def list_employees(
+    page: int = 1,
+    per_page: int = 20,
+    search: Optional[str] = None,
+    company_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_active_user)
+):
+    """Listar funcionários com paginação e filtros"""
+    query = db.query(models.Employee)
+    
+    if company_id:
+        query = query.filter(models.Employee.company_id == company_id)
+    
+    if search:
+        search_filter = f"%{search}%"
+        query = query.filter(
+            (models.Employee.cpf.like(search_filter)) |
+            (models.Employee.nome.ilike(search_filter)) |
+            (models.Employee.matricula.ilike(search_filter))
+        )
+    
+    total = query.count()
+    items = query.offset((page - 1) * per_page).limit(per_page).all()
+    
+    return schemas.EmployeeList(items=items, total=total, page=page, per_page=per_page)
+
+
+@app.get("/api/employees/{employee_id}", response_model=schemas.EmployeeWithCompany)
+def get_employee(
+    employee_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_active_user)
+):
+    """Buscar funcionário por ID com dados da empresa"""
+    employee = db.query(models.Employee).options(
+        joinedload(models.Employee.company)
+    ).filter(models.Employee.id == employee_id).first()
+    if not employee:
+        raise HTTPException(status_code=404, detail="Funcionário não encontrado")
+    return employee
+
+
+@app.get("/api/employees/cpf/{cpf}", response_model=List[schemas.EmployeeWithCompany])
+def get_employees_by_cpf(
+    cpf: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_active_user)
+):
+    """Buscar funcionários por CPF (pode estar em múltiplas empresas)"""
+    employees = db.query(models.Employee).options(
+        joinedload(models.Employee.company)
+    ).filter(models.Employee.cpf == cpf).all()
+    return employees
+
+
+@app.put("/api/employees/{employee_id}", response_model=schemas.Employee)
+def update_employee(
+    employee_id: int,
+    employee_data: schemas.EmployeeUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.operador]))
+):
+    """Atualizar funcionário"""
+    employee = db.query(models.Employee).filter(models.Employee.id == employee_id).first()
+    if not employee:
+        raise HTTPException(status_code=404, detail="Funcionário não encontrado")
+    
+    update_data = employee_data.model_dump(exclude_unset=True)
+    
+    # Se mudar empresa, validar
+    if 'company_id' in update_data:
+        company = db.query(models.Company).filter(models.Company.id == update_data['company_id']).first()
+        if not company:
+            raise HTTPException(status_code=404, detail="Nova empresa não encontrada")
+    
+    changes = get_changes_description(employee, update_data)
+    
+    for key, value in update_data.items():
+        setattr(employee, key, value)
+    
+    db.commit()
+    db.refresh(employee)
+    
+    # Log da operação
+    log_entry = models.UserLog(
+        username=current_user.username,
+        action="update_employee",
+        description=f"Funcionário atualizado (ID: {employee_id}): {changes}"
+    )
+    db.add(log_entry)
+    db.commit()
+    
+    return employee
+
+
+@app.delete("/api/employees/{employee_id}")
+def delete_employee(
+    employee_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.operador]))
+):
+    """Deletar funcionário"""
+    employee = db.query(models.Employee).filter(models.Employee.id == employee_id).first()
+    if not employee:
+        raise HTTPException(status_code=404, detail="Funcionário não encontrado")
+    
+    nome = employee.nome
+    cpf = employee.cpf
+    db.delete(employee)
+    db.commit()
+    
+    # Log da operação
+    log_entry = models.UserLog(
+        username=current_user.username,
+        action="delete_employee",
+        description=f"Funcionário excluído: {nome} (CPF: {cpf})"
+    )
+    db.add(log_entry)
+    db.commit()
+    
+    return {"message": "Funcionário excluído com sucesso"}
+
+
+# =============================================================================
+# ROTAS SERPRO - FASE 3
+# =============================================================================
+
+@app.get("/api/serpro/cnpj/{cnpj}", response_model=schemas.SerproCNPJResponse)
+async def consulta_serpro_cnpj(
+    cnpj: str,
+    force_refresh: bool = False,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.operador]))
+):
+    """
+    Consulta CNPJ no SERPRO.
+    - Primeiro verifica cache MongoDB (90 dias)
+    - Se não encontrar ou force_refresh, consulta API SERPRO
+    """
+    try:
+        from services.serpro_service import SerpoCNPJService, SerproCacheService
+        
+        # Limpar CNPJ (remover formatação)
+        cnpj_limpo = ''.join(filter(str.isdigit, cnpj))
+        if len(cnpj_limpo) != 14:
+            raise HTTPException(status_code=400, detail="CNPJ deve ter 14 dígitos")
+        
+        cache_service = SerproCacheService()
+        
+        # Verificar cache primeiro (a menos que force_refresh)
+        if not force_refresh:
+            cached = await cache_service.get_cached_cnpj(cnpj_limpo)
+            if cached:
+                return schemas.SerproCNPJResponse(
+                    cnpj=cnpj_limpo,
+                    razao_social=cached.get('razao_social'),
+                    nome_fantasia=cached.get('nome_fantasia'),
+                    situacao_cadastral=cached.get('situacao_cadastral'),
+                    data_situacao=cached.get('data_situacao'),
+                    natureza_juridica=cached.get('natureza_juridica'),
+                    cnae_principal=cached.get('cnae_principal'),
+                    endereco=cached.get('endereco'),
+                    raw_data=cached,
+                    from_cache=True
+                )
+        
+        # Consultar SERPRO
+        cnpj_service = SerpoCNPJService()
+        resultado = await cnpj_service.query_basica(cnpj_limpo)
+        
+        if resultado:
+            # Salvar no cache
+            await cache_service.save_cnpj_cache(cnpj_limpo, resultado)
+            
+            # Log da operação
+            log_entry = models.UserLog(
+                username=current_user.username,
+                action="serpro_cnpj",
+                description=f"Consulta SERPRO CNPJ: {cnpj_limpo}"
+            )
+            db.add(log_entry)
+            db.commit()
+            
+            return schemas.SerproCNPJResponse(
+                cnpj=cnpj_limpo,
+                razao_social=resultado.get('nomeEmpresarial') or resultado.get('razaoSocial') or resultado.get('razao_social'),
+                nome_fantasia=resultado.get('nomeFantasia') or resultado.get('nome_fantasia'),
+                situacao_cadastral=resultado.get('situacaoCadastral', {}).get('codigo') if isinstance(resultado.get('situacaoCadastral'), dict) else resultado.get('situacao_cadastral'),
+                natureza_juridica=resultado.get('naturezaJuridica', {}).get('codigo') if isinstance(resultado.get('naturezaJuridica'), dict) else resultado.get('natureza_juridica'),
+                cnae_principal=resultado.get('cnaePrincipal', {}).get('codigo') if isinstance(resultado.get('cnaePrincipal'), dict) else resultado.get('cnae_principal'),
+                endereco=resultado.get('endereco'),
+                raw_data=resultado,
+                from_cache=False
+            )
+        else:
+            raise HTTPException(status_code=404, detail="CNPJ não encontrado no SERPRO")
+            
+    except ImportError:
+        raise HTTPException(status_code=503, detail="Serviço SERPRO não configurado")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.exception(f"Erro na consulta SERPRO CNPJ: {e}")
+        raise HTTPException(status_code=500, detail=f"Erro na consulta SERPRO: {str(e)}")
+
+
+@app.get("/api/serpro/cpf/{cpf}", response_model=schemas.SerpoCPFResponse)
+async def consulta_serpro_cpf(
+    cpf: str,
+    force_refresh: bool = False,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.operador]))
+):
+    """
+    Consulta CPF no SERPRO.
+    - Primeiro verifica cache MongoDB (90 dias)
+    - Se não encontrar ou force_refresh, consulta API SERPRO
+    """
+    try:
+        from services.serpro_service import SerpoCPFService, SerproCacheService
+        
+        # Limpar CPF (remover formatação)
+        cpf_limpo = ''.join(filter(str.isdigit, cpf))
+        if len(cpf_limpo) != 11:
+            raise HTTPException(status_code=400, detail="CPF deve ter 11 dígitos")
+        
+        cache_service = SerproCacheService()
+        
+        # Verificar cache primeiro (a menos que force_refresh)
+        if not force_refresh:
+            cached = await cache_service.get_cached_cpf(cpf_limpo)
+            if cached:
+                return schemas.SerpoCPFResponse(
+                    cpf=cpf_limpo,
+                    nome=cached.get('nome'),
+                    situacao_cadastral=cached.get('situacao_cadastral'),
+                    data_nascimento=cached.get('data_nascimento'),
+                    raw_data=cached,
+                    from_cache=True
+                )
+        
+        # Consultar SERPRO
+        cpf_service = SerpoCPFService()
+        resultado = await cpf_service.query(cpf_limpo)
+        
+        if resultado:
+            # Salvar no cache
+            await cache_service.save_cpf_cache(cpf_limpo, resultado)
+            
+            # Log da operação
+            log_entry = models.UserLog(
+                username=current_user.username,
+                action="serpro_cpf",
+                description=f"Consulta SERPRO CPF: {cpf_limpo[:3]}***{cpf_limpo[-2:]}"
+            )
+            db.add(log_entry)
+            db.commit()
+            
+            return schemas.SerpoCPFResponse(
+                cpf=cpf_limpo,
+                nome=resultado.get('nome'),
+                situacao_cadastral=resultado.get('situacao', {}).get('codigo') if isinstance(resultado.get('situacao'), dict) else resultado.get('situacao_cadastral'),
+                data_nascimento=resultado.get('nascimento') or resultado.get('data_nascimento'),
+                raw_data=resultado,
+                from_cache=False
+            )
+        else:
+            raise HTTPException(status_code=404, detail="CPF não encontrado no SERPRO")
+            
+    except ImportError:
+        raise HTTPException(status_code=503, detail="Serviço SERPRO não configurado")
+    except HTTPException:
+        raise
+    except Exception as e:
+        error_msg = str(e)
+        logging.exception(f"Erro na consulta SERPRO CPF: {e}")
+        # Se a mensagem indica CPF não encontrado, retornar 404 ao invés de 500
+        if "não encontrado" in error_msg.lower() or "not found" in error_msg.lower():
+            raise HTTPException(status_code=404, detail="CPF não encontrado no SERPRO")
+        elif "inválido" in error_msg.lower() or "invalid" in error_msg.lower():
+            raise HTTPException(status_code=400, detail="CPF inválido")
+        raise HTTPException(status_code=500, detail=f"Erro na consulta SERPRO: {error_msg}")
+
+
+@app.post("/api/companies/from-serpro/{cnpj}", response_model=schemas.Company)
+async def create_company_from_serpro(
+    cnpj: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.operador]))
+):
+    """
+    Cria empresa a partir de dados do SERPRO.
+    Consulta CNPJ e popula automaticamente os campos.
+    """
+    try:
+        from services.serpro_service import SerpoCNPJService, SerproCacheService
+        
+        # Limpar CNPJ
+        cnpj_limpo = ''.join(filter(str.isdigit, cnpj))
+        if len(cnpj_limpo) != 14:
+            raise HTTPException(status_code=400, detail="CNPJ deve ter 14 dígitos")
+        
+        # Verificar se já existe
+        existing = db.query(models.Company).filter(models.Company.cnpj == cnpj_limpo).first()
+        if existing:
+            raise HTTPException(status_code=400, detail=f"Empresa com CNPJ {cnpj_limpo} já cadastrada")
+        
+        # Consultar SERPRO (ou cache)
+        cache_service = SerproCacheService()
+        resultado = await cache_service.get_cached_cnpj(cnpj_limpo)
+        
+        if not resultado:
+            cnpj_service = SerpoCNPJService()
+            resultado = await cnpj_service.query_basica(cnpj_limpo)
+            if resultado:
+                await cache_service.save_cnpj_cache(cnpj_limpo, resultado)
+        
+        if not resultado:
+            raise HTTPException(status_code=404, detail="CNPJ não encontrado no SERPRO")
+        
+        # Extrair campos do resultado SERPRO
+        endereco = resultado.get('endereco', {})
+        nat_jur = resultado.get('naturezaJuridica', {})
+        cnae = resultado.get('cnaePrincipal', {})
+        
+        # Criar empresa
+        company = models.Company(
+            cnpj=cnpj_limpo,
+            razao_social=resultado.get('razaoSocial') or resultado.get('razao_social', 'Não informado'),
+            nome_fantasia=resultado.get('nomeFantasia') or resultado.get('nome_fantasia'),
+            cod_cnae=cnae.get('codigo') if isinstance(cnae, dict) else cnae,
+            nat_jur=nat_jur.get('codigo') if isinstance(nat_jur, dict) else nat_jur,
+            logradouro=endereco.get('logradouro') if isinstance(endereco, dict) else None,
+            numero=endereco.get('numero') if isinstance(endereco, dict) else None,
+            complemento=endereco.get('complemento') if isinstance(endereco, dict) else None,
+            bairro=endereco.get('bairro') if isinstance(endereco, dict) else None,
+            municipio=endereco.get('municipio', {}).get('descricao') if isinstance(endereco, dict) else None,
+            uf=endereco.get('uf') if isinstance(endereco, dict) else None,
+            cep=endereco.get('cep') if isinstance(endereco, dict) else None,
+            serpro_data=True
+        )
+        
+        db.add(company)
+        db.commit()
+        db.refresh(company)
+        
+        # Log da operação
+        log_entry = models.UserLog(
+            username=current_user.username,
+            action="create_company_serpro",
+            description=f"Empresa criada via SERPRO: {company.razao_social} (CNPJ: {cnpj_limpo})"
+        )
+        db.add(log_entry)
+        db.commit()
+        
+        return company
+        
+    except ImportError:
+        raise HTTPException(status_code=503, detail="Serviço SERPRO não configurado")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.exception(f"Erro ao criar empresa via SERPRO: {e}")
+        raise HTTPException(status_code=500, detail=f"Erro: {str(e)}")
+
+
+# ============================================================================
+# ROTAS DE INTEGRAÇÃO S-2500 → S-2501
+# ============================================================================
+
+@app.get("/api/s2500/drafts")
+async def list_s2500_drafts(
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Lista rascunhos do S-2500 salvos no MongoDB
+    """
+    try:
+        from motor.motor_asyncio import AsyncIOMotorClient
+        
+        mongo_client = AsyncIOMotorClient("mongodb://localhost:27017")
+        mongo_db = mongo_client["s2501_db"]
+        collection = mongo_db["s2500_drafts"]
+        
+        drafts = []
+        cursor = collection.find({"status": {"$in": ["draft", "completed"]}}).sort("createdAt", -1).limit(50)
+        
+        async for doc in cursor:
+            drafts.append({
+                "id": str(doc["_id"]),
+                "nrProcTrab": doc.get("formData", {}).get("infoProcesso", {}).get("nrProcTrab", ""),
+                "cpfTrab": doc.get("formData", {}).get("ideTrab", {}).get("cpfTrab", ""),
+                "nmTrab": doc.get("formData", {}).get("ideTrab", {}).get("nmTrab", ""),
+                "nrInsc": doc.get("formData", {}).get("ideEmpregador", {}).get("nrInsc", ""),
+                "status": doc.get("status", "draft"),
+                "createdAt": doc.get("createdAt", ""),
+                "periodos": len(doc.get("formData", {}).get("infoBaseTrib", {}).get("periodos", [])),
+            })
+        
+        return {"drafts": drafts, "total": len(drafts)}
+        
+    except Exception as e:
+        logging.warning(f"MongoDB não disponível ou erro: {e}")
+        # Fallback: buscar de SQLite IdeTrab existentes
+        ide_trabs = db.query(models.IdeTrab).join(models.EvtContProc).order_by(models.IdeTrab.id.desc()).limit(50).all()
+        
+        drafts = []
+        for ide_trab in ide_trabs:
+            if ide_trab.evtContProc:
+                drafts.append({
+                    "id": str(ide_trab.id),
+                    "nrProcTrab": ide_trab.evtContProc.nrProcTrab or "",
+                    "cpfTrab": ide_trab.cpfTrab or "",
+                    "nmTrab": "",
+                    "nrInsc": ide_trab.evtContProc.ideEmpregador.nrinsc if ide_trab.evtContProc.ideEmpregador else "",
+                    "status": "sqlite",
+                    "createdAt": "",
+                    "periodos": 0,
+                })
+        
+        return {"drafts": drafts, "total": len(drafts), "source": "sqlite"}
+
+
+@app.post("/api/s2500/draft")
+async def save_s2500_draft(
+    draft_data: dict,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Salva rascunho do S-2500 no MongoDB
+    """
+    try:
+        from motor.motor_asyncio import AsyncIOMotorClient
+        from bson import ObjectId
+        
+        mongo_client = AsyncIOMotorClient("mongodb://localhost:27017")
+        mongo_db = mongo_client["s2501_db"]
+        collection = mongo_db["s2500_drafts"]
+        
+        draft_data["username"] = current_user.username
+        draft_data["createdAt"] = datetime.utcnow().isoformat()
+        
+        result = await collection.insert_one(draft_data)
+        
+        # Log
+        log_entry = models.UserLog(
+            username=current_user.username,
+            action="save_s2500_draft",
+            description=f"Rascunho S-2500 salvo: {str(result.inserted_id)}"
+        )
+        db.add(log_entry)
+        db.commit()
+        
+        return {"success": True, "id": str(result.inserted_id)}
+        
+    except Exception as e:
+        logging.exception(f"Erro ao salvar rascunho S-2500: {e}")
+        raise HTTPException(status_code=500, detail=f"Erro ao salvar: {str(e)}")
+
+
+@app.get("/api/s2500/draft/{draft_id}")
+async def get_s2500_draft(
+    draft_id: str,
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Obtém um rascunho específico do S-2500
+    """
+    try:
+        from motor.motor_asyncio import AsyncIOMotorClient
+        from bson import ObjectId
+        
+        mongo_client = AsyncIOMotorClient("mongodb://localhost:27017")
+        mongo_db = mongo_client["s2501_db"]
+        collection = mongo_db["s2500_drafts"]
+        
+        doc = await collection.find_one({"_id": ObjectId(draft_id)})
+        
+        if not doc:
+            raise HTTPException(status_code=404, detail="Rascunho não encontrado")
+        
+        return {
+            "id": str(doc["_id"]),
+            "formData": doc.get("formData", {}),
+            "xmlContent": doc.get("xmlContent", ""),
+            "status": doc.get("status", "draft"),
+            "createdAt": doc.get("createdAt", ""),
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.exception(f"Erro ao buscar rascunho S-2500: {e}")
+        raise HTTPException(status_code=500, detail=f"Erro: {str(e)}")
+
+
+@app.post("/api/s2500-to-s2501/{draft_id}")
+async def convert_s2500_to_s2501(
+    draft_id: str,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Converte dados do S-2500 para formato S-2501
+    Retorna dados prontos para preencher o formulário S-2501
+    """
+    try:
+        from motor.motor_asyncio import AsyncIOMotorClient
+        from bson import ObjectId
+        
+        mongo_client = AsyncIOMotorClient("mongodb://localhost:27017")
+        mongo_db = mongo_client["s2501_db"]
+        collection = mongo_db["s2500_drafts"]
+        
+        doc = await collection.find_one({"_id": ObjectId(draft_id)})
+        
+        if not doc:
+            raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
+        
+        form_data = doc.get("formData", {})
+        
+        # Mapear dados S-2500 para S-2501
+        s2501_data = {
+            "ideEmpregador": {
+                "tplnsc": form_data.get("ideEmpregador", {}).get("tpInsc", "1"),
+                "nrinsc": form_data.get("ideEmpregador", {}).get("nrInsc", "").replace(".", "").replace("/", "").replace("-", ""),
+            },
+            "evtContProc": {
+                "tpProc": "1" if form_data.get("infoProcesso", {}).get("origem") == "1" else "2",
+                "nrProcTrab": form_data.get("infoProcesso", {}).get("nrProcTrab", "").replace(".", "").replace("-", ""),
+            },
+            "ideTrab": {
+                "cpfTrab": form_data.get("ideTrab", {}).get("cpfTrab", "").replace(".", "").replace("-", ""),
+            },
+            "calculoTributos": [],
+        }
+        
+        # Converter períodos de base de cálculo
+        periodos = form_data.get("infoBaseTrib", {}).get("periodos", [])
+        for periodo in periodos:
+            per_ref = periodo.get("perRef", "")
+            # Converter AAAA-MM para MM/AAAA
+            if "-" in per_ref:
+                parts = per_ref.split("-")
+                per_ref = f"{parts[1]}/{parts[0]}"
+            
+            calc_tributo = {
+                "perRef": per_ref,
+                "vrBcCpMensal": float(periodo.get("vrBcCpMensal", 0) or 0),
+                "vrBcCp13": float(periodo.get("vrBcCp13", 0) or 0),
+                "infoCRContrib": []
+            }
+            s2501_data["calculoTributos"].append(calc_tributo)
+        
+        # Buscar dados complementares da empresa
+        nrinsc = s2501_data["ideEmpregador"]["nrinsc"]
+        if nrinsc:
+            company = db.query(models.Company).filter(models.Company.cnpj == nrinsc).first()
+            if company:
+                s2501_data["ideEmpregador"]["codCNAE"] = company.cod_cnae or ""
+                s2501_data["ideEmpregador"]["natJur"] = company.nat_jur or ""
+        
+        # Log
+        log_entry = models.UserLog(
+            username=current_user.username,
+            action="convert_s2500_to_s2501",
+            description=f"Conversão S-2500 → S-2501: processo {s2501_data['evtContProc']['nrProcTrab']}"
+        )
+        db.add(log_entry)
+        db.commit()
+        
+        return {
+            "success": True,
+            "s2501Data": s2501_data,
+            "message": f"Dados convertidos: {len(s2501_data['calculoTributos'])} período(s)"
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.exception(f"Erro ao converter S-2500 para S-2501: {e}")
+        raise HTTPException(status_code=500, detail=f"Erro: {str(e)}")
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=8005)

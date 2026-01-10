@@ -4,4 +4,12 @@ sqlalchemy
 pydantic
 python-jose[cryptography]
 passlib[bcrypt]
+bcrypt==4.0.1
 python-multipart
+python-dotenv
+pytz
+# MongoDB (for SERPRO cache and S-2500 drafts)
+motor
+pymongo
+# HTTP client (for SERPRO API)
+httpx

@@ -632,3 +632,120 @@ class ReposWebService(database.Base):
     dtrecep = Column(DateTime, nullable=True)
     status = Column(String)  # S = Sucesso, R = Rejeitado
     ocorr = Column(String(300))  # Crítica do arquivo
+
+
+# ============================================================================
+# CADASTRO DE EMPRESAS (Company) - Integração S-2500
+# ============================================================================
+
+class Company(database.Base):
+    """
+    Cadastro de Empresas - dados vindos do SERPRO ou digitados manualmente
+    """
+    __tablename__ = "companies"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    cnpj = Column(String(14), unique=True, nullable=False, index=True)
+    razao_social = Column(String(255), nullable=False)
+    nome_fantasia = Column(String(255), nullable=True)
+    
+    # Endereço
+    cep = Column(String(8), nullable=True)
+    logradouro = Column(String(255), nullable=True)
+    numero = Column(String(10), nullable=True)
+    complemento = Column(String(100), nullable=True)
+    bairro = Column(String(100), nullable=True)
+    municipio = Column(String(100), nullable=True)
+    uf = Column(String(2), nullable=True)
+    
+    # Contato
+    telefone = Column(String(20), nullable=True)
+    email = Column(String(255), nullable=True)
+    
+    # Campos importantes para S-2501
+    tp_insc = Column(Integer, default=1)        # 1=CNPJ, 2=CPF
+    nat_jur = Column(String(4), nullable=True)  # Natureza Jurídica (4 dígitos)
+    cod_cnae = Column(String(7), nullable=True) # CNAE Principal (7 dígitos)
+    
+    # Classificação Tributária
+    classificacao_tributaria = Column(String(2), nullable=True)
+    ind_coop = Column(String(1), default='N')   # Cooperativa S/N
+    ind_constr = Column(String(1), default='N') # Construtora S/N
+    ind_desoneracao = Column(String(1), default='N')
+    
+    # Status e Auditoria
+    ativa = Column(Boolean, default=True)
+    serpro_data = Column(Boolean, default=False)  # True se veio do SERPRO
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Relacionamentos
+    employees = relationship("Employee", back_populates="company", cascade="all, delete-orphan")
+    
+    def __repr__(self):
+        return f"<Company(cnpj='{self.cnpj}', razao_social='{self.razao_social}')>"
+
+
+# ============================================================================
+# CADASTRO DE FUNCIONÁRIOS (Employee) - Integração S-2500
+# ============================================================================
+
+class Employee(database.Base):
+    """
+    Cadastro de Funcionários - dados vindos do SERPRO ou digitados manualmente
+    """
+    __tablename__ = "employees"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    cpf = Column(String(11), unique=True, nullable=False, index=True)
+    nome = Column(String(255), nullable=False)
+    data_nascimento = Column(Date, nullable=True)
+    
+    # Dados pessoais
+    sexo = Column(String(1), nullable=True)              # M ou F
+    raca_cor = Column(Integer, nullable=True)            # 1-6
+    estado_civil = Column(Integer, nullable=True)        # 1-5
+    grau_instrucao = Column(String(2), nullable=True)
+    
+    # Documentos
+    nis_pis_pasep = Column(String(11), nullable=True)
+    rg = Column(String(20), nullable=True)
+    ctps = Column(String(20), nullable=True)
+    ctps_serie = Column(String(10), nullable=True)
+    
+    # Endereço
+    cep = Column(String(8), nullable=True)
+    logradouro = Column(String(255), nullable=True)
+    numero = Column(String(10), nullable=True)
+    bairro = Column(String(100), nullable=True)
+    municipio = Column(String(100), nullable=True)
+    uf = Column(String(2), nullable=True)
+    
+    # Contato
+    telefone = Column(String(20), nullable=True)
+    email = Column(String(255), nullable=True)
+    
+    # Vínculo com Empresa
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=True)
+    matricula = Column(String(30), nullable=True)
+    data_admissao = Column(Date, nullable=True)
+    cargo = Column(String(255), nullable=True)
+    cbo = Column(String(6), nullable=True)              # Código Brasileiro de Ocupações
+    salario = Column(DECIMAL(14, 2), nullable=True)
+    tipo_contrato = Column(Integer, nullable=True)       # 1-Indeterminado, 2-Determinado
+    
+    # Status
+    ativo = Column(Boolean, default=True)
+    data_desligamento = Column(Date, nullable=True)
+    motivo_desligamento = Column(String(2), nullable=True)
+    
+    # Auditoria
+    serpro_data = Column(Boolean, default=False)  # True se veio do SERPRO
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Relacionamentos
+    company = relationship("Company", back_populates="employees")
+    
+    def __repr__(self):
+        return f"<Employee(cpf='{self.cpf}', nome='{self.nome}')>"
