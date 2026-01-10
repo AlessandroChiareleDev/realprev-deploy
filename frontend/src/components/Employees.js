@@ -14,12 +14,6 @@ const formatCPF = (value) => {
 
 const unformatCPF = (value) => value.replace(/\D/g, '');
 
-const formatCurrency = (value) => {
-  const num = parseFloat(value);
-  if (isNaN(num)) return '';
-  return num.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-};
-
 export default function Employees() {
   const [employees, setEmployees] = useState([]);
   const [companies, setCompanies] = useState([]);
@@ -33,27 +27,12 @@ export default function Employees() {
   const [editingEmployee, setEditingEmployee] = useState(null);
   const [serproLoading, setSerproLoading] = useState(false);
   
-  // Form state
+  // Form state - apenas campos essenciais
   const [formData, setFormData] = useState({
     cpf: '',
     nome: '',
     company_id: '',
-    matricula: '',
-    data_nascimento: '',
-    data_admissao: '',
-    data_demissao: '',
-    cbo: '',
-    cargo: '',
-    salario: '',
-    categoria: '',
-    tipo_contrato: '',
-    grau_instrucao: '',
-    sexo: '',
-    estado_civil: '',
-    raca_cor: '',
-    pis: '',
-    ctps: '',
-    rg: ''
+    data_nascimento: ''
   });
 
   // Função para obter headers com token atualizado
@@ -98,10 +77,7 @@ export default function Employees() {
 
   const resetForm = () => {
     setFormData({
-      cpf: '', nome: '', company_id: '', matricula: '', data_nascimento: '',
-      data_admissao: '', data_demissao: '', cbo: '', cargo: '', salario: '',
-      categoria: '', tipo_contrato: '', grau_instrucao: '', sexo: '',
-      estado_civil: '', raca_cor: '', pis: '', ctps: '', rg: ''
+      cpf: '', nome: '', company_id: '', data_nascimento: ''
     });
     setEditingEmployee(null);
     setShowForm(false);
@@ -114,6 +90,21 @@ export default function Employees() {
     } else {
       setFormData(prev => ({ ...prev, [name]: value }));
     }
+  };
+
+  // Converte data SERPRO (ddMMyyyy) para formato HTML (yyyy-MM-dd)
+  const formatSerproDate = (dateStr) => {
+    if (!dateStr) return '';
+    // Se já está no formato correto yyyy-MM-dd
+    if (dateStr.includes('-') && dateStr.length === 10) return dateStr;
+    // Formato SERPRO: ddMMyyyy (8 dígitos)
+    if (dateStr.length === 8) {
+      const day = dateStr.substring(0, 2);
+      const month = dateStr.substring(2, 4);
+      const year = dateStr.substring(4, 8);
+      return `${year}-${month}-${day}`;
+    }
+    return dateStr;
   };
 
   const consultarSerpro = async () => {
@@ -133,7 +124,7 @@ export default function Employees() {
       setFormData(prev => ({
         ...prev,
         nome: data.nome || prev.nome,
-        data_nascimento: data.data_nascimento || prev.data_nascimento
+        data_nascimento: formatSerproDate(data.data_nascimento) || prev.data_nascimento
       }));
       
       setMessage({ 
@@ -142,7 +133,12 @@ export default function Employees() {
       });
     } catch (err) {
       const detail = err?.response?.data?.detail || 'Erro ao consultar SERPRO';
-      setMessage({ type: 'error', text: detail });
+      // Se CPF não encontrado, mostrar aviso mas permitir continuar
+      if (err?.response?.status === 404) {
+        setMessage({ type: 'warning', text: '⚠️ CPF não encontrado no SERPRO. Preencha os dados manualmente.' });
+      } else {
+        setMessage({ type: 'error', text: detail });
+      }
     } finally {
       setSerproLoading(false);
     }
@@ -160,13 +156,7 @@ export default function Employees() {
     const payload = {
       ...formData,
       cpf: unformatCPF(formData.cpf),
-      company_id: parseInt(formData.company_id),
-      salario: formData.salario ? parseFloat(formData.salario) : null,
-      categoria: formData.categoria ? parseInt(formData.categoria) : null,
-      tipo_contrato: formData.tipo_contrato ? parseInt(formData.tipo_contrato) : null,
-      grau_instrucao: formData.grau_instrucao ? parseInt(formData.grau_instrucao) : null,
-      estado_civil: formData.estado_civil ? parseInt(formData.estado_civil) : null,
-      raca_cor: formData.raca_cor ? parseInt(formData.raca_cor) : null
+      company_id: parseInt(formData.company_id)
     };
     
     // Remove empty strings
@@ -253,6 +243,7 @@ export default function Employees() {
     message: { padding: '10px', borderRadius: '4px', marginBottom: '15px' },
     messageSuccess: { backgroundColor: '#d4edda', color: '#155724' },
     messageError: { backgroundColor: '#f8d7da', color: '#721c24' },
+    messageWarning: { backgroundColor: '#fff3cd', color: '#856404' },
     formGrid: { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '15px', marginBottom: '20px' },
     formGroup: { display: 'flex', flexDirection: 'column' },
     label: { marginBottom: '5px', fontWeight: '500', color: '#555', fontSize: '13px' },
@@ -273,7 +264,12 @@ export default function Employees() {
       </div>
 
       {message.text && (
-        <div style={{ ...styles.message, ...(message.type === 'success' ? styles.messageSuccess : styles.messageError) }}>
+        <div style={{ 
+          ...styles.message, 
+          ...(message.type === 'success' ? styles.messageSuccess : 
+              message.type === 'warning' ? styles.messageWarning : 
+              styles.messageError) 
+        }}>
           {message.text}
         </div>
       )}
@@ -363,7 +359,6 @@ export default function Employees() {
             <h2>{editingEmployee ? 'Editar Funcionário' : 'Novo Funcionário'}</h2>
             
             <form onSubmit={handleSubmit}>
-              <h3 style={{ marginBottom: '15px', color: '#333' }}>Dados Pessoais</h3>
               <div style={styles.formGrid}>
                 <div style={styles.formGroup}>
                   <label style={styles.label}>CPF *</label>
@@ -384,7 +379,7 @@ export default function Employees() {
                         onClick={consultarSerpro}
                         disabled={serproLoading}
                       >
-                        {serproLoading ? '...' : 'CPF'}
+                        {serproLoading ? '...' : '🔍 SERPRO'}
                       </button>
                     )}
                   </div>
@@ -401,148 +396,12 @@ export default function Employees() {
                 </div>
                 
                 <div style={styles.formGroup}>
-                  <label style={styles.label}>Sexo</label>
-                  <select style={styles.inputFull} name="sexo" value={formData.sexo} onChange={handleInputChange}>
-                    <option value="">Selecione...</option>
-                    <option value="M">Masculino</option>
-                    <option value="F">Feminino</option>
-                  </select>
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Estado Civil</label>
-                  <select style={styles.inputFull} name="estado_civil" value={formData.estado_civil} onChange={handleInputChange}>
-                    <option value="">Selecione...</option>
-                    <option value="1">Solteiro(a)</option>
-                    <option value="2">Casado(a)</option>
-                    <option value="3">Divorciado(a)</option>
-                    <option value="4">Separado(a)</option>
-                    <option value="5">Viúvo(a)</option>
-                    <option value="6">União Estável</option>
-                  </select>
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Grau de Instrucao</label>
-                  <select style={styles.inputFull} name="grau_instrucao" value={formData.grau_instrucao} onChange={handleInputChange}>
-                    <option value="">Selecione...</option>
-                    <option value="1">Analfabeto</option>
-                    <option value="2">Ate 5o ano incompleto</option>
-                    <option value="3">5o ano completo</option>
-                    <option value="4">6o ao 9o ano incompleto</option>
-                    <option value="5">Fundamental completo</option>
-                    <option value="6">Medio incompleto</option>
-                    <option value="7">Medio completo</option>
-                    <option value="8">Superior incompleto</option>
-                    <option value="9">Superior completo</option>
-                    <option value="10">Pos-graduacao</option>
-                    <option value="11">Mestrado</option>
-                    <option value="12">Doutorado</option>
-                  </select>
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Raça/Cor</label>
-                  <select style={styles.inputFull} name="raca_cor" value={formData.raca_cor} onChange={handleInputChange}>
-                    <option value="">Selecione...</option>
-                    <option value="1">Branca</option>
-                    <option value="2">Preta</option>
-                    <option value="3">Parda</option>
-                    <option value="4">Amarela</option>
-                    <option value="5">Indígena</option>
-                    <option value="6">Não informado</option>
-                  </select>
-                </div>
-              </div>
-
-              <h3 style={{ marginTop: '20px', marginBottom: '15px', color: '#333' }}>Documentos</h3>
-              <div style={styles.formGrid}>
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>PIS/PASEP</label>
-                  <input style={styles.inputFull} name="pis" value={formData.pis} onChange={handleInputChange} maxLength={11} />
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>CTPS</label>
-                  <input style={styles.inputFull} name="ctps" value={formData.ctps} onChange={handleInputChange} />
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>RG</label>
-                  <input style={styles.inputFull} name="rg" value={formData.rg} onChange={handleInputChange} />
-                </div>
-              </div>
-
-              <h3 style={{ marginTop: '20px', marginBottom: '15px', color: '#333' }}>Dados do Contrato</h3>
-              <div style={styles.formGrid}>
-                <div style={styles.formGroup}>
                   <label style={styles.label}>Empresa *</label>
                   <select style={styles.inputFull} name="company_id" value={formData.company_id} onChange={handleInputChange} required>
                     <option value="">Selecione a empresa...</option>
                     {companies.map(c => (
-                      <option key={c.id} value={c.id}>{c.razao_social}</option>
+                      <option key={c.id} value={c.id}>{c.razao_social || c.nome_fantasia || `CNPJ ${c.cnpj}`}</option>
                     ))}
-                  </select>
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Matrícula</label>
-                  <input style={styles.inputFull} name="matricula" value={formData.matricula} onChange={handleInputChange} />
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Data de Admissão</label>
-                  <input style={styles.inputFull} type="date" name="data_admissao" value={formData.data_admissao} onChange={handleInputChange} />
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Data de Demissão</label>
-                  <input style={styles.inputFull} type="date" name="data_demissao" value={formData.data_demissao} onChange={handleInputChange} />
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>CBO</label>
-                  <input style={styles.inputFull} name="cbo" value={formData.cbo} onChange={handleInputChange} maxLength={6} placeholder="000000" />
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Cargo</label>
-                  <input style={styles.inputFull} name="cargo" value={formData.cargo} onChange={handleInputChange} />
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Salário</label>
-                  <input style={styles.inputFull} type="number" step="0.01" name="salario" value={formData.salario} onChange={handleInputChange} placeholder="0.00" />
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Categoria eSocial</label>
-                  <select style={styles.inputFull} name="categoria" value={formData.categoria} onChange={handleInputChange}>
-                    <option value="">Selecione...</option>
-                    <option value="101">101 - Empregado geral</option>
-                    <option value="102">102 - Empregado rural</option>
-                    <option value="103">103 - Empregado aprendiz</option>
-                    <option value="104">104 - Empregado doméstico</option>
-                    <option value="105">105 - Empregado contrato a termo</option>
-                    <option value="106">106 - Trabalhador temporário</option>
-                    <option value="111">111 - Empregado intermitente</option>
-                    <option value="201">201 - Trabalhador avulso portuário</option>
-                    <option value="202">202 - Trabalhador avulso não portuário</option>
-                    <option value="301">301 - Servidor público estatutário</option>
-                    <option value="721">721 - Contrib. individual - autônomo</option>
-                    <option value="722">722 - Contrib. individual - transportador</option>
-                    <option value="723">723 - Contrib. individual - cooperado</option>
-                    <option value="901">901 - Estagiário</option>
-                  </select>
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Tipo de Contrato</label>
-                  <select style={styles.inputFull} name="tipo_contrato" value={formData.tipo_contrato} onChange={handleInputChange}>
-                    <option value="">Selecione...</option>
-                    <option value="1">1 - Prazo indeterminado</option>
-                    <option value="2">2 - Prazo determinado</option>
-                    <option value="3">3 - Prazo determinado - obra certa</option>
                   </select>
                 </div>
               </div>

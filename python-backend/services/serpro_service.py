@@ -264,7 +264,7 @@ class SerpoCPFService:
             raise Exception("CPF deve ter 11 dígitos")
         
         logger.info(f"Querying SERPRO for CPF: {cpf_clean[:3]}***{cpf_clean[-2:]}")
-        return await self._make_request(cpf_clean)
+        return await self._make_request(f"cpf/{cpf_clean}")
 
 
 # ============================================================================
@@ -372,3 +372,8 @@ class SerproCacheService:
         )
         
         logger.info(f"Cached CPF for {self.CACHE_DAYS} days")
+
+    # Alias for backwards compatibility
+    async def save_cpf_cache(self, cpf: str, data: Dict[str, Any], user_id: str = "system"):
+        """Alias for cache_cpf"""
+        return await self.cache_cpf(cpf, data, user_id)

@@ -1855,7 +1855,8 @@ async def consulta_serpro_cpf(
                 )
         
         # Consultar SERPRO
-        cpf_service = SerpoCPFService()
+        cpf_env = os.getenv('SERPRO_CPF_ENVIRONMENT', 'production')
+        cpf_service = SerpoCPFService(environment=cpf_env)
         resultado = await cpf_service.query(cpf_limpo)
         
         if resultado:
