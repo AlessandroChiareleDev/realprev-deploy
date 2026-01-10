@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import axios from 'axios';
 import { WizardProvider, useWizard } from './WizardContext';
 import WizardStepper from './WizardStepper';
 import Step1EventInfo from './Step1EventInfo';
@@ -10,11 +12,30 @@ import Step6BaseTributos from './Step6BaseTributos';
 import Step7Validation from './Step7Validation';
 import Step8XMLGeneration from './Step8XMLGeneration';
 
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
+
 /**
  * Main Wizard S-2500 Component
  */
-function WizardContent() {
-  const { currentStep, nextStep, prevStep, steps: STEPS } = useWizard();
+function WizardContent({ company, employee }) {
+  const { currentStep, nextStep, prevStep, steps: STEPS, updateFormData } = useWizard();
+
+  // Preencher dados automaticamente se empresa/funcionário vierem da URL
+  useEffect(() => {
+    if (company) {
+      updateFormData('ideEmpregador', {
+        tpInsc: '1',
+        nrInsc: company.cnpj?.replace(/\D/g, '') || ''
+      });
+    }
+    if (employee) {
+      updateFormData('ideTrab', {
+        cpfTrab: employee.cpf?.replace(/\D/g, '') || '',
+        nmTrab: employee.nome || '',
+        dtNascto: employee.data_nascimento || ''
+      });
+    }
+  }, [company, employee, updateFormData]);
 
   const renderStep = () => {
     switch (currentStep) {
@@ -123,13 +144,81 @@ function WizardContent() {
     },
     invisibleButton: {
       visibility: 'hidden'
+    },
+    contextBanner: {
+      backgroundColor: '#e3f2fd',
+      padding: '12px 20px',
+      borderRadius: '8px',
+      marginBottom: '20px',
+      display: 'flex',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: '15px'
+    },
+    contextItem: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px',
+      fontSize: '14px'
+    },
+    contextLabel: {
+      fontWeight: '600',
+      color: '#1565c0'
+    },
+    contextValue: {
+      color: '#333'
     }
   };
 
   const currentStepInfo = STEPS[currentStep];
 
+  // Formatação de CPF/CNPJ para exibição
+  const formatCPF = (value) => {
+    if (!value) return '';
+    const digits = value.replace(/\D/g, '').slice(0, 11);
+    return digits
+      .replace(/(\d{3})(\d)/, '$1.$2')
+      .replace(/(\d{3})(\d)/, '$1.$2')
+      .replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+  };
+
+  const formatCNPJ = (value) => {
+    if (!value) return '';
+    const digits = value.replace(/\D/g, '').slice(0, 14);
+    return digits
+      .replace(/^(\d{2})(\d)/, '$1.$2')
+      .replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3')
+      .replace(/\.(\d{3})(\d)/, '.$1/$2')
+      .replace(/(\d{4})(\d)/, '$1-$2');
+  };
+
   return (
     <div style={styles.container}>
+      {/* Banner de contexto - empresa e funcionário */}
+      {(company || employee) && (
+        <div style={styles.contextBanner}>
+          {company && (
+            <div style={styles.contextItem}>
+              <span>🏢</span>
+              <span style={styles.contextLabel}>Empresa:</span>
+              <span style={styles.contextValue}>
+                {company.razao_social || company.nome_fantasia} ({formatCNPJ(company.cnpj)})
+              </span>
+            </div>
+          )}
+          {employee && (
+            <div style={styles.contextItem}>
+              <span>👤</span>
+              <span style={styles.contextLabel}>Funcionário:</span>
+              <span style={styles.contextValue}>
+                {employee.nome} ({formatCPF(employee.cpf)})
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Header */}
       <div style={styles.header}>
         <h1 style={styles.title}>
@@ -193,9 +282,63 @@ function WizardContent() {
  * WizardS2500 - Wrapper with Provider
  */
 export default function WizardS2500() {
+  const { companyId, employeeId } = useParams();
+  const [company, setCompany] = useState(null);
+  const [employee, setEmployee] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const getHeaders = () => {
+    const token = localStorage.getItem('access_token');
+    return { Authorization: `Bearer ${token}` };
+  };
+
+  // Carregar dados da empresa e funcionário quando vêm da URL
+  useEffect(() => {
+    const loadData = async () => {
+      if (!companyId || !employeeId) {
+        setLoading(false);
+        return;
+      }
+
+      try {
+        setLoading(true);
+        const [companyResp, employeeResp] = await Promise.all([
+          axios.get(`${API_URL}/api/companies/${companyId}`, { headers: getHeaders() }),
+          axios.get(`${API_URL}/api/employees/${employeeId}`, { headers: getHeaders() })
+        ]);
+        setCompany(companyResp.data);
+        setEmployee(employeeResp.data);
+      } catch (err) {
+        console.error('Erro ao carregar dados:', err);
+        setError('Erro ao carregar dados da empresa ou funcionário');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadData();
+  }, [companyId, employeeId]);
+
+  if (loading) {
+    return (
+      <div style={{ padding: '40px', textAlign: 'center' }}>
+        <p>⏳ Carregando dados...</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div style={{ padding: '40px', textAlign: 'center', color: '#dc3545' }}>
+        <p>❌ {error}</p>
+      </div>
+    );
+  }
+
   return (
-    <WizardProvider>
-      <WizardContent />
+    <WizardProvider companyId={companyId} employeeId={employeeId}>
+      <WizardContent company={company} employee={employee} />
     </WizardProvider>
   );
 }

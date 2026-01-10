@@ -1,10 +1,12 @@
 ﻿import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import axios from 'axios';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
 
 // Formatação de CPF
 const formatCPF = (value) => {
+  if (!value) return '';
   const digits = value.replace(/\D/g, '').slice(0, 11);
   return digits
     .replace(/(\d{3})(\d)/, '$1.$2')
@@ -12,92 +14,115 @@ const formatCPF = (value) => {
     .replace(/(\d{3})(\d{1,2})$/, '$1-$2');
 };
 
-const unformatCPF = (value) => value.replace(/\D/g, '');
+const unformatCPF = (value) => value ? value.replace(/\D/g, '') : '';
+
+// Formatação de CNPJ
+const formatCNPJ = (value) => {
+  if (!value) return '';
+  const digits = value.replace(/\D/g, '').slice(0, 14);
+  return digits
+    .replace(/^(\d{2})(\d)/, '$1.$2')
+    .replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3')
+    .replace(/\.(\d{3})(\d)/, '.$1/$2')
+    .replace(/(\d{4})(\d)/, '$1-$2');
+};
 
 export default function Employees() {
-  const [employees, setEmployees] = useState([]);
+  const navigate = useNavigate();
+  const { companyId } = useParams(); // Pega empresa da URL se houver
+  
   const [companies, setCompanies] = useState([]);
+  const [selectedCompany, setSelectedCompany] = useState(null);
+  const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
-  const [search, setSearch] = useState('');
-  const [filterCompany, setFilterCompany] = useState('');
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
   const [showForm, setShowForm] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState(null);
   const [serproLoading, setSerproLoading] = useState(false);
   
-  // Form state - apenas campos essenciais
+  // Form state
   const [formData, setFormData] = useState({
     cpf: '',
     nome: '',
-    company_id: '',
     data_nascimento: ''
   });
 
-  // Função para obter headers com token atualizado
   const getHeaders = () => {
     const token = localStorage.getItem('access_token');
     return { Authorization: `Bearer ${token}` };
   };
 
+  // Carregar empresas
   const loadCompanies = useCallback(async () => {
-    try {
-      const resp = await axios.get(`${API_URL}/api/companies`, { headers: getHeaders(), params: { per_page: 100 } });
-      setCompanies(resp.data.items);
-    } catch (err) {
-      console.error('Erro ao carregar empresas:', err);
-    }
-  }, []);
-
-  const loadEmployees = useCallback(async () => {
     setLoading(true);
     try {
-      const params = { page, per_page: 10 };
-      if (search) params.search = search;
-      if (filterCompany) params.company_id = filterCompany;
+      const resp = await axios.get(`${API_URL}/api/companies`, { 
+        headers: getHeaders(), 
+        params: { per_page: 100 } 
+      });
+      setCompanies(resp.data.items);
       
-      const resp = await axios.get(`${API_URL}/api/employees`, { headers: getHeaders(), params });
+      // Se tem companyId na URL, selecionar essa empresa
+      if (companyId) {
+        const company = resp.data.items.find(c => c.id === parseInt(companyId));
+        if (company) {
+          setSelectedCompany(company);
+        }
+      }
+    } catch (err) {
+      setMessage({ type: 'error', text: 'Erro ao carregar empresas' });
+    } finally {
+      setLoading(false);
+    }
+  }, [companyId]);
+
+  // Carregar funcionários de uma empresa
+  const loadEmployees = useCallback(async (companyIdParam) => {
+    if (!companyIdParam) return;
+    setLoading(true);
+    try {
+      const resp = await axios.get(`${API_URL}/api/employees`, { 
+        headers: getHeaders(), 
+        params: { company_id: companyIdParam, per_page: 100 } 
+      });
       setEmployees(resp.data.items);
-      setTotalPages(Math.ceil(resp.data.total / 10));
     } catch (err) {
       setMessage({ type: 'error', text: 'Erro ao carregar funcionários' });
     } finally {
       setLoading(false);
     }
-  }, [page, search, filterCompany]);
+  }, []);
 
   useEffect(() => {
     loadCompanies();
   }, [loadCompanies]);
 
   useEffect(() => {
-    loadEmployees();
-  }, [loadEmployees]);
-
-  const resetForm = () => {
-    setFormData({
-      cpf: '', nome: '', company_id: '', data_nascimento: ''
-    });
-    setEditingEmployee(null);
-    setShowForm(false);
-  };
-
-  const handleInputChange = (e) => {
-    const { name, value } = e.target;
-    if (name === 'cpf') {
-      setFormData(prev => ({ ...prev, [name]: formatCPF(value) }));
-    } else {
-      setFormData(prev => ({ ...prev, [name]: value }));
+    if (selectedCompany) {
+      loadEmployees(selectedCompany.id);
+      // Atualizar URL
+      navigate(`/employees/company/${selectedCompany.id}`, { replace: true });
     }
+  }, [selectedCompany, loadEmployees, navigate]);
+
+  // Selecionar empresa
+  const handleSelectCompany = (company) => {
+    setSelectedCompany(company);
+    setEmployees([]);
+    setMessage({ type: '', text: '' });
   };
 
-  // Converte data SERPRO (ddMMyyyy) para formato HTML (yyyy-MM-dd)
+  // Voltar para lista de empresas
+  const handleBackToCompanies = () => {
+    setSelectedCompany(null);
+    setEmployees([]);
+    navigate('/employees', { replace: true });
+  };
+
+  // Converter data SERPRO (ddMMyyyy) para formato HTML (yyyy-MM-dd)
   const formatSerproDate = (dateStr) => {
     if (!dateStr) return '';
-    // Se já está no formato correto yyyy-MM-dd
     if (dateStr.includes('-') && dateStr.length === 10) return dateStr;
-    // Formato SERPRO: ddMMyyyy (8 dígitos)
     if (dateStr.length === 8) {
       const day = dateStr.substring(0, 2);
       const month = dateStr.substring(2, 4);
@@ -107,6 +132,7 @@ export default function Employees() {
     return dateStr;
   };
 
+  // Consultar SERPRO
   const consultarSerpro = async () => {
     const cpf = unformatCPF(formData.cpf);
     if (cpf.length !== 11) {
@@ -129,138 +155,443 @@ export default function Employees() {
       
       setMessage({ 
         type: 'success', 
-        text: data.from_cache ? 'Dados carregados do cache SERPRO' : 'Dados obtidos do SERPRO!'
+        text: data.from_cache ? '✅ Dados do cache SERPRO' : '✅ Dados obtidos do SERPRO!'
       });
     } catch (err) {
-      const detail = err?.response?.data?.detail || 'Erro ao consultar SERPRO';
-      // Se CPF não encontrado, mostrar aviso mas permitir continuar
       if (err?.response?.status === 404) {
-        setMessage({ type: 'warning', text: '⚠️ CPF não encontrado no SERPRO. Preencha os dados manualmente.' });
+        setMessage({ type: 'warning', text: '⚠️ CPF não encontrado no SERPRO. Preencha manualmente.' });
       } else {
-        setMessage({ type: 'error', text: detail });
+        setMessage({ type: 'error', text: err?.response?.data?.detail || 'Erro ao consultar SERPRO' });
       }
     } finally {
       setSerproLoading(false);
     }
   };
 
+  const handleInputChange = (e) => {
+    const { name, value } = e.target;
+    if (name === 'cpf') {
+      setFormData(prev => ({ ...prev, [name]: formatCPF(value) }));
+    } else {
+      setFormData(prev => ({ ...prev, [name]: value }));
+    }
+  };
+
+  const resetForm = () => {
+    setFormData({ cpf: '', nome: '', data_nascimento: '' });
+    setEditingEmployee(null);
+    setShowForm(false);
+  };
+
+  // Salvar funcionário
   const handleSubmit = async (e) => {
     e.preventDefault();
     setMessage({ type: '', text: '' });
     
-    if (!formData.company_id) {
-      setMessage({ type: 'error', text: 'Selecione uma empresa' });
-      return;
-    }
-    
     const payload = {
-      ...formData,
       cpf: unformatCPF(formData.cpf),
-      company_id: parseInt(formData.company_id)
+      nome: formData.nome,
+      data_nascimento: formData.data_nascimento || null,
+      company_id: selectedCompany.id
     };
-    
-    // Remove empty strings
-    Object.keys(payload).forEach(key => {
-      if (payload[key] === '') payload[key] = null;
-    });
     
     try {
       if (editingEmployee) {
         await axios.put(`${API_URL}/api/employees/${editingEmployee.id}`, payload, { headers: getHeaders() });
-        setMessage({ type: 'success', text: 'Funcionário atualizado com sucesso!' });
+        setMessage({ type: 'success', text: '✅ Funcionário atualizado!' });
       } else {
         await axios.post(`${API_URL}/api/employees`, payload, { headers: getHeaders() });
-        setMessage({ type: 'success', text: 'Funcionário criado com sucesso!' });
+        setMessage({ type: 'success', text: '✅ Funcionário cadastrado!' });
       }
       resetForm();
-      loadEmployees();
+      loadEmployees(selectedCompany.id);
     } catch (err) {
-      const detail = err?.response?.data?.detail || 'Erro ao salvar funcionário';
-      setMessage({ type: 'error', text: detail });
+      setMessage({ type: 'error', text: err?.response?.data?.detail || 'Erro ao salvar funcionário' });
     }
   };
 
-  const handleEdit = (employee) => {
-    setEditingEmployee(employee);
+  const handleEdit = (emp) => {
+    setEditingEmployee(emp);
     setFormData({
-      cpf: formatCPF(employee.cpf),
-      nome: employee.nome || '',
-      company_id: employee.company_id?.toString() || '',
-      matricula: employee.matricula || '',
-      data_nascimento: employee.data_nascimento || '',
-      data_admissao: employee.data_admissao || '',
-      data_demissao: employee.data_demissao || '',
-      cbo: employee.cbo || '',
-      cargo: employee.cargo || '',
-      salario: employee.salario?.toString() || '',
-      categoria: employee.categoria?.toString() || '',
-      tipo_contrato: employee.tipo_contrato?.toString() || '',
-      grau_instrucao: employee.grau_instrucao?.toString() || '',
-      sexo: employee.sexo || '',
-      estado_civil: employee.estado_civil?.toString() || '',
-      raca_cor: employee.raca_cor?.toString() || '',
-      pis: employee.pis || '',
-      ctps: employee.ctps || '',
-      rg: employee.rg || ''
+      cpf: formatCPF(emp.cpf),
+      nome: emp.nome || '',
+      data_nascimento: emp.data_nascimento || ''
     });
     setShowForm(true);
   };
 
-  const handleDelete = async (employee) => {
-    if (!window.confirm(`Excluir funcionário ${employee.nome}?`)) return;
+  const handleDelete = async (emp) => {
+    if (!window.confirm(`Excluir funcionário ${emp.nome}?`)) return;
     
     try {
-      await axios.delete(`${API_URL}/api/employees/${employee.id}`, { headers: getHeaders() });
-      setMessage({ type: 'success', text: 'Funcionário excluído com sucesso!' });
-      loadEmployees();
+      await axios.delete(`${API_URL}/api/employees/${emp.id}`, { headers: getHeaders() });
+      setMessage({ type: 'success', text: '✅ Funcionário excluído!' });
+      loadEmployees(selectedCompany.id);
     } catch (err) {
-      const detail = err?.response?.data?.detail || 'Erro ao excluir funcionário';
-      setMessage({ type: 'error', text: detail });
+      setMessage({ type: 'error', text: err?.response?.data?.detail || 'Erro ao excluir' });
     }
   };
 
-  const getCompanyName = (companyId) => {
-    const company = companies.find(c => c.id === companyId);
-    return company ? company.razao_social : '-';
+  // Iniciar processo S-2500
+  const handleStartS2500 = (emp) => {
+    // Navegar para wizard S-2500 com empresa e funcionário na URL
+    navigate(`/wizard-s2500/company/${selectedCompany.id}/employee/${emp.id}`);
   };
 
+  // Iniciar processo S-2501
+  const handleStartS2501 = (emp) => {
+    // Navegar para formulário S-2501 com empresa e funcionário na URL
+    navigate(`/s2501/company/${selectedCompany.id}/employee/${emp.id}`);
+  };
+
+  // ============== ESTILOS ==============
   const styles = {
-    container: { padding: '20px', maxWidth: '1400px', margin: '0 auto' },
-    header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' },
-    title: { fontSize: '24px', fontWeight: 'bold', color: '#333' },
-    button: { padding: '10px 20px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' },
-    buttonSecondary: { padding: '10px 20px', backgroundColor: '#6c757d', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', marginLeft: '10px' },
-    buttonSuccess: { padding: '10px 20px', backgroundColor: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' },
-    buttonDanger: { padding: '8px 12px', backgroundColor: '#dc3545', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', marginLeft: '5px' },
-    buttonSmall: { padding: '6px 12px', backgroundColor: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' },
-    filterBox: { display: 'flex', gap: '10px', marginBottom: '20px', flexWrap: 'wrap' },
-    input: { padding: '10px', border: '1px solid #ddd', borderRadius: '4px', fontSize: '14px' },
-    inputFull: { padding: '10px', border: '1px solid #ddd', borderRadius: '4px', fontSize: '14px', width: '100%' },
-    select: { padding: '10px', border: '1px solid #ddd', borderRadius: '4px', fontSize: '14px', minWidth: '200px' },
-    table: { width: '100%', borderCollapse: 'collapse', marginTop: '10px' },
-    th: { padding: '12px', backgroundColor: '#f8f9fa', borderBottom: '2px solid #dee2e6', textAlign: 'left', fontSize: '13px' },
-    td: { padding: '12px', borderBottom: '1px solid #dee2e6', fontSize: '13px' },
-    message: { padding: '10px', borderRadius: '4px', marginBottom: '15px' },
+    container: { 
+      padding: '30px', 
+      maxWidth: '1400px', 
+      margin: '0 auto',
+      fontFamily: "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif"
+    },
+    header: { 
+      display: 'flex', 
+      justifyContent: 'space-between', 
+      alignItems: 'center', 
+      marginBottom: '25px',
+      borderBottom: '2px solid #e0e0e0',
+      paddingBottom: '15px'
+    },
+    title: { 
+      fontSize: '24px', 
+      fontWeight: '600', 
+      color: '#2c3e50',
+      margin: 0 
+    },
+    subtitle: {
+      fontSize: '14px',
+      color: '#666',
+      marginTop: '5px'
+    },
+    backBtn: {
+      padding: '10px 20px',
+      background: '#6c757d',
+      color: 'white',
+      border: 'none',
+      borderRadius: '6px',
+      cursor: 'pointer',
+      fontSize: '14px'
+    },
+    addBtn: {
+      padding: '10px 20px',
+      background: 'linear-gradient(135deg, #28a745, #20c997)',
+      color: 'white',
+      border: 'none',
+      borderRadius: '6px',
+      cursor: 'pointer',
+      fontSize: '14px',
+      fontWeight: '500'
+    },
+    message: { 
+      padding: '12px 15px', 
+      borderRadius: '6px', 
+      marginBottom: '20px',
+      fontSize: '14px'
+    },
     messageSuccess: { backgroundColor: '#d4edda', color: '#155724' },
     messageError: { backgroundColor: '#f8d7da', color: '#721c24' },
     messageWarning: { backgroundColor: '#fff3cd', color: '#856404' },
-    formGrid: { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '15px', marginBottom: '20px' },
-    formGroup: { display: 'flex', flexDirection: 'column' },
-    label: { marginBottom: '5px', fontWeight: '500', color: '#555', fontSize: '13px' },
-    pagination: { display: 'flex', justifyContent: 'center', gap: '10px', marginTop: '20px' },
-    modal: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 },
-    modalContent: { backgroundColor: 'white', padding: '30px', borderRadius: '8px', width: '95%', maxWidth: '1000px', maxHeight: '90vh', overflow: 'auto' },
-    serproBtn: { padding: '10px 15px', backgroundColor: '#17a2b8', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' },
-    badge: { padding: '4px 8px', borderRadius: '4px', fontSize: '11px', backgroundColor: '#28a745', color: 'white' }
+    
+    // Cards de Empresa
+    companyGrid: {
+      display: 'grid',
+      gridTemplateColumns: 'repeat(auto-fill, minmax(350px, 1fr))',
+      gap: '20px'
+    },
+    companyCard: {
+      background: 'white',
+      borderRadius: '10px',
+      padding: '20px',
+      boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
+      cursor: 'pointer',
+      transition: 'all 0.2s',
+      border: '2px solid transparent'
+    },
+    companyName: {
+      fontSize: '16px',
+      fontWeight: '600',
+      color: '#2c3e50',
+      marginBottom: '5px'
+    },
+    companyFantasia: {
+      fontSize: '13px',
+      color: '#666',
+      marginBottom: '10px'
+    },
+    companyCnpj: {
+      fontSize: '13px',
+      fontFamily: 'monospace',
+      color: '#495057',
+      background: '#f8f9fa',
+      padding: '4px 8px',
+      borderRadius: '4px',
+      display: 'inline-block'
+    },
+    companyInfo: {
+      fontSize: '12px',
+      color: '#888',
+      marginTop: '10px'
+    },
+    
+    // Tabela de Funcionários
+    table: { 
+      width: '100%', 
+      borderCollapse: 'collapse', 
+      background: 'white',
+      borderRadius: '10px',
+      overflow: 'hidden',
+      boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
+    },
+    th: { 
+      padding: '15px', 
+      backgroundColor: '#f8f9fa', 
+      borderBottom: '2px solid #dee2e6', 
+      textAlign: 'left',
+      fontSize: '13px',
+      fontWeight: '600',
+      color: '#495057'
+    },
+    td: { 
+      padding: '12px 15px', 
+      borderBottom: '1px solid #eee',
+      fontSize: '14px'
+    },
+    
+    // Botões de ação
+    btnGroup: {
+      display: 'flex',
+      gap: '8px',
+      flexWrap: 'wrap'
+    },
+    btn2500: {
+      padding: '6px 12px',
+      background: 'linear-gradient(135deg, #667eea, #764ba2)',
+      color: 'white',
+      border: 'none',
+      borderRadius: '4px',
+      cursor: 'pointer',
+      fontSize: '12px',
+      fontWeight: '500'
+    },
+    btn2501: {
+      padding: '6px 12px',
+      background: 'linear-gradient(135deg, #17a2b8, #138496)',
+      color: 'white',
+      border: 'none',
+      borderRadius: '4px',
+      cursor: 'pointer',
+      fontSize: '12px',
+      fontWeight: '500'
+    },
+    btnEdit: {
+      padding: '6px 12px',
+      background: '#ffc107',
+      color: '#000',
+      border: 'none',
+      borderRadius: '4px',
+      cursor: 'pointer',
+      fontSize: '12px'
+    },
+    btnDelete: {
+      padding: '6px 12px',
+      background: '#dc3545',
+      color: 'white',
+      border: 'none',
+      borderRadius: '4px',
+      cursor: 'pointer',
+      fontSize: '12px'
+    },
+    
+    // Modal
+    modal: { 
+      position: 'fixed', 
+      top: 0, left: 0, right: 0, bottom: 0, 
+      backgroundColor: 'rgba(0,0,0,0.5)', 
+      display: 'flex', 
+      justifyContent: 'center', 
+      alignItems: 'center', 
+      zIndex: 1000 
+    },
+    modalContent: { 
+      backgroundColor: 'white', 
+      padding: '30px', 
+      borderRadius: '10px', 
+      width: '500px',
+      maxWidth: '90%'
+    },
+    formGroup: {
+      marginBottom: '15px'
+    },
+    label: {
+      display: 'block',
+      marginBottom: '5px',
+      fontWeight: '500',
+      color: '#333',
+      fontSize: '14px'
+    },
+    input: {
+      width: '100%',
+      padding: '10px',
+      border: '1px solid #ddd',
+      borderRadius: '6px',
+      fontSize: '14px',
+      boxSizing: 'border-box'
+    },
+    serproBtn: {
+      padding: '10px 15px',
+      background: '#17a2b8',
+      color: 'white',
+      border: 'none',
+      borderRadius: '6px',
+      cursor: 'pointer',
+      marginLeft: '10px'
+    },
+    submitBtn: {
+      padding: '12px 25px',
+      background: 'linear-gradient(135deg, #28a745, #20c997)',
+      color: 'white',
+      border: 'none',
+      borderRadius: '6px',
+      cursor: 'pointer',
+      fontSize: '14px',
+      fontWeight: '500',
+      marginRight: '10px'
+    },
+    cancelBtn: {
+      padding: '12px 25px',
+      background: '#6c757d',
+      color: 'white',
+      border: 'none',
+      borderRadius: '6px',
+      cursor: 'pointer',
+      fontSize: '14px'
+    },
+    
+    // Info da empresa selecionada
+    selectedCompanyInfo: {
+      background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+      color: 'white',
+      padding: '20px',
+      borderRadius: '10px',
+      marginBottom: '20px'
+    },
+    selectedCompanyName: {
+      fontSize: '20px',
+      fontWeight: '600',
+      marginBottom: '5px'
+    },
+    selectedCompanyDetails: {
+      display: 'flex',
+      gap: '20px',
+      flexWrap: 'wrap',
+      marginTop: '10px',
+      fontSize: '13px',
+      opacity: 0.9
+    }
   };
 
+  // ============== RENDER ==============
+  
+  // Se nenhuma empresa selecionada, mostra lista de empresas
+  if (!selectedCompany) {
+    return (
+      <div style={styles.container}>
+        <div style={styles.header}>
+          <div>
+            <h1 style={styles.title}>🏢 Empresas e Funcionários</h1>
+            <p style={styles.subtitle}>Selecione uma empresa para ver seus funcionários</p>
+          </div>
+        </div>
+
+        {message.text && (
+          <div style={{ 
+            ...styles.message, 
+            ...(message.type === 'success' ? styles.messageSuccess : 
+                message.type === 'warning' ? styles.messageWarning : 
+                styles.messageError) 
+          }}>
+            {message.text}
+          </div>
+        )}
+
+        {loading ? (
+          <p style={{ textAlign: 'center', padding: '40px' }}>⏳ Carregando empresas...</p>
+        ) : (
+          <div style={styles.companyGrid}>
+            {companies.map(company => (
+              <div 
+                key={company.id} 
+                style={styles.companyCard}
+                onClick={() => handleSelectCompany(company)}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.borderColor = '#667eea';
+                  e.currentTarget.style.transform = 'translateY(-2px)';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.borderColor = 'transparent';
+                  e.currentTarget.style.transform = 'none';
+                }}
+              >
+                <div style={styles.companyName}>
+                  {company.razao_social || company.nome_fantasia || 'Empresa sem nome'}
+                </div>
+                {company.nome_fantasia && company.razao_social && (
+                  <div style={styles.companyFantasia}>📌 {company.nome_fantasia}</div>
+                )}
+                <div style={styles.companyCnpj}>{formatCNPJ(company.cnpj)}</div>
+                <div style={styles.companyInfo}>
+                  {company.municipio && <span>📍 {company.municipio}/{company.uf}</span>}
+                  {company.cod_cnae && <span style={{marginLeft: '15px'}}>📋 CNAE: {company.cod_cnae}</span>}
+                </div>
+              </div>
+            ))}
+            {companies.length === 0 && (
+              <p style={{ gridColumn: '1/-1', textAlign: 'center', color: '#666' }}>
+                Nenhuma empresa cadastrada. Cadastre empresas primeiro.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // Se empresa selecionada, mostra funcionários dela
   return (
     <div style={styles.container}>
       <div style={styles.header}>
-        <h1 style={styles.title}>Cadastro de Funcionarios</h1>
-        <button style={styles.button} onClick={() => { resetForm(); setShowForm(true); }}>
-          + Novo Funcionario
+        <div>
+          <button style={styles.backBtn} onClick={handleBackToCompanies}>
+            ← Voltar para Empresas
+          </button>
+        </div>
+        <button style={styles.addBtn} onClick={() => { resetForm(); setShowForm(true); }}>
+          + Novo Funcionário
         </button>
+      </div>
+
+      {/* Info da empresa selecionada */}
+      <div style={styles.selectedCompanyInfo}>
+        <div style={styles.selectedCompanyName}>
+          🏢 {selectedCompany.razao_social || selectedCompany.nome_fantasia}
+        </div>
+        {selectedCompany.nome_fantasia && selectedCompany.razao_social && (
+          <div style={{ opacity: 0.9, fontSize: '14px' }}>📌 {selectedCompany.nome_fantasia}</div>
+        )}
+        <div style={styles.selectedCompanyDetails}>
+          <span>📄 CNPJ: {formatCNPJ(selectedCompany.cnpj)}</span>
+          {selectedCompany.municipio && <span>📍 {selectedCompany.municipio}/{selectedCompany.uf}</span>}
+          {selectedCompany.cod_cnae && <span>📋 CNAE: {selectedCompany.cod_cnae}</span>}
+          {selectedCompany.nat_jur && <span>⚖️ Nat. Jur: {selectedCompany.nat_jur}</span>}
+        </div>
       </div>
 
       {message.text && (
@@ -274,143 +605,127 @@ export default function Employees() {
         </div>
       )}
 
-      <div style={styles.filterBox}>
-        <input
-          style={{ ...styles.input, flex: 1, minWidth: '200px' }}
-          placeholder="Buscar por CPF, Nome ou Matrícula..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && loadEmployees()}
-        />
-        <select 
-          style={styles.select} 
-          value={filterCompany} 
-          onChange={(e) => { setFilterCompany(e.target.value); setPage(1); }}
-        >
-          <option value="">Todas as empresas</option>
-          {companies.map(c => (
-            <option key={c.id} value={c.id}>{c.razao_social}</option>
-          ))}
-        </select>
-        <button style={styles.button} onClick={() => { setPage(1); loadEmployees(); }}>
-          Buscar
-        </button>
-      </div>
-
       {loading ? (
-        <p>Carregando...</p>
+        <p style={{ textAlign: 'center', padding: '40px' }}>⏳ Carregando funcionários...</p>
       ) : (
-        <>
-          <table style={styles.table}>
-            <thead>
-              <tr>
-                <th style={styles.th}>CPF</th>
-                <th style={styles.th}>Nome</th>
-                <th style={styles.th}>Empresa</th>
-                <th style={styles.th}>Matrícula</th>
-                <th style={styles.th}>Cargo</th>
-                <th style={styles.th}>Admissão</th>
-                <th style={styles.th}>Salário</th>
-                <th style={styles.th}>SERPRO</th>
-                <th style={styles.th}>Ações</th>
+        <table style={styles.table}>
+          <thead>
+            <tr>
+              <th style={styles.th}>CPF</th>
+              <th style={styles.th}>Nome</th>
+              <th style={styles.th}>Data Nasc.</th>
+              <th style={styles.th}>Processos</th>
+              <th style={styles.th}>Ações</th>
+            </tr>
+          </thead>
+          <tbody>
+            {employees.map(emp => (
+              <tr key={emp.id}>
+                <td style={styles.td}>
+                  <span style={{ fontFamily: 'monospace' }}>{formatCPF(emp.cpf)}</span>
+                </td>
+                <td style={styles.td}>
+                  <strong>{emp.nome}</strong>
+                  {emp.serpro_data && <span style={{ marginLeft: '8px', color: '#28a745', fontSize: '12px' }}>✓ SERPRO</span>}
+                </td>
+                <td style={styles.td}>{emp.data_nascimento || '-'}</td>
+                <td style={styles.td}>
+                  <div style={styles.btnGroup}>
+                    <button style={styles.btn2500} onClick={() => handleStartS2500(emp)}>
+                      📝 S-2500
+                    </button>
+                    <button style={styles.btn2501} onClick={() => handleStartS2501(emp)}>
+                      📋 S-2501
+                    </button>
+                  </div>
+                </td>
+                <td style={styles.td}>
+                  <div style={styles.btnGroup}>
+                    <button style={styles.btnEdit} onClick={() => handleEdit(emp)}>✏️ Editar</button>
+                    <button style={styles.btnDelete} onClick={() => handleDelete(emp)}>🗑️</button>
+                  </div>
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {employees.map(emp => (
-                <tr key={emp.id}>
-                  <td style={styles.td}>{formatCPF(emp.cpf)}</td>
-                  <td style={styles.td}>{emp.nome}</td>
-                  <td style={styles.td}>{getCompanyName(emp.company_id)}</td>
-                  <td style={styles.td}>{emp.matricula || '-'}</td>
-                  <td style={styles.td}>{emp.cargo || '-'}</td>
-                  <td style={styles.td}>{emp.data_admissao || '-'}</td>
-                  <td style={styles.td}>{emp.salario ? formatCurrency(emp.salario) : '-'}</td>
-                  <td style={styles.td}>
-                    {emp.serpro_data && <span style={styles.badge}>OK</span>}
-                  </td>
-                  <td style={styles.td}>
-                    <button style={styles.buttonSmall} onClick={() => handleEdit(emp)}>Editar</button>
-                    <button style={styles.buttonDanger} onClick={() => handleDelete(emp)}>Excluir</button>
-                  </td>
-                </tr>
-              ))}
-              {employees.length === 0 && (
-                <tr><td colSpan={9} style={{ ...styles.td, textAlign: 'center' }}>Nenhum funcionário encontrado</td></tr>
-              )}
-            </tbody>
-          </table>
-
-          <div style={styles.pagination}>
-            <button style={styles.buttonSmall} disabled={page <= 1} onClick={() => setPage(p => p - 1)}>
-              Anterior
-            </button>
-            <span>Pagina {page} de {totalPages}</span>
-            <button style={styles.buttonSmall} disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>
-              Proxima
-            </button>
-          </div>
-        </>
+            ))}
+            {employees.length === 0 && (
+              <tr>
+                <td colSpan={5} style={{ ...styles.td, textAlign: 'center', padding: '40px', color: '#666' }}>
+                  📭 Nenhum funcionário cadastrado nesta empresa.
+                  <br />
+                  <button 
+                    style={{ ...styles.addBtn, marginTop: '15px' }} 
+                    onClick={() => { resetForm(); setShowForm(true); }}
+                  >
+                    + Cadastrar Primeiro Funcionário
+                  </button>
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
       )}
 
-      {/* Modal de Formulário */}
+      {/* Modal de Cadastro/Edição */}
       {showForm && (
         <div style={styles.modal}>
           <div style={styles.modalContent}>
-            <h2>{editingEmployee ? 'Editar Funcionário' : 'Novo Funcionário'}</h2>
+            <h2 style={{ marginBottom: '20px' }}>
+              {editingEmployee ? '✏️ Editar Funcionário' : '➕ Novo Funcionário'}
+            </h2>
             
             <form onSubmit={handleSubmit}>
-              <div style={styles.formGrid}>
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>CPF *</label>
-                  <div style={{ display: 'flex', gap: '10px' }}>
-                    <input
-                      style={{ ...styles.input, flex: 1 }}
-                      name="cpf"
-                      value={formData.cpf}
-                      onChange={handleInputChange}
-                      placeholder="000.000.000-00"
-                      disabled={!!editingEmployee}
-                      required
-                    />
-                    {!editingEmployee && (
-                      <button 
-                        type="button" 
-                        style={styles.serproBtn} 
-                        onClick={consultarSerpro}
-                        disabled={serproLoading}
-                      >
-                        {serproLoading ? '...' : '🔍 SERPRO'}
-                      </button>
-                    )}
-                  </div>
-                </div>
-                
-                <div style={{ ...styles.formGroup, gridColumn: 'span 2' }}>
-                  <label style={styles.label}>Nome Completo *</label>
-                  <input style={styles.inputFull} name="nome" value={formData.nome} onChange={handleInputChange} required />
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Data de Nascimento</label>
-                  <input style={styles.inputFull} type="date" name="data_nascimento" value={formData.data_nascimento} onChange={handleInputChange} />
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Empresa *</label>
-                  <select style={styles.inputFull} name="company_id" value={formData.company_id} onChange={handleInputChange} required>
-                    <option value="">Selecione a empresa...</option>
-                    {companies.map(c => (
-                      <option key={c.id} value={c.id}>{c.razao_social || c.nome_fantasia || `CNPJ ${c.cnpj}`}</option>
-                    ))}
-                  </select>
+              <div style={styles.formGroup}>
+                <label style={styles.label}>CPF *</label>
+                <div style={{ display: 'flex' }}>
+                  <input
+                    style={{ ...styles.input, flex: 1 }}
+                    name="cpf"
+                    value={formData.cpf}
+                    onChange={handleInputChange}
+                    placeholder="000.000.000-00"
+                    disabled={!!editingEmployee}
+                    required
+                  />
+                  {!editingEmployee && (
+                    <button 
+                      type="button" 
+                      style={styles.serproBtn} 
+                      onClick={consultarSerpro}
+                      disabled={serproLoading}
+                    >
+                      {serproLoading ? '...' : '🔍 SERPRO'}
+                    </button>
+                  )}
                 </div>
               </div>
+              
+              <div style={styles.formGroup}>
+                <label style={styles.label}>Nome Completo *</label>
+                <input 
+                  style={styles.input} 
+                  name="nome" 
+                  value={formData.nome} 
+                  onChange={handleInputChange} 
+                  required 
+                />
+              </div>
+              
+              <div style={styles.formGroup}>
+                <label style={styles.label}>Data de Nascimento</label>
+                <input 
+                  style={styles.input} 
+                  type="date" 
+                  name="data_nascimento" 
+                  value={formData.data_nascimento} 
+                  onChange={handleInputChange} 
+                />
+              </div>
 
-              <div style={{ marginTop: '30px', display: 'flex', gap: '10px' }}>
-                <button type="submit" style={styles.buttonSuccess}>
+              <div style={{ marginTop: '25px' }}>
+                <button type="submit" style={styles.submitBtn}>
                   {editingEmployee ? 'Atualizar' : 'Salvar'}
                 </button>
-                <button type="button" style={styles.buttonSecondary} onClick={resetForm}>
+                <button type="button" style={styles.cancelBtn} onClick={resetForm}>
                   Cancelar
                 </button>
               </div>

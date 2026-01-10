@@ -1578,6 +1578,8 @@ def create_employee(
     current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.operador]))
 ):
     """Criar novo funcionário"""
+    from datetime import datetime
+    
     # Verificar se empresa existe
     company = db.query(models.Company).filter(models.Company.id == employee_data.company_id).first()
     if not company:
@@ -1594,7 +1596,18 @@ def create_employee(
             detail=f"Funcionário com CPF {employee_data.cpf} já cadastrado nesta empresa"
         )
     
-    db_employee = models.Employee(**employee_data.model_dump())
+    # Converter dados e tratar datas
+    data_dict = employee_data.model_dump()
+    
+    # Converter strings de data para objetos date
+    for date_field in ['data_nascimento', 'data_admissao', 'data_desligamento']:
+        if data_dict.get(date_field):
+            try:
+                data_dict[date_field] = datetime.strptime(data_dict[date_field], '%Y-%m-%d').date()
+            except (ValueError, TypeError):
+                data_dict[date_field] = None
+    
+    db_employee = models.Employee(**data_dict)
     db.add(db_employee)
     db.commit()
     db.refresh(db_employee)

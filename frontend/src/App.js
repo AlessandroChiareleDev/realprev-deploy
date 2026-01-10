@@ -184,12 +184,51 @@ function App() {
             }
           />
           <Route 
+            path="/employees/company/:companyId" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canEdit">
+                  <DashboardLayout>
+                    <Employees />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
             path="/wizard-s2500" 
             element={
               <PrivateRoute>
                 <PolicyRoute permissionKey="canEdit">
                   <DashboardLayout>
                     <WizardS2500 />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/wizard-s2500/company/:companyId/employee/:employeeId" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canEdit">
+                  <DashboardLayout>
+                    <WizardS2500 />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/s2501/company/:companyId/employee/:employeeId" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canEdit">
+                  <DashboardLayout>
+                    <div style={{ padding: '20px' }}>
+                      <h2>📋 S-2501 - Informações de Contribuição Decorrentes de Processos Trabalhistas</h2>
+                      <p>Em desenvolvimento...</p>
+                    </div>
                   </DashboardLayout>
                 </PolicyRoute>
               </PrivateRoute>
