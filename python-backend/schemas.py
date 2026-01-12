@@ -626,8 +626,8 @@ class EmployeeBase(BaseModel):
     nome: str = Field(..., max_length=200)
     company_id: int = Field(..., description="ID da empresa vinculada")
     matricula: Optional[str] = Field(None, max_length=30)
-    data_nascimento: Optional[str] = Field(None, description="Data YYYY-MM-DD")
-    data_admissao: Optional[str] = Field(None, description="Data YYYY-MM-DD")
+    data_nascimento: Optional[Any] = Field(None, description="Data YYYY-MM-DD")
+    data_admissao: Optional[Any] = Field(None, description="Data YYYY-MM-DD")
     cbo: Optional[str] = Field(None, max_length=6)
     cargo: Optional[str] = Field(None, max_length=100)
     salario: Optional[float] = None

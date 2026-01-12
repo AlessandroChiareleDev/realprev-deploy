@@ -220,6 +220,18 @@ function App() {
             }
           />
           <Route 
+            path="/wizard-s2500/company/:companyId/employee/:employeeId/draft/:draftId" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canEdit">
+                  <DashboardLayout>
+                    <WizardS2500 />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
             path="/s2501/company/:companyId/employee/:employeeId" 
             element={
               <PrivateRoute>
@@ -228,6 +240,21 @@ function App() {
                     <div style={{ padding: '20px' }}>
                       <h2>📋 S-2501 - Informações de Contribuição Decorrentes de Processos Trabalhistas</h2>
                       <p>Em desenvolvimento...</p>
+                    </div>
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/s2501/company/:companyId/employee/:employeeId/from-s2500/:draftId" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canEdit">
+                  <DashboardLayout>
+                    <div style={{ padding: '20px' }}>
+                      <h2>📋 S-2501 - Conversão de S-2500</h2>
+                      <p>Convertendo dados do processo S-2500...</p>
                     </div>
                   </DashboardLayout>
                 </PolicyRoute>

@@ -17,11 +17,17 @@ const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
 /**
  * Main Wizard S-2500 Component
  */
-function WizardContent({ company, employee }) {
-  const { currentStep, nextStep, prevStep, steps: STEPS, updateFormData } = useWizard();
+function WizardContent({ company, employee, existingDraft }) {
+  const { currentStep, nextStep, prevStep, steps: STEPS, updateFormData, setFormDataFull } = useWizard();
 
-  // Preencher dados automaticamente se empresa/funcionário vierem da URL
+  // Carregar dados do rascunho existente
   useEffect(() => {
+    if (existingDraft && existingDraft.formData) {
+      setFormDataFull(existingDraft.formData);
+      return; // Não sobrescrever com dados da empresa/funcionário se já tem rascunho
+    }
+    
+    // Preencher dados automaticamente se empresa/funcionário vierem da URL (novo rascunho)
     if (company) {
       updateFormData('ideEmpregador', {
         tpInsc: '1',
@@ -35,7 +41,7 @@ function WizardContent({ company, employee }) {
         dtNascto: employee.data_nascimento || ''
       });
     }
-  }, [company, employee, updateFormData]);
+  }, [company, employee, existingDraft, updateFormData, setFormDataFull]);
 
   const renderStep = () => {
     switch (currentStep) {
@@ -282,9 +288,10 @@ function WizardContent({ company, employee }) {
  * WizardS2500 - Wrapper with Provider
  */
 export default function WizardS2500() {
-  const { companyId, employeeId } = useParams();
+  const { companyId, employeeId, draftId } = useParams();
   const [company, setCompany] = useState(null);
   const [employee, setEmployee] = useState(null);
+  const [existingDraft, setExistingDraft] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -293,7 +300,7 @@ export default function WizardS2500() {
     return { Authorization: `Bearer ${token}` };
   };
 
-  // Carregar dados da empresa e funcionário quando vêm da URL
+  // Carregar dados da empresa, funcionário e rascunho existente
   useEffect(() => {
     const loadData = async () => {
       if (!companyId || !employeeId) {
@@ -303,22 +310,36 @@ export default function WizardS2500() {
 
       try {
         setLoading(true);
-        const [companyResp, employeeResp] = await Promise.all([
+        
+        const requests = [
           axios.get(`${API_URL}/api/companies/${companyId}`, { headers: getHeaders() }),
           axios.get(`${API_URL}/api/employees/${employeeId}`, { headers: getHeaders() })
-        ]);
-        setCompany(companyResp.data);
-        setEmployee(employeeResp.data);
+        ];
+        
+        // Se tem draftId, carregar também o rascunho existente
+        if (draftId) {
+          requests.push(
+            axios.get(`${API_URL}/api/s2500/draft/${draftId}`, { headers: getHeaders() })
+          );
+        }
+        
+        const responses = await Promise.all(requests);
+        setCompany(responses[0].data);
+        setEmployee(responses[1].data);
+        
+        if (draftId && responses[2]) {
+          setExistingDraft(responses[2].data);
+        }
       } catch (err) {
         console.error('Erro ao carregar dados:', err);
-        setError('Erro ao carregar dados da empresa ou funcionário');
+        setError('Erro ao carregar dados da empresa, funcionário ou rascunho');
       } finally {
         setLoading(false);
       }
     };
 
     loadData();
-  }, [companyId, employeeId]);
+  }, [companyId, employeeId, draftId]);
 
   if (loading) {
     return (
@@ -337,8 +358,8 @@ export default function WizardS2500() {
   }
 
   return (
-    <WizardProvider companyId={companyId} employeeId={employeeId}>
-      <WizardContent company={company} employee={employee} />
+    <WizardProvider companyId={companyId} employeeId={employeeId} existingDraft={existingDraft}>
+      <WizardContent company={company} employee={employee} existingDraft={existingDraft} />
     </WizardProvider>
   );
 }

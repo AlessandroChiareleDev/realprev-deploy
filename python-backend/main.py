@@ -2007,8 +2007,10 @@ async def list_s2500_drafts(
     """
     try:
         from motor.motor_asyncio import AsyncIOMotorClient
+        import os
         
-        mongo_client = AsyncIOMotorClient("mongodb://localhost:27017")
+        mongo_url = os.environ.get('MONGODB_URL', 'mongodb://localhost:27017')
+        mongo_client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=3000)
         mongo_db = mongo_client["s2501_db"]
         collection = mongo_db["s2500_drafts"]
         
@@ -2063,8 +2065,10 @@ async def save_s2500_draft(
     try:
         from motor.motor_asyncio import AsyncIOMotorClient
         from bson import ObjectId
+        import os
         
-        mongo_client = AsyncIOMotorClient("mongodb://localhost:27017")
+        mongo_url = os.environ.get('MONGODB_URL', 'mongodb://localhost:27017')
+        mongo_client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=3000)
         mongo_db = mongo_client["s2501_db"]
         collection = mongo_db["s2500_drafts"]
         
@@ -2100,8 +2104,10 @@ async def get_s2500_draft(
     try:
         from motor.motor_asyncio import AsyncIOMotorClient
         from bson import ObjectId
+        import os
         
-        mongo_client = AsyncIOMotorClient("mongodb://localhost:27017")
+        mongo_url = os.environ.get('MONGODB_URL', 'mongodb://localhost:27017')
+        mongo_client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=3000)
         mongo_db = mongo_client["s2501_db"]
         collection = mongo_db["s2500_drafts"]
         
@@ -2138,8 +2144,10 @@ async def convert_s2500_to_s2501(
     try:
         from motor.motor_asyncio import AsyncIOMotorClient
         from bson import ObjectId
+        import os
         
-        mongo_client = AsyncIOMotorClient("mongodb://localhost:27017")
+        mongo_url = os.environ.get('MONGODB_URL', 'mongodb://localhost:27017')
+        mongo_client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=3000)
         mongo_db = mongo_client["s2501_db"]
         collection = mongo_db["s2500_drafts"]
         

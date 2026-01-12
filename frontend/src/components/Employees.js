@@ -47,6 +47,13 @@ export default function Employees() {
     data_nascimento: ''
   });
 
+  // Modal de rascunhos S-2500/S-2501
+  const [showDraftsModal, setShowDraftsModal] = useState(false);
+  const [draftsModalType, setDraftsModalType] = useState(''); // 's2500' ou 's2501'
+  const [drafts, setDrafts] = useState([]);
+  const [loadingDrafts, setLoadingDrafts] = useState(false);
+  const [selectedEmployeeForDraft, setSelectedEmployeeForDraft] = useState(null);
+
   const getHeaders = () => {
     const token = localStorage.getItem('access_token');
     return { Authorization: `Bearer ${token}` };
@@ -232,16 +239,84 @@ export default function Employees() {
     }
   };
 
-  // Iniciar processo S-2500
-  const handleStartS2500 = (emp) => {
-    // Navegar para wizard S-2500 com empresa e funcionário na URL
-    navigate(`/wizard-s2500/company/${selectedCompany.id}/employee/${emp.id}`);
+  // Carregar rascunhos S-2500 de um funcionário (usado pelo S-2501 que precisa do modal)
+  const loadDraftsForEmployee = async (emp, type) => {
+    setLoadingDrafts(true);
+    setSelectedEmployeeForDraft(emp);
+    setDraftsModalType(type);
+    setShowDraftsModal(true);
+    
+    try {
+      const resp = await axios.get(`${API_URL}/api/s2500/drafts`, { headers: getHeaders() });
+      // Filtrar por CPF do funcionário
+      const cpfClean = emp.cpf.replace(/\D/g, '');
+      const filteredDrafts = (resp.data.drafts || []).filter(d => 
+        d.cpfTrab?.replace(/\D/g, '') === cpfClean
+      );
+      setDrafts(filteredDrafts);
+    } catch (err) {
+      console.error('Erro ao carregar rascunhos:', err);
+      setDrafts([]);
+    } finally {
+      setLoadingDrafts(false);
+    }
   };
 
-  // Iniciar processo S-2501
+  // Iniciar processo S-2500 - VAI DIRETO para o wizard (último rascunho ou novo)
+  const handleStartS2500 = async (emp) => {
+    // Ir direto para o wizard - busca rápida para ver se tem rascunho
+    try {
+      const resp = await axios.get(`${API_URL}/api/s2500/drafts`, { 
+        headers: getHeaders(),
+        timeout: 3000 // Timeout de 3 segundos
+      });
+      const cpfClean = emp.cpf.replace(/\D/g, '');
+      const filteredDrafts = (resp.data.drafts || []).filter(d => 
+        d.cpfTrab?.replace(/\D/g, '') === cpfClean
+      );
+      
+      if (filteredDrafts.length > 0) {
+        // Tem rascunho - abre o mais recente direto
+        const lastDraft = filteredDrafts[0]; // Já vem ordenado por data desc
+        navigate(`/wizard-s2500/company/${selectedCompany.id}/employee/${emp.id}/draft/${lastDraft.id}`);
+      } else {
+        // Não tem rascunho - cria novo
+        navigate(`/wizard-s2500/company/${selectedCompany.id}/employee/${emp.id}`);
+      }
+    } catch (err) {
+      // Se der erro na busca, cria novo
+      console.warn('Erro ao buscar rascunhos, criando novo:', err);
+      navigate(`/wizard-s2500/company/${selectedCompany.id}/employee/${emp.id}`);
+    }
+  };
+
+  // Iniciar processo S-2501 - mostra modal com S-2500 completos para converter
   const handleStartS2501 = (emp) => {
-    // Navegar para formulário S-2501 com empresa e funcionário na URL
-    navigate(`/s2501/company/${selectedCompany.id}/employee/${emp.id}`);
+    loadDraftsForEmployee(emp, 's2501');
+  };
+
+  // Criar novo rascunho S-2500
+  const handleCreateNewDraft = () => {
+    setShowDraftsModal(false);
+    navigate(`/wizard-s2500/company/${selectedCompany.id}/employee/${selectedEmployeeForDraft.id}`);
+  };
+
+  // Abrir rascunho existente
+  const handleOpenDraft = (draft) => {
+    setShowDraftsModal(false);
+    if (draftsModalType === 's2500') {
+      navigate(`/wizard-s2500/company/${selectedCompany.id}/employee/${selectedEmployeeForDraft.id}/draft/${draft.id}`);
+    } else {
+      // S-2501 - navegar para conversão
+      navigate(`/s2501/company/${selectedCompany.id}/employee/${selectedEmployeeForDraft.id}/from-s2500/${draft.id}`);
+    }
+  };
+
+  // Fechar modal de rascunhos
+  const closeDraftsModal = () => {
+    setShowDraftsModal(false);
+    setDrafts([]);
+    setSelectedEmployeeForDraft(null);
   };
 
   // ============== ESTILOS ==============
@@ -730,6 +805,115 @@ export default function Employees() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Rascunhos S-2500/S-2501 */}
+      {showDraftsModal && selectedEmployeeForDraft && (
+        <div style={styles.modal}>
+          <div style={{ ...styles.modalContent, maxWidth: '700px' }}>
+            <h2 style={{ marginBottom: '10px' }}>
+              {draftsModalType === 's2500' ? '📝 Processos S-2500' : '📋 Converter para S-2501'}
+            </h2>
+            <p style={{ color: '#666', marginBottom: '20px', fontSize: '14px' }}>
+              Funcionário: <strong>{selectedEmployeeForDraft.nome}</strong> ({formatCPF(selectedEmployeeForDraft.cpf)})
+            </p>
+
+            {loadingDrafts ? (
+              <p style={{ textAlign: 'center', padding: '30px' }}>⏳ Carregando...</p>
+            ) : (
+              <>
+                {drafts.length > 0 ? (
+                  <div style={{ marginBottom: '20px' }}>
+                    <h4 style={{ marginBottom: '10px', color: '#333' }}>
+                      {draftsModalType === 's2500' ? 'Rascunhos existentes:' : 'Processos S-2500 para converter:'}
+                    </h4>
+                    <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                      <thead>
+                        <tr>
+                          <th style={{ ...styles.th, padding: '10px' }}>Nº Processo</th>
+                          <th style={{ ...styles.th, padding: '10px' }}>Status</th>
+                          <th style={{ ...styles.th, padding: '10px' }}>Períodos</th>
+                          <th style={{ ...styles.th, padding: '10px' }}>Data</th>
+                          <th style={{ ...styles.th, padding: '10px' }}>Ação</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {drafts.map(draft => (
+                          <tr key={draft.id}>
+                            <td style={{ ...styles.td, padding: '10px', fontFamily: 'monospace' }}>
+                              {draft.nrProcTrab || '-'}
+                            </td>
+                            <td style={{ ...styles.td, padding: '10px' }}>
+                              <span style={{
+                                padding: '3px 8px',
+                                borderRadius: '12px',
+                                fontSize: '11px',
+                                fontWeight: '600',
+                                backgroundColor: draft.status === 'completed' ? '#d4edda' : '#fff3cd',
+                                color: draft.status === 'completed' ? '#155724' : '#856404'
+                              }}>
+                                {draft.status === 'completed' ? '✅ Completo' : '📝 Rascunho'}
+                              </span>
+                            </td>
+                            <td style={{ ...styles.td, padding: '10px', textAlign: 'center' }}>
+                              {draft.periodos || 0}
+                            </td>
+                            <td style={{ ...styles.td, padding: '10px', fontSize: '12px' }}>
+                              {draft.createdAt ? new Date(draft.createdAt).toLocaleDateString('pt-BR') : '-'}
+                            </td>
+                            <td style={{ ...styles.td, padding: '10px' }}>
+                              <button 
+                                style={{
+                                  ...styles.btn2500,
+                                  background: draftsModalType === 's2501' ? 
+                                    'linear-gradient(135deg, #17a2b8, #138496)' : 
+                                    'linear-gradient(135deg, #667eea, #764ba2)'
+                                }}
+                                onClick={() => handleOpenDraft(draft)}
+                              >
+                                {draftsModalType === 's2500' ? '📂 Abrir' : '🔄 Converter'}
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div style={{ 
+                    padding: '30px', 
+                    textAlign: 'center', 
+                    backgroundColor: '#f8f9fa', 
+                    borderRadius: '8px',
+                    marginBottom: '20px'
+                  }}>
+                    <p style={{ color: '#666', marginBottom: '10px' }}>
+                      {draftsModalType === 's2500' 
+                        ? '📭 Nenhum processo S-2500 encontrado para este funcionário.'
+                        : '📭 Nenhum processo S-2500 completo para converter em S-2501.'}
+                    </p>
+                    {draftsModalType === 's2501' && (
+                      <p style={{ fontSize: '12px', color: '#888' }}>
+                        Complete primeiro um processo S-2500 para poder gerar o S-2501.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+                  {draftsModalType === 's2500' && (
+                    <button style={styles.addBtn} onClick={handleCreateNewDraft}>
+                      + Novo Processo S-2500
+                    </button>
+                  )}
+                  <button style={styles.cancelBtn} onClick={closeDraftsModal}>
+                    Fechar
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

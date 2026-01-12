@@ -83,11 +83,11 @@ const STEPS = [
   { id: 8, title: 'XML', description: 'Geração do XML' }
 ];
 
-export function WizardProvider({ children, companyId, employeeId }) {
+export function WizardProvider({ children, companyId, employeeId, existingDraft }) {
   const [currentStep, setCurrentStep] = useState(0);
-  const [formData, setFormData] = useState(INITIAL_FORM_DATA);
+  const [formData, setFormData] = useState(existingDraft?.formData || INITIAL_FORM_DATA);
   const [isSaving, setIsSaving] = useState(false);
-  const [draftId, setDraftId] = useState(null);
+  const [draftId, setDraftId] = useState(existingDraft?.id || null);
 
   const updateFormData = useCallback((section, data) => {
     setFormData(prev => ({
