@@ -2,34 +2,27 @@ import logging
 from datetime import date, datetime, timedelta
 from typing import Optional, List
 from decimal import Decimal, InvalidOperation
-import traceback
 import os
-
-# Load environment variables from .env file
-from dotenv import load_dotenv
-load_dotenv()
+import pytz
 
 # Configure root logger once
 logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 
-from fastapi import Depends, FastAPI, HTTPException, status, Form, Request
-from fastapi.responses import JSONResponse
+from fastapi import Depends, FastAPI, HTTPException, status, Form, File, UploadFile
+from fastapi.responses import JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session, joinedload, subqueryload
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 
-try:
-    from . import models
-    from . import schemas
-    from . import calculation_logic
-    from .database import SessionLocal, engine, Base
-except ImportError:
-    import models
-    import schemas
-    import calculation_logic
-    from database import SessionLocal, engine, Base
+#import models
+from . import models
+from . import schemas
+from . import calculation_logic
+from .database import SessionLocal, engine, Base
+from .esocial.certificate_manager import CertificateManager
+from .config import ESOCIAL_AMBIENTE, JWT_SECRET_KEY, JWT_ALGORITHM, JWT_EXPIRATION_MINUTES
 
 # --- Initial Setup ---
 # Create all tables
@@ -37,15 +30,18 @@ Base.metadata.create_all(bind=engine)
 
 app = FastAPI()
 
-# Global exception handler for debugging
-@app.exception_handler(Exception)
-async def global_exception_handler(request: Request, exc: Exception):
-    logging.error(f"Unhandled exception: {exc}")
-    logging.error(traceback.format_exc())
-    return JSONResponse(
-        status_code=500,
-        content={"detail": str(exc), "type": type(exc).__name__}
-    )
+# --- Scheduler S-5501 Automático ---
+from .scheduler_s5501 import iniciar_scheduler, parar_scheduler, status_scheduler
+
+@app.on_event("startup")
+async def startup_event():
+    """Iniciar scheduler ao subir o backend"""
+    iniciar_scheduler()
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    """Parar scheduler ao desligar o backend"""
+    parar_scheduler()
 
 # --- Database Session Dependency ---
 def get_db():
@@ -70,10 +66,10 @@ app.add_middleware(
 # Password Hashing
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
-# JWT Settings
-SECRET_KEY = "a_very_secret_key_that_should_be_in_env_var"
-ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 1440 # 24 hours for debugging
+# JWT Settings (importado do config.py)
+SECRET_KEY = JWT_SECRET_KEY
+ALGORITHM = JWT_ALGORITHM
+ACCESS_TOKEN_EXPIRE_MINUTES = JWT_EXPIRATION_MINUTES
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 
@@ -98,7 +94,15 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
 # --- Database User Helpers ---
 
 def get_user(db: Session, username: str):
-    return db.query(models.User).filter(models.User.username == username).first()
+    logging.info(f"get_user: Searching for username='{username}'")
+    all_users = db.query(models.User).all()
+    logging.info(f"get_user: Total users in DB: {len(all_users)}")
+    for u in all_users:
+        logging.info(f"  - User: '{u.username}' (id={u.id}, role={u.role})")
+    
+    user = db.query(models.User).filter(models.User.username == username).first()
+    logging.info(f"get_user: Query result for '{username}': {user}")
+    return user
 
 async def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
     logging.info(f"get_current_user: Received token prefix: {token[:20]}...")
@@ -179,7 +183,7 @@ def get_changes_description(old_obj, new_data: dict, excluded_fields: set = None
     Compara um objeto ORM com novos dados e retorna uma descrição das alterações.
     """
     if excluded_fields is None:
-        excluded_fields = {'id', 'created_at', 'updated_at'}
+        import models
     
     changes = []
     for key, new_value in new_data.items():
@@ -193,12 +197,50 @@ def get_changes_description(old_obj, new_data: dict, excluded_fields: set = None
     
     return "; ".join(changes) if changes else "Nenhuma alteração"
 
+# --- Configuration Endpoint ---
+
+@app.get("/api/config/ambiente")
+async def obter_configuracao_ambiente(current_user: models.User = Depends(get_current_user)):
+    """
+    Retorna a configuração atual do ambiente eSocial
+    Útil para verificar se está em homologação ou produção
+    """
+    from config import get_ambiente_info, SCHEDULER_INTERVAL_MINUTES, SCHEDULER_ALERT_DAYS
+    
+    info = get_ambiente_info()
+    
+    return {
+        "ambiente": info['ambiente'],
+        "tp_amb_xml": info['tp_amb'],
+        "producao": info['producao'],
+        "descricao": "Produção" if info['producao'] else "Homologação",
+        "scheduler": {
+            "intervalo_minutos": SCHEDULER_INTERVAL_MINUTES,
+            "alerta_dias": SCHEDULER_ALERT_DAYS
+        },
+        "url_envio": info['urls']['envio'],
+        "url_consulta": info['urls']['consulta']
+    }
+
 # --- Authentication Endpoints ---
 
 @app.post("/token", response_model=schemas.Token)
 async def login_for_access_token(db: Session = Depends(get_db), form_data: OAuth2PasswordRequestForm = Depends()):
+    logging.info(f"Login attempt - Username: '{form_data.username}'")
     user = get_user(db, form_data.username)
-    if not user or not verify_password(form_data.password, user.hashed_password):
+    if not user:
+        logging.warning(f"Login failed - User not found: '{form_data.username}'")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    
+    password_valid = verify_password(form_data.password, user.hashed_password)
+    logging.info(f"Password verification for '{form_data.username}': {password_valid}")
+    
+    if not password_valid:
+        logging.warning(f"Login failed - Invalid password for user: '{form_data.username}'")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
@@ -257,13 +299,24 @@ async def change_password(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_active_user),
 ):
-    if not verify_password(password_data.old_password, current_user.hashed_password):
+    logging.info(f"Password change attempt for user: {current_user.username}")
+    
+    # Verify old password
+    password_valid = verify_password(password_data.old_password, current_user.hashed_password)
+    logging.info(f"Old password verification: {password_valid}")
+    
+    if not password_valid:
+        logging.warning(f"Password change failed - incorrect old password for: {current_user.username}")
         raise HTTPException(status_code=400, detail="Senha atual incorreta")
+    
     if password_data.old_password == password_data.new_password:
+        logging.warning(f"Password change failed - new password same as old for: {current_user.username}")
         raise HTTPException(status_code=400, detail="Nova senha não pode ser igual à antiga")
+    
     current_user.hashed_password = get_password_hash(password_data.new_password)
     current_user.force_password_change = False
     db.commit()
+    logging.info(f"Password changed successfully for user: {current_user.username}")
     return {"message": "Password changed successfully"}
 
 @app.get("/users/me/", response_model=schemas.User)
@@ -582,17 +635,28 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
         
         db.flush()
         
-        if data.infoCRIRRF and data.infoCRIRRF.tpCR:
+        # Processar infoCRIRRF - pode ser um objeto único ou uma lista
+        info_crirrf_list = []
+        if data.infoCRIRRF:
+            if isinstance(data.infoCRIRRF, list):
+                info_crirrf_list = data.infoCRIRRF
+            else:
+                info_crirrf_list = [data.infoCRIRRF]
+        
+        for crirrf_data in info_crirrf_list:
+            if not crirrf_data.tpCR:
+                continue
+                
             # Main InfoCRIRRF object
             db_info_crirrf = models.InfoCRIRRF(
-                tpCR=int(data.infoCRIRRF.tpCR),
-                vrCR=clean_currency(data.infoCRIRRF.vrCR),
-                vrCR13=clean_currency(data.infoCRIRRF.vrCR13)
+                tpCR=int(crirrf_data.tpCR),
+                vrCR=clean_currency(crirrf_data.vrCR),
+                vrCR13=clean_currency(crirrf_data.vrCR13)
             )
 
             # Nested InfoIR
-            if data.infoCRIRRF.infoIR:
-                info_ir_data = data.infoCRIRRF.infoIR
+            if crirrf_data.infoIR:
+                info_ir_data = crirrf_data.infoIR
                 db_info_ir = models.InfoIR(
                     vrRendTrib=clean_currency(info_ir_data.vrRendTrib),
                     vrRendTrib13=clean_currency(info_ir_data.vrRendTrib13),
@@ -619,8 +683,8 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
                 db_info_crirrf.infoIR = db_info_ir
 
             # Nested InfoRRA
-            if data.infoCRIRRF.infoRRA:
-                info_rra_data = data.infoCRIRRF.infoRRA
+            if crirrf_data.infoRRA:
+                info_rra_data = crirrf_data.infoRRA
                 db_info_rra = models.InfoRRA(
                     descRRA=info_rra_data.descRRA,
                     qtdMesesRRA=int(info_rra_data.qtdMesesRRA) if info_rra_data.qtdMesesRRA else None
@@ -640,8 +704,8 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
                 db_info_crirrf.infoRRA = db_info_rra
 
             # Nested DedDepen
-            if data.infoCRIRRF.dedDepen and data.infoCRIRRF.dedDepen.cpfDep:
-                ded_depen_data = data.infoCRIRRF.dedDepen
+            if crirrf_data.dedDepen and crirrf_data.dedDepen.cpfDep:
+                ded_depen_data = crirrf_data.dedDepen
                 db_info_crirrf.dedDepen = models.DedDepen(
                     tpRend=int(ded_depen_data.tpRend),
                     cpfDep=ded_depen_data.cpfDep,
@@ -649,8 +713,8 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
                 )
             
             # Nested PenAlim
-            if data.infoCRIRRF.penAlim and data.infoCRIRRF.penAlim.cpfDep:
-                pen_alim_data = data.infoCRIRRF.penAlim
+            if crirrf_data.penAlim and crirrf_data.penAlim.cpfDep:
+                pen_alim_data = crirrf_data.penAlim
                 db_info_crirrf.penAlim = models.PenAlim(
                     tpRend=int(pen_alim_data.tpRend),
                     cpfDep=pen_alim_data.cpfDep,
@@ -658,8 +722,8 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
                 )
 
             # Nested InfoProcRet
-            if data.infoCRIRRF.infoProcRet and data.infoCRIRRF.infoProcRet.nrProcRet:
-                proc_ret_data = data.infoCRIRRF.infoProcRet
+            if crirrf_data.infoProcRet and crirrf_data.infoProcRet.nrProcRet:
+                proc_ret_data = crirrf_data.infoProcRet
                 db_proc_ret = models.InfoProcRet(
                     tpProcRet=int(proc_ret_data.tpProcRet),
                     nrProcRet=proc_ret_data.nrProcRet,
@@ -890,18 +954,21 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
             # Comparar deduções
             new_deductions = []
             if data.infoCRIRRF:
-                if data.infoCRIRRF.dedDepen and data.infoCRIRRF.dedDepen.cpfDep:
-                    new_deductions.append({
-                        'tipo': 'Dedução Dependente',
-                        'cpfDep': data.infoCRIRRF.dedDepen.cpfDep,
-                        'valor': str(data.infoCRIRRF.dedDepen.vlrDeducao) if data.infoCRIRRF.dedDepen.vlrDeducao else '0'
-                    })
-                if data.infoCRIRRF.penAlim and data.infoCRIRRF.penAlim.cpfDep:
-                    new_deductions.append({
-                        'tipo': 'Pensão Alimentícia',
-                        'cpfDep': data.infoCRIRRF.penAlim.cpfDep,
-                        'valor': str(data.infoCRIRRF.penAlim.vlrPensao) if data.infoCRIRRF.penAlim.vlrPensao else '0'
-                    })
+                # Converter para lista se não for
+                crirrf_list = data.infoCRIRRF if isinstance(data.infoCRIRRF, list) else [data.infoCRIRRF]
+                for crirrf_item in crirrf_list:
+                    if crirrf_item.dedDepen and crirrf_item.dedDepen.cpfDep:
+                        new_deductions.append({
+                            'tipo': 'Dedução Dependente',
+                            'cpfDep': crirrf_item.dedDepen.cpfDep,
+                            'valor': str(crirrf_item.dedDepen.vlrDeducao) if crirrf_item.dedDepen.vlrDeducao else '0'
+                        })
+                    if crirrf_item.penAlim and crirrf_item.penAlim.cpfDep:
+                        new_deductions.append({
+                            'tipo': 'Pensão Alimentícia',
+                            'cpfDep': crirrf_item.penAlim.cpfDep,
+                            'valor': str(crirrf_item.penAlim.vlrPensao) if crirrf_item.penAlim.vlrPensao else '0'
+                        })
             
             # Sempre detalhar mudanças nas deduções
             deduc_changes = []
@@ -961,7 +1028,7 @@ def calculate_preview_endpoint(
     Returns the calculated data for preview.
     """
     try:
-        import calculation_logic
+        from . import calculation_logic
         # Ensure the form data is passed correctly to the logic function
         results = calculation_logic.calculate_preview(data=request_data.form_data, params=request_data.calc_params, db=db)
         return results
@@ -1104,6 +1171,32 @@ def delete_calculation(cpf: str, db: Session = Depends(get_db), current_user: mo
             else:
                 logging.warning(f"EvtContProc {evt_cont_proc_id} is still in use by {other_workers_count} other worker(s). Not deleting.")
 
+        # Limpar ide_eventos órfãos (sem evt_cont_procs associado)
+        orphan_eventos = db.query(models.IdeEvento).outerjoin(
+            models.EvtContProc, models.IdeEvento.id == models.EvtContProc.ide_evento_id
+        ).filter(
+            models.EvtContProc.id == None
+        ).all()
+        
+        if orphan_eventos:
+            logging.info(f"Found {len(orphan_eventos)} orphan IdeEvento records. Deleting them.")
+            for orphan in orphan_eventos:
+                logging.info(f"Deleting orphan IdeEvento ID: {orphan.id}")
+                db.delete(orphan)
+        
+        # Limpar ide_procs órfãos (sem evt_cont_procs associado)
+        orphan_procs = db.query(models.IdeProc).outerjoin(
+            models.EvtContProc, models.IdeProc.id == models.EvtContProc.ide_proc_id
+        ).filter(
+            models.EvtContProc.id == None
+        ).all()
+        
+        if orphan_procs:
+            logging.info(f"Found {len(orphan_procs)} orphan IdeProc records. Deleting them.")
+            for orphan in orphan_procs:
+                logging.info(f"Deleting orphan IdeProc ID: {orphan.id}")
+                db.delete(orphan)
+        
         db.commit()
         
         # Log de auditoria
@@ -1209,15 +1302,67 @@ def create_repos_webservice(data: schemas.ReposWebServiceCreate, db: Session = D
     db.refresh(db_repos)
     return db_repos
 
-@app.get("/repos-webservice/", response_model=List[schemas.ReposWebService])
+@app.get("/repos-webservice/")
 def list_repos_webservice(skip: int = 0, limit: int = 100, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
-    repos = db.query(models.ReposWebService).offset(skip).limit(limit).all()
-    return repos
+    from sqlalchemy.orm import joinedload
+    from sqlalchemy import and_
+    
+    # Query com JOIN para buscar perApurPgto da tabela evt_cont_procs
+    repos_query = db.query(
+        models.ReposWebService,
+        models.EvtContProc.perApurPgto
+    ).outerjoin(
+        models.EvtContProc,
+        and_(
+            models.EvtContProc.nrProcTrab == models.ReposWebService.processo,
+            models.ReposWebService.cpfTrab.in_(
+                db.query(models.IdeTrab.cpfTrab).filter(
+                    models.IdeTrab.evt_cont_proc_id == models.EvtContProc.id
+                )
+            )
+        )
+    ).options(joinedload(models.ReposWebService.retorno_s5501)).offset(skip).limit(limit).all()
+    
+    # Adicionar informação sobre existência de retorno S-5501 e período
+    result = []
+    for repo, per_apur_pgto in repos_query:
+        repo_dict = schemas.ReposWebService.model_validate(repo).model_dump()
+        repo_dict['tem_retorno_s5501'] = repo.retorno_s5501 is not None
+        repo_dict['per_apur_pgto'] = per_apur_pgto  # Adicionar período de apuração
+        result.append(repo_dict)
+    
+    return result
 
-@app.get("/repos-webservice/{cpf}", response_model=List[schemas.ReposWebService])
+@app.get("/repos-webservice/{cpf}")
 def get_repos_by_cpf(cpf: str, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
-    repos = db.query(models.ReposWebService).filter(models.ReposWebService.cpfTrab == cpf).all()
-    return repos
+    from sqlalchemy.orm import joinedload
+    from sqlalchemy import and_
+    
+    # Query com JOIN para buscar perApurPgto da tabela evt_cont_procs
+    repos_query = db.query(
+        models.ReposWebService,
+        models.EvtContProc.perApurPgto
+    ).outerjoin(
+        models.EvtContProc,
+        and_(
+            models.EvtContProc.nrProcTrab == models.ReposWebService.processo,
+            models.ReposWebService.cpfTrab.in_(
+                db.query(models.IdeTrab.cpfTrab).filter(
+                    models.IdeTrab.evt_cont_proc_id == models.EvtContProc.id
+                )
+            )
+        )
+    ).options(joinedload(models.ReposWebService.retorno_s5501)).filter(models.ReposWebService.cpfTrab == cpf).all()
+    
+    # Adicionar informação sobre existência de retorno S-5501 e período
+    result = []
+    for repo, per_apur_pgto in repos_query:
+        repo_dict = schemas.ReposWebService.model_validate(repo).model_dump()
+        repo_dict['tem_retorno_s5501'] = repo.retorno_s5501 is not None
+        repo_dict['per_apur_pgto'] = per_apur_pgto  # Adicionar período de apuração
+        result.append(repo_dict)
+    
+    return result
 
 @app.put("/repos-webservice/{id}", response_model=schemas.ReposWebService)
 def update_repos_webservice(id: int, data: schemas.ReposWebServiceCreate, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
@@ -1252,6 +1397,1880 @@ def delete_repos_webservice(id: int, db: Session = Depends(get_db), current_user
     db.delete(db_repos)
     db.commit()
     return {"message": "Registro excluído com sucesso"}
+
+# --- eSocial XML Endpoints ---
+
+@app.post("/api/esocial/s2501/generate")
+def generate_s2501_xml_endpoint(
+    cpf_trab: str = Form(...),
+    processo: str = Form(...),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Gera XML S-2501 a partir dos dados do banco de dados e salva no repositório.
+    
+    PARCELAMENTO:
+    - Se o trabalhador tem parcelamento (has_installment=True), gera um XML por parcela
+    - Usa tabelas info_crirfs_p e info_irs_p para dados parcelados
+    - 1ª parcela: inclui todos os grupos
+    - 2ª parcela em diante: inclui apenas grupos básicos e valores parcelados
+    
+    Se já existe envio com sucesso para o mesmo trabalhador/processo, gera como retificação (IndRetif=2)
+    e verifica se há alterações nos dados.
+    """
+    from .esocial.xml_generator import generate_s2501_xml_parcelado
+    from .esocial.xml_validator import validate_xml_structure
+    from .esocial.comparador_dados import comparar_dados_s2501
+    import os
+    
+    try:
+        # Verificar se já existe envio com sucesso para este trabalhador/processo
+        # Buscar último XML gerado (independente do status) para comparação
+        ultimo_xml = db.query(models.ReposWebService).filter(
+            models.ReposWebService.cpfTrab == cpf_trab,
+            models.ReposWebService.processo == processo
+        ).order_by(models.ReposWebService.dtenvio.desc()).first()
+        
+        # Buscar último envio bem-sucedido para o nrRecibo
+        envio_sucesso = db.query(models.ReposWebService).filter(
+            models.ReposWebService.cpfTrab == cpf_trab,
+            models.ReposWebService.processo == processo,
+            models.ReposWebService.status == 'S'  # S = Enviado com sucesso
+        ).order_by(models.ReposWebService.dtenvio.desc()).first()
+        
+        # Definir indicador de retificação e número do recibo
+        comparacao = None
+        if envio_sucesso:
+            ind_retif = "2"  # Retificação
+            nr_recibo = envio_sucesso.nrorecibo or ""
+            msg_tipo_base = f"XML de RETIFICAÇÃO"
+        else:
+            ind_retif = "1"  # Original
+            nr_recibo = ""
+            msg_tipo_base = "XML ORIGINAL"
+        
+        # Comparar dados com o último XML gerado (se existir) - apenas para 1ª parcela
+        if ultimo_xml and ultimo_xml.xml_path:
+            xml_anterior_path = os.path.join(
+                os.path.dirname(__file__),
+                "Repositorio_XML",
+                ultimo_xml.xml_path
+            )
+            
+            comparacao = comparar_dados_s2501(cpf_trab, processo, db, xml_anterior_path)
+            
+            # BLOQUEAR geração se não houver alterações
+            if not comparacao.get('tem_alteracoes', True):
+                raise HTTPException(
+                    status_code=400,
+                    detail={
+                        "erro": "Nenhuma alteração detectada nos dados",
+                        "mensagem": "⚠️ Não é possível gerar retificação sem alterações nos dados.",
+                        "resumo": comparacao.get('resumo', ''),
+                        "detalhes": comparacao.get('detalhes', {}),
+                        "ultimo_xml": ultimo_xml.dtenvio.strftime('%d/%m/%Y %H:%M') if ultimo_xml.dtenvio else 'N/A'
+                    }
+                )
+        
+        # Gerar XML(s) - pode ser um único ou múltiplos se houver parcelamento
+        xmls_gerados = generate_s2501_xml_parcelado(cpf_trab, processo, db, ind_retif, nr_recibo)
+        
+        # Buscar empregador para CNPJ
+        empregador = db.query(models.IdeEmpregador).first()
+        cnpj = empregador.nrinsc if empregador else ""
+        
+        # Processar cada XML gerado
+        registros_criados = []
+        arquivos_salvos = []
+        
+        for xml_string, dados_dict in xmls_gerados:
+            # Validar estrutura
+            validacao = validate_xml_structure(xml_string)
+            
+            if not validacao.get('valido'):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"XML gerado é inválido: {validacao.get('erro')}"
+                )
+            
+            # Criar nome do arquivo
+            timestamp = datetime.now().strftime('%Y%m%d_%H%M%S%f')  # Incluir microsegundos para diferenciar
+            cpf_limpo = ''.join(filter(str.isdigit, cpf_trab))
+            tipo_sufixo = "_RETIF" if ind_retif == "2" else ""
+            
+            # Adicionar número da parcela ao nome do arquivo se houver parcelamento
+            parcela_info = ""
+            if dados_dict.get('has_parcelamento') and dados_dict.get('nro_parcela'):
+                parcela_info = f"_P{dados_dict['nro_parcela']:02d}"
+            
+            filename = f"S2501_{cpf_limpo}_{processo.replace('/', '-')}{tipo_sufixo}{parcela_info}_{timestamp}.xml"
+            
+            # Caminho completo do arquivo
+            repo_dir = os.path.join(os.path.dirname(__file__), "Repositorio_XML")
+            os.makedirs(repo_dir, exist_ok=True)
+            file_path = os.path.join(repo_dir, filename)
+            
+            # Salvar arquivo XML
+            with open(file_path, 'w', encoding='utf-8') as f:
+                f.write(xml_string)
+            
+            arquivos_salvos.append(filename)
+            
+            # Definir mensagem específica para parcela
+            if dados_dict.get('has_parcelamento') and dados_dict.get('nro_parcela'):
+                msg_tipo = f"{msg_tipo_base} - Parcela {dados_dict['nro_parcela']} (Período: {dados_dict.get('per_apur_pgto', 'N/A')})"
+            else:
+                msg_tipo = f"{msg_tipo_base} gerado com sucesso"
+            
+            # Criar registro no banco
+            db_repos = models.ReposWebService(
+                cnpjEmpr=cnpj,
+                cpfTrab=cpf_trab,
+                processo=processo,
+                tipo='E',  # E = Envio
+                nrorecibo='',  # Será preenchido após envio
+                dtenvio=datetime.now(),
+                dtrecep=None,
+                status='G',  # G = Gerado, aguardando envio
+                ocorr=msg_tipo,
+                xml_path=filename,  # Nome do arquivo apenas
+                evento_id=dados_dict.get('evento_id')
+            )
+            db.add(db_repos)
+            db.flush()  # Para obter o ID
+            
+            registros_criados.append({
+                "id": db_repos.id,
+                "filename": filename,
+                "evento_id": dados_dict.get('evento_id'),
+                "nro_parcela": dados_dict.get('nro_parcela'),
+                "per_apur_pgto": dados_dict.get('per_apur_pgto'),
+                "message": msg_tipo
+            })
+        
+        db.commit()
+        
+        # Preparar resposta
+        primeiro_xml, primeiro_dados = xmls_gerados[0]
+        
+        response = {
+            "success": True,
+            "message": f"{msg_tipo_base} - {len(xmls_gerados)} arquivo(s) gerado(s)",
+            "ind_retif": ind_retif,
+            "tipo": "Retificação" if ind_retif == "2" else "Original",
+            "total_arquivos": len(xmls_gerados),
+            "has_parcelamento": primeiro_dados.get('has_parcelamento', False),
+            "arquivos": registros_criados,
+            "xml_preview": primeiro_xml[:500] + "..." if len(primeiro_xml) > 500 else primeiro_xml,
+            "validacao": validacao
+        }
+        
+        # Incluir informações de comparação se for retificação
+        if comparacao:
+            response["comparacao"] = {
+                "tem_alteracoes": comparacao.get('tem_alteracoes', True),
+                "resumo": comparacao.get('resumo', ''),
+                "diferencas": comparacao.get('diferencas', []),
+                "detalhes": comparacao.get('detalhes', {}),
+                "ultimo_envio": comparacao.get('detalhes', {}).get('ultimo_envio', 'N/A'),
+                "aviso": "⚠️ ATENÇÃO: Nenhuma alteração detectada nos dados!" if not comparacao.get('tem_alteracoes') else None
+            }
+        
+        return response
+        
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        logging.error(f"Erro ao gerar XML S-2501: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao gerar XML: {str(e)}")
+
+
+@app.post("/api/esocial/s3500/generate")
+def generate_s3500_xml_endpoint(
+    tp_evento: str = Form(...),
+    nr_rec_evt: str = Form(...),
+    nr_proc_trab: str = Form(...),
+    cpf_trab: str = Form(None),
+    per_apur_pgto: str = Form(None),
+    ide_seq_proc: str = Form(None),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Gera XML S-3500 - Exclusão de Eventos - Processo Trabalhista
+    
+    Parâmetros:
+    - tp_evento: Tipo de evento a excluir (S-2500, S-2501 ou S-2555)
+    - nr_rec_evt: Número do recibo do evento a ser excluído
+    - nr_proc_trab: Número do processo trabalhista
+    - cpf_trab: CPF do trabalhador (obrigatório para S-2500)
+    - per_apur_pgto: Período de apuração YYYY-MM (obrigatório para S-2501 e S-2555)
+    - ide_seq_proc: Identificador sequencial (opcional para S-2501)
+    """
+    from esocial.xml_generator import generate_s3500_xml
+    from esocial.xml_validator import validate_xml_structure
+    import os
+    from datetime import datetime
+    
+    try:
+        # Gerar XML S-3500
+        xml_string, dados = generate_s3500_xml(
+            tp_evento=tp_evento,
+            nr_rec_evt=nr_rec_evt,
+            nr_proc_trab=nr_proc_trab,
+            cpf_trab=cpf_trab,
+            per_apur_pgto=per_apur_pgto,
+            ide_seq_proc=ide_seq_proc,
+            db=db
+        )
+        
+        # Validar estrutura do XML
+        validation_result = validate_xml_structure(xml_string)
+        
+        # Criar diretório para repositório de XMLs se não existir
+        repo_dir = os.path.join(os.path.dirname(__file__), "Repositorio_XML")
+        os.makedirs(repo_dir, exist_ok=True)
+        
+        # Nome do arquivo XML
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"s3500_exclusao_{tp_evento.replace('-', '')}_{nr_proc_trab}_{timestamp}.xml"
+        file_path = os.path.join(repo_dir, filename)
+        
+        # Salvar XML em arquivo
+        with open(file_path, 'w', encoding='utf-8') as f:
+            f.write(xml_string)
+        
+        # Buscar CNPJ do empregador
+        empregador = db.query(models.IdeEmpregador).first()
+        cnpj_empregador = empregador.nrinsc if empregador else None
+        
+        # Registrar no banco de dados
+        db_repos = models.ReposWebService(
+            cnpjEmpr=cnpj_empregador,
+            cpfTrab=cpf_trab if cpf_trab else "",
+            processo=nr_proc_trab,
+            dtenvio=datetime.now(),
+            tipo="D",  # D = Exclusão (Deletion)
+            xml_path=filename,
+            status="G",  # G = Gerado, aguardando envio
+            ocorr=f"Exclusão de evento {tp_evento} - Recibo: {nr_rec_evt}"
+        )
+        db.add(db_repos)
+        db.commit()
+        db.refresh(db_repos)
+        
+        # Preparar resposta
+        response = {
+            "success": True,
+            "message": f"XML S-3500 gerado com sucesso para exclusão do evento {tp_evento}",
+            "record_id": db_repos.id,
+            "evento_id": dados.get("evento_id"),
+            "xml_path": filename,
+            "validacao": validation_result,
+            "dados": {
+                "tp_evento": tp_evento,
+                "nr_rec_evt": nr_rec_evt,
+                "nr_proc_trab": nr_proc_trab,
+                "cpf_trab": cpf_trab,
+                "per_apur_pgto": per_apur_pgto,
+                "ide_seq_proc": ide_seq_proc
+            }
+        }
+        
+        return response
+        
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logging.error(f"Erro ao gerar XML S-3500: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao gerar XML: {str(e)}")
+
+
+@app.post("/api/esocial/s2555/generate")
+def generate_s2555_xml_endpoint(
+    cpf_trab: str = Form(...),
+    processo: str = Form(...),
+    per_apur_pgto: str = Form(...),
+    tp_insc: str = Form(...),
+    nr_insc: str = Form(...),
+    tp_amb: str = Form('2'),  # Padrão: Homologação
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Gera XML S-2555 - Solicitação de Consolidação das Informações 
+    de Tributos Decorrentes de Processo Trabalhista
+    
+    Parâmetros:
+    - cpf_trab: CPF do trabalhador
+    - processo: Número do processo trabalhista
+    - per_apur_pgto: Período de apuração do pagamento (AAAA-MM)
+    - tp_insc: Tipo de inscrição do empregador (1=CNPJ, 2=CPF)
+    - nr_insc: Número de inscrição do empregador
+    - tp_amb: Tipo de ambiente (1=Produção, 2=Homologação)
+    """
+    from esocial.s2555_generator import S2555Generator
+    from .esocial.certificate_manager import CertificateManager
+    import os
+    from datetime import datetime
+    
+    try:
+        # Criar gerador
+        generator = S2555Generator()
+        
+        # Preparar dados
+        dados = {
+            'cpf_trab': cpf_trab,
+            'processo': processo,
+            'per_apur_pgto': per_apur_pgto,
+            'tp_insc': tp_insc,
+            'nr_insc': nr_insc,
+            'tp_amb': tp_amb
+        }
+        
+        # Validar dados
+        valido, erro = generator.validar_dados(dados)
+        if not valido:
+            raise HTTPException(status_code=400, detail=erro)
+        
+        # Gerar XML
+        xml_content = generator.gerar_xml(dados)
+        
+        # Salvar XML
+        xml_path = generator.salvar_xml(xml_content, cpf_trab, processo)
+        
+        # Buscar certificado ativo para assinatura
+        certificado = db.query(models.Certificado).filter(
+            models.Certificado.ativo == True
+        ).first()
+        
+        xml_assinado_path = None
+        if certificado:
+            try:
+                # Assinar XML
+                cert_manager = CertificateManager()
+                senha_certificado = cert_manager.decrypt_password(certificado.senha_encrypted)
+                
+                xml_assinado_path = cert_manager.assinar_xml(
+                    xml_path,
+                    certificado.arquivo_path,
+                    senha_certificado
+                )
+                
+                logging.info(f"XML S-2555 assinado com sucesso: {xml_assinado_path}")
+            except Exception as e:
+                logging.warning(f"Erro ao assinar XML S-2555: {e}")
+        
+        # Registrar no banco de dados
+        db_repos = models.ReposWebService(
+            cnpjEmpr=nr_insc if tp_insc == '1' else None,
+            cpfTrab=cpf_trab,
+            processo=processo,
+            dtenvio=datetime.now(),
+            tipo="C",  # C = Consolidação
+            xml_path=os.path.basename(xml_assinado_path if xml_assinado_path else xml_path),
+            status="G",  # G = Gerado, aguardando envio
+            ocorr=f"Solicitação de consolidação S-2555 - Período: {per_apur_pgto}"
+        )
+        db.add(db_repos)
+        db.commit()
+        db.refresh(db_repos)
+        
+        # Preparar resposta
+        response = {
+            "success": True,
+            "message": "XML S-2555 gerado com sucesso",
+            "record_id": db_repos.id,
+            "xml_path": os.path.basename(xml_path),
+            "xml_assinado_path": os.path.basename(xml_assinado_path) if xml_assinado_path else None,
+            "assinado": xml_assinado_path is not None,
+            "dados": {
+                "cpf_trab": cpf_trab,
+                "processo": processo,
+                "per_apur_pgto": per_apur_pgto,
+                "tp_insc": tp_insc,
+                "nr_insc": nr_insc,
+                "tp_amb": tp_amb
+            }
+        }
+        
+        return response
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao gerar XML S-2555: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao gerar XML: {str(e)}")
+
+
+@app.get("/api/esocial/download/{record_id}")
+def download_xml_file(
+    record_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Faz download do arquivo XML associado a um registro
+    """
+    from fastapi.responses import FileResponse
+    import os
+    
+    # Buscar registro
+    db_repos = db.query(models.ReposWebService).filter(
+        models.ReposWebService.id == record_id
+    ).first()
+    
+    if not db_repos:
+        raise HTTPException(status_code=404, detail="Registro não encontrado")
+    
+    if not db_repos.xml_path:
+        raise HTTPException(status_code=404, detail="Arquivo XML não encontrado para este registro")
+    
+    # Caminho completo do arquivo
+    repo_dir = os.path.join(os.path.dirname(__file__), "Repositorio_XML")
+    file_path = os.path.join(repo_dir, db_repos.xml_path)
+    
+    if not os.path.exists(file_path):
+        raise HTTPException(status_code=404, detail="Arquivo XML não existe no disco")
+    
+    return FileResponse(
+        path=file_path,
+        filename=db_repos.xml_path,
+        media_type='application/xml'
+    )
+
+
+@app.get("/api/esocial/preview/{record_id}")
+def preview_xml_file(
+    record_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Retorna o conteúdo do arquivo XML para preview
+    """
+    from fastapi.responses import Response
+    import os
+    
+    # Buscar registro
+    db_repos = db.query(models.ReposWebService).filter(
+        models.ReposWebService.id == record_id
+    ).first()
+    
+    if not db_repos:
+        raise HTTPException(status_code=404, detail="Registro não encontrado")
+    
+    if not db_repos.xml_path:
+        raise HTTPException(status_code=404, detail="Arquivo XML não encontrado para este registro")
+    
+    # Caminho completo do arquivo
+    repo_dir = os.path.join(os.path.dirname(__file__), "Repositorio_XML")
+    file_path = os.path.join(repo_dir, db_repos.xml_path)
+    
+    if not os.path.exists(file_path):
+        raise HTTPException(status_code=404, detail="Arquivo XML não existe no disco")
+    
+    # Ler conteúdo do arquivo
+    with open(file_path, 'r', encoding='utf-8') as f:
+        xml_content = f.read()
+    
+    return Response(content=xml_content, media_type="application/xml")
+
+
+@app.get("/api/workers")
+def get_workers(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    """
+    Lista todos os trabalhadores disponíveis para geração de XML
+    """
+    try:
+        workers = db.query(models.IdeTrab).all()
+        return [{"cpfTrab": w.cpfTrab, "observacao": w.observacao} for w in workers]
+    except Exception as e:
+        logging.error(f"Erro ao buscar trabalhadores: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao buscar trabalhadores: {str(e)}")
+
+
+@app.get("/api/processes")
+def get_processes(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    """
+    Lista todos os processos disponíveis
+    """
+    try:
+        processes = db.query(models.IdeProc).all()
+        return [{"nrProc": p.nrProc, "tpProc": p.tpProc} for p in processes]
+    except Exception as e:
+        logging.error(f"Erro ao buscar processos: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao buscar processos: {str(e)}")
+
+
+@app.get("/api/processes/cpf/{cpf}")
+def get_processes_by_cpf(cpf: str, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    """
+    Lista todos os processos vinculados a um CPF específico
+    """
+    try:
+        # Buscar ide_trabs deste CPF
+        ide_trabs = db.query(models.IdeTrab).filter(models.IdeTrab.cpfTrab == cpf).all()
+        
+        if not ide_trabs:
+            return []
+        
+        # Pegar os evt_cont_proc_id únicos
+        evt_cont_proc_ids = list(set([t.evt_cont_proc_id for t in ide_trabs if t.evt_cont_proc_id]))
+        
+        if not evt_cont_proc_ids:
+            return []
+        
+        # Buscar os processos vinculados
+        processos = db.query(models.EvtContProc).filter(
+            models.EvtContProc.id.in_(evt_cont_proc_ids)
+        ).all()
+        
+        # Retornar processos únicos
+        processos_unicos = {}
+        for p in processos:
+            if p.nrProcTrab and p.nrProcTrab not in processos_unicos:
+                processos_unicos[p.nrProcTrab] = {
+                    "nrProc": p.nrProcTrab,
+                    "tpProc": p.tpProc
+                }
+        
+        return list(processos_unicos.values())
+    except Exception as e:
+        logging.error(f"Erro ao buscar processos do CPF {cpf}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao buscar processos: {str(e)}")
+
+
+
+# --- Certificados Digitais Endpoints ---
+
+@app.post("/api/certificado/upload")
+async def upload_certificado(
+    file: UploadFile = File(...),
+    senha: str = Form(...),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Upload e validação de certificado digital A1
+    """
+    try:
+        # Validar extensão
+        if not file.filename.endswith('.pfx'):
+            raise HTTPException(status_code=400, detail="Apenas arquivos .pfx são aceitos")
+        
+        # Ler conteúdo do arquivo
+        pfx_data = await file.read()
+        
+        # Validar certificado
+        cert_info = CertificateManager.validate_pfx(pfx_data, senha)
+        
+        # Verificar se já existe certificado com mesmo número de série
+        existing = db.query(models.Certificado).filter(
+            models.Certificado.numero_serie == cert_info["numero_serie"]
+        ).first()
+        
+        if existing:
+            raise HTTPException(
+                status_code=400, 
+                detail="Certificado já cadastrado no sistema"
+            )
+        
+        # Salvar arquivo
+        filepath = CertificateManager.save_certificate(
+            pfx_data, 
+            cert_info["cnpj"], 
+            cert_info["numero_serie"]
+        )
+        
+        # Desativar certificados anteriores do mesmo CNPJ
+        db.query(models.Certificado).filter(
+            models.Certificado.cnpj == cert_info["cnpj"],
+            models.Certificado.ativo == True
+        ).update({"ativo": False})
+        
+        # Salvar no banco
+        certificado = models.Certificado(
+            cnpj=cert_info["cnpj"],
+            nome_titular=cert_info["nome_titular"],
+            arquivo_path=filepath,
+            senha_hash=CertificateManager.hash_password(senha),  # Manter para compatibilidade
+            senha_encrypted=CertificateManager.encrypt_password(senha),  # Nova forma segura
+            validade=cert_info["validade"],
+            emissor=cert_info["emissor"],
+            numero_serie=cert_info["numero_serie"],
+            ativo=True,
+            upload_por=current_user.username
+        )
+        
+        db.add(certificado)
+        db.commit()
+        db.refresh(certificado)
+        
+        return {
+            "success": True,
+            "message": "Certificado enviado e validado com sucesso",
+            "certificado": {
+                "id": certificado.id,
+                "cnpj": certificado.cnpj,
+                "nome_titular": certificado.nome_titular,
+                "validade": certificado.validade.strftime("%d/%m/%Y"),
+                "emissor": certificado.emissor,
+                "numero_serie": certificado.numero_serie
+            }
+        }
+        
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logging.error(f"Erro ao fazer upload de certificado: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao processar certificado: {str(e)}")
+
+
+@app.get("/api/certificado/ativo")
+def get_certificado_ativo(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Retorna informações do certificado ativo
+    """
+    try:
+        # Buscar empregador do usuário
+        empregador = db.query(models.IdeEmpregador).first()
+        if not empregador:
+            return {"success": False, "message": "Empregador não encontrado"}
+        
+        # Buscar certificado ativo (primeiro por CNPJ, se não encontrar busca qualquer ativo)
+        certificado = db.query(models.Certificado).filter(
+            models.Certificado.cnpj == empregador.nrinsc,
+            models.Certificado.ativo == True
+        ).first()
+        
+        # Se não encontrou por CNPJ, busca qualquer certificado ativo
+        if not certificado:
+            certificado = db.query(models.Certificado).filter(
+                models.Certificado.ativo == True
+            ).first()
+        
+        if not certificado:
+            return {"success": False, "message": "Nenhum certificado ativo encontrado"}
+        
+        # Verificar se está vencido
+        dias_restantes = (certificado.validade - datetime.now()).days
+        
+        return {
+            "success": True,
+            "certificado": {
+                "id": certificado.id,
+                "cnpj": certificado.cnpj,
+                "nome_titular": certificado.nome_titular,
+                "validade": certificado.validade.strftime("%d/%m/%Y"),
+                "emissor": certificado.emissor,
+                "dias_restantes": dias_restantes,
+                "vencido": dias_restantes < 0,
+                "upload_em": certificado.upload_em.strftime("%d/%m/%Y %H:%M"),
+                "upload_por": certificado.upload_por
+            }
+        }
+        
+    except Exception as e:
+        logging.error(f"Erro ao buscar certificado: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.delete("/api/certificado/{certificado_id}")
+def delete_certificado(
+    certificado_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Remove certificado do sistema
+    """
+    try:
+        certificado = db.query(models.Certificado).filter(
+            models.Certificado.id == certificado_id
+        ).first()
+        
+        if not certificado:
+            raise HTTPException(status_code=404, detail="Certificado não encontrado")
+        
+        # Remover arquivo do disco
+        if os.path.exists(certificado.arquivo_path):
+            os.remove(certificado.arquivo_path)
+        
+        # Remover do banco
+        db.delete(certificado)
+        db.commit()
+        
+        return {"success": True, "message": "Certificado removido com sucesso"}
+        
+    except Exception as e:
+        logging.error(f"Erro ao remover certificado: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/esocial/assinar/{record_id}")
+def assinar_xml(
+    record_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Assina digitalmente um XML gerado (usa senha armazenada no certificado)
+    """
+    try:
+        from esocial.xml_signer import XMLSignatureManager
+        
+        # Buscar registro
+        record = db.query(models.ReposWebService).filter(
+            models.ReposWebService.id == record_id
+        ).first()
+        
+        if not record:
+            raise HTTPException(status_code=404, detail="Registro não encontrado")
+        
+        if not record.xml_path:
+            raise HTTPException(status_code=400, detail="XML não foi gerado para este registro")
+        
+        # Verificar se já está assinado
+        xml_full_path = os.path.join(
+            os.path.dirname(__file__), 
+            "Repositorio_XML", 
+            record.xml_path
+        )
+        
+        if "_ASSINADO" in record.xml_path:
+            raise HTTPException(status_code=400, detail="Este XML já está assinado")
+        
+        if not os.path.exists(xml_full_path):
+            raise HTTPException(status_code=404, detail="Arquivo XML não encontrado no disco")
+        
+        # Buscar certificado ativo (aceita qualquer certificado ativo)
+        certificado = db.query(models.Certificado).filter(
+            models.Certificado.ativo == True
+        ).first()
+        
+        if not certificado:
+            raise HTTPException(
+                status_code=404, 
+                detail="Nenhum certificado digital ativo encontrado. Faça o upload de um certificado primeiro."
+            )
+        
+        # Verificar validade do certificado
+        if certificado.validade < datetime.now():
+            raise HTTPException(
+                status_code=400, 
+                detail=f"Certificado vencido em {certificado.validade.strftime('%d/%m/%Y')}"
+            )
+        
+        # Recuperar senha do certificado
+        if not certificado.senha_encrypted:
+            raise HTTPException(
+                status_code=400,
+                detail="Certificado sem senha armazenada. Faça upload novamente do certificado."
+            )
+        
+        try:
+            senha_certificado = CertificateManager.decrypt_password(certificado.senha_encrypted)
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Erro ao recuperar senha do certificado: {str(e)}"
+            )
+        
+        # Assinar XML
+        try:
+            signed_xml_path = XMLSignatureManager.sign_xml(
+                xml_full_path,
+                certificado.arquivo_path,
+                senha_certificado
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        
+        # Atualizar registro com XML assinado
+        signed_filename = os.path.basename(signed_xml_path)
+        record.xml_path = signed_filename
+        record.status = 'A'  # A = Assinado
+        record.ocorr = 'XML assinado digitalmente com sucesso'
+        
+        db.commit()
+        
+        return {
+            "success": True,
+            "message": "XML assinado com sucesso",
+            "xml_assinado": signed_filename,
+            "record_id": record.id
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao assinar XML: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao assinar XML: {str(e)}")
+
+
+@app.get("/api/esocial/verificar-assinatura/{record_id}")
+def verificar_assinatura(
+    record_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Verifica se um XML está assinado digitalmente
+    """
+    try:
+        from esocial.xml_signer import XMLSignatureManager
+        
+        # Buscar registro
+        record = db.query(models.ReposWebService).filter(
+            models.ReposWebService.id == record_id
+        ).first()
+        
+        if not record or not record.xml_path:
+            raise HTTPException(status_code=404, detail="XML não encontrado")
+        
+        # Caminho completo do XML
+        xml_full_path = os.path.join(
+            os.path.dirname(__file__), 
+            "Repositorio_XML", 
+            record.xml_path
+        )
+        
+        if not os.path.exists(xml_full_path):
+            raise HTTPException(status_code=404, detail="Arquivo XML não encontrado no disco")
+        
+        # Obter informações da assinatura
+        signature_info = XMLSignatureManager.get_signature_info(xml_full_path)
+        
+        return {
+            "success": True,
+            "assinado": signature_info.get("assinado", False),
+            "detalhes": signature_info
+        }
+        
+    except Exception as e:
+        logging.error(f"Erro ao verificar assinatura: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/esocial/retorno/{record_id}")
+async def visualizar_retorno_esocial(
+    record_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Visualiza arquivo de retorno do eSocial
+    
+    Args:
+        record_id: ID do registro ReposWebService
+    """
+    try:
+        # Buscar registro
+        record = db.query(models.ReposWebService).filter(
+            models.ReposWebService.id == record_id
+        ).first()
+        
+        if not record:
+            raise HTTPException(status_code=404, detail="Registro não encontrado")
+        
+        if not record.xml_path:
+            raise HTTPException(status_code=400, detail="Registro não possui XML gerado")
+        
+        # Procurar arquivo de retorno no diretório
+        xml_dir = os.path.join(os.path.dirname(__file__), "Repositorio_XML")
+        base_name = record.xml_path.replace('.xml', '').replace('_ASSINADO', '')
+        
+        # Listar arquivos de retorno
+        import glob
+        retorno_pattern = os.path.join(xml_dir, f"{base_name}_RETORNO_*.xml")
+        retorno_files = glob.glob(retorno_pattern)
+        
+        if not retorno_files:
+            raise HTTPException(
+                status_code=404, 
+                detail="Nenhum arquivo de retorno encontrado. O XML pode não ter sido enviado ainda."
+            )
+        
+        # Pegar o arquivo mais recente
+        retorno_file = max(retorno_files, key=os.path.getctime)
+        
+        # Ler conteúdo do arquivo
+        with open(retorno_file, 'r', encoding='utf-8') as f:
+            retorno_xml = f.read()
+        
+        # Parsear informações importantes do retorno
+        from lxml import etree
+        try:
+            xml_tree = etree.fromstring(retorno_xml.encode('utf-8'))
+            
+            # Extrair informações principais
+            codigo_resposta = xml_tree.xpath('//*[local-name()="cdResposta"]/text()')
+            descricao = xml_tree.xpath('//*[local-name()="descResposta"]/text()')
+            protocolo = xml_tree.xpath('//*[local-name()="nrProtocolo"]/text()')
+            dh_recepcao = xml_tree.xpath('//*[local-name()="dhRecepcao"]/text()')
+            
+            # Extrair ocorrências (erros/avisos)
+            ocorrencias = []
+            for ocorr in xml_tree.xpath('//*[local-name()="ocorrencia"]'):
+                codigo = ocorr.xpath('.//*[local-name()="codigo"]/text()')
+                desc = ocorr.xpath('.//*[local-name()="descricao"]/text()')
+                tipo = ocorr.xpath('.//*[local-name()="tipo"]/text()')
+                localizacao = ocorr.xpath('.//*[local-name()="localizacao"]/text()')
+                
+                ocorrencias.append({
+                    'codigo': codigo[0] if codigo else None,
+                    'descricao': desc[0] if desc else None,
+                    'tipo': tipo[0] if tipo else None,
+                    'localizacao': localizacao[0] if localizacao else None
+                })
+            
+            info = {
+                'codigo_resposta': codigo_resposta[0] if codigo_resposta else None,
+                'descricao': descricao[0] if descricao else None,
+                'protocolo': protocolo[0] if protocolo else None,
+                'dh_recepcao': dh_recepcao[0] if dh_recepcao else None,
+                'ocorrencias': ocorrencias if ocorrencias else None
+            }
+        except:
+            info = None
+        
+        return {
+            "success": True,
+            "arquivo": os.path.basename(retorno_file),
+            "conteudo": retorno_xml,
+            "informacoes": info
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao visualizar retorno: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/esocial/retorno/download/{record_id}")
+async def download_retorno_esocial(
+    record_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Faz download do arquivo de retorno do eSocial
+    
+    Args:
+        record_id: ID do registro ReposWebService
+    """
+    from fastapi.responses import FileResponse
+    
+    try:
+        # Buscar registro
+        record = db.query(models.ReposWebService).filter(
+            models.ReposWebService.id == record_id
+        ).first()
+        
+        if not record:
+            raise HTTPException(status_code=404, detail="Registro não encontrado")
+        
+        if not record.xml_path:
+            raise HTTPException(status_code=400, detail="Registro não possui XML gerado")
+        
+        # Procurar arquivo de retorno no diretório
+        xml_dir = os.path.join(os.path.dirname(__file__), "Repositorio_XML")
+        base_name = record.xml_path.replace('.xml', '').replace('_ASSINADO', '')
+        
+        # Listar arquivos de retorno
+        import glob
+        retorno_pattern = os.path.join(xml_dir, f"{base_name}_RETORNO_*.xml")
+        retorno_files = glob.glob(retorno_pattern)
+        
+        if not retorno_files:
+            raise HTTPException(
+                status_code=404, 
+                detail="Nenhum arquivo de retorno encontrado. O XML pode não ter sido enviado ainda."
+            )
+        
+        # Pegar o arquivo mais recente
+        retorno_file = max(retorno_files, key=os.path.getctime)
+        
+        return FileResponse(
+            path=retorno_file,
+            filename=os.path.basename(retorno_file),
+            media_type='application/xml'
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao fazer download do retorno: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==================== ENDPOINTS S-5501 (Retorno de Tributos) ====================
+
+@app.post("/api/esocial/s5501/processar/{record_id}")
+async def processar_retorno_s5501(
+    record_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Processa arquivo de retorno S-5501 e salva no banco
+    
+    Args:
+        record_id: ID do registro ReposWebService que originou o retorno
+    """
+    try:
+        import glob
+        from esocial.s5501_parser import S5501Parser
+        
+        # Buscar registro original
+        record = db.query(models.ReposWebService).filter(
+            models.ReposWebService.id == record_id
+        ).first()
+        
+        if not record:
+            raise HTTPException(status_code=404, detail="Registro não encontrado")
+        
+        # Procurar arquivo de retorno S-5501
+        xml_dir = os.path.join(os.path.dirname(__file__), "Repositorio_XML")
+        base_name = record.xml_path.replace('.xml', '').replace('_ASSINADO', '')
+        
+        # Procurar APENAS arquivos S5501 (não os retornos de protocolo)
+        retorno_pattern = os.path.join(xml_dir, f"{base_name}_RETORNO_S5501_*.xml")
+        retorno_files = glob.glob(retorno_pattern)
+        
+        if not retorno_files:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Arquivo de retorno S-5501 não encontrado.\n\nO sistema procura por arquivos com padrão:\n{base_name}_RETORNO_S5501_*.xml\n\nVerifique se:\n1. O arquivo S-5501 foi baixado do portal eSocial\n2. O arquivo está no diretório Repositorio_XML/\n3. O nome do arquivo segue o padrão correto\n\nNota: Os arquivos de protocolo (RETORNO_1.1.*) não são arquivos S-5501."
+            )
+        
+        # Pegar arquivo mais recente
+        retorno_file = max(retorno_files, key=os.path.getctime)
+        
+        # Ler e parsear XML
+        with open(retorno_file, 'r', encoding='utf-8') as f:
+            xml_content = f.read()
+        
+        parser = S5501Parser(xml_content)
+        dados = parser.parse()
+        resumo = parser.get_resumo()
+        
+        # Verificar se já existe retorno processado para este registro
+        retorno_existente = db.query(models.RetornoS5501).filter(
+            models.RetornoS5501.repos_webservice_id == record_id
+        ).first()
+        
+        if retorno_existente:
+            # Deletar retorno existente (cascade deleta os relacionamentos)
+            db.delete(retorno_existente)
+            db.commit()
+        
+        # Criar novo retorno
+        novo_retorno = models.RetornoS5501(
+            repos_webservice_id=record_id,
+            nr_rec_arq_base=resumo['nr_rec_arq_base'],
+            tp_insc=dados['ide_empregador']['tp_insc'],
+            nr_insc=dados['ide_empregador']['nr_insc'],
+            nr_proc_trab=resumo['nr_proc_trab'],
+            per_apur=resumo['per_apur'],
+            total_periodos=resumo['total_periodos'],
+            total_contribuicoes=resumo['total_contribuicoes'],
+            total_irrf=resumo['total_irrf'],
+            valor_total_contrib=resumo['valor_total_contrib'],
+            valor_total_irrf=resumo['valor_total_irrf'],
+            valor_total_geral=resumo['valor_total_geral'],
+            xml_path=os.path.basename(retorno_file),
+            dt_processamento=datetime.now()
+        )
+        
+        db.add(novo_retorno)
+        db.flush()  # Para obter o ID
+        
+        # Salvar tributos por período
+        for info_trib in dados['ide_proc']['info_tributos']:
+            tributo = models.RetornoS5501Tributo(
+                retorno_s5501_id=novo_retorno.id,
+                per_ref=info_trib['per_ref']
+            )
+            db.add(tributo)
+            db.flush()
+            
+            # Salvar contribuições
+            for contrib in info_trib['info_cr_contrib']:
+                db_contrib = models.RetornoS5501Contrib(
+                    tributo_id=tributo.id,
+                    tp_cr=contrib['tp_cr'],
+                    vr_cr=float(contrib['vr_cr'])
+                )
+                db.add(db_contrib)
+        
+        # Salvar IRRF global (fora dos períodos)
+        for irrf in dados['ide_proc']['info_cr_irrf']:
+            db_irrf = models.RetornoS5501IRRF(
+                retorno_s5501_id=novo_retorno.id,
+                tp_cr=irrf['tp_cr'],
+                vr_cr=float(irrf['vr_cr']),
+                vr_juros_mora=float(irrf.get('vr_juros_mora', 0)),
+                vr_juros_mora_13=float(irrf.get('vr_juros_mora_13', 0)),
+                vr_prev_oficial=float(irrf.get('vr_prev_oficial', 0)),
+                vr_prev_oficial_13=float(irrf.get('vr_prev_oficial_13', 0)),
+                vr_rend_trib=float(irrf.get('vr_rend_trib', 0)),
+                desc_rra=irrf.get('desc_rra'),
+                qtd_meses_rra=irrf.get('qtd_meses_rra'),
+                vlr_desp_advogados=float(irrf.get('vlr_desp_advogados', 0)),
+                vlr_desp_custas=float(irrf.get('vlr_desp_custas', 0))
+            )
+            db.add(db_irrf)
+        
+        db.commit()
+        db.refresh(novo_retorno)
+        
+        return {
+            "success": True,
+            "message": "Retorno S-5501 processado com sucesso",
+            "retorno_id": novo_retorno.id,
+            "arquivo": os.path.basename(retorno_file),
+            "resumo": resumo
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao processar retorno S-5501: {e}", exc_info=True)
+        db.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/esocial/s5501/baixar-automatico/{record_id}")
+async def baixar_retorno_s5501_automatico(
+    record_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Consulta o eSocial e baixa automaticamente o retorno S-5501
+    
+    Args:
+        record_id: ID do registro ReposWebService que originou o envio
+    """
+    try:
+        # Buscar registro original
+        record = db.query(models.ReposWebService).filter(
+            models.ReposWebService.id == record_id
+        ).first()
+        
+        if not record:
+            raise HTTPException(status_code=404, detail="Registro não encontrado")
+        
+        if not record.protocolo:
+            raise HTTPException(
+                status_code=400, 
+                detail="Registro não possui protocolo. O envio ao eSocial foi bem-sucedido?"
+            )
+        
+        # Buscar certificado
+        certificado = db.query(models.Certificado).filter(
+            models.Certificado.ativo == True
+        ).first()
+        
+        if not certificado:
+            raise HTTPException(
+                status_code=400,
+                detail="Nenhum certificado ativo encontrado no sistema"
+            )
+        
+        # Caminho do certificado
+        cert_path = os.path.join("certificados", certificado.arquivo_path)
+        if not os.path.exists(cert_path):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Arquivo de certificado não encontrado: {cert_path}"
+            )
+        
+        # Descriptografar senha do certificado
+        from .esocial.certificate_manager import CertificateManager
+        try:
+            senha_certificado = CertificateManager.decrypt_password(certificado.senha_encrypted)
+        except:
+            # Fallback para senha não criptografada (compatibilidade)
+            senha_certificado = certificado.senha_encrypted if certificado.senha_encrypted else certificado.senha_hash
+        
+        # Caminho do XML original
+        xml_path = os.path.join("Repositorio_XML", record.xml_path)
+        if not os.path.exists(xml_path):
+            raise HTTPException(
+                status_code=400,
+                detail=f"XML original não encontrado: {xml_path}"
+            )
+        
+        # Buscar dados do empregador
+        empregador = db.query(models.IdeEmpregador).first()
+        if not empregador:
+            raise HTTPException(status_code=400, detail="Dados do empregador não encontrados")
+        
+        # Consultar e baixar S-5501
+        from esocial.esocial_client import ESocialClient
+        
+        client = ESocialClient(ambiente=ESOCIAL_AMBIENTE)  # Ambiente via config.py
+        
+        resultado = client.consultar_e_baixar_s5501(
+            protocolo=record.protocolo,
+            xml_original_path=xml_path,
+            cert_path=cert_path,
+            cert_password=senha_certificado,
+            tp_insc_empregador='1',
+            nr_insc_empregador=empregador.nrinsc
+        )
+        
+        if not resultado['sucesso']:
+            # Verificar se foi rejeitado
+            if resultado.get('rejeitado'):
+                # Formatar ocorrências para exibição
+                ocorrencias_texto = ""
+                if resultado.get('ocorrencias'):
+                    ocorrencias_texto = "\n".join([
+                        f"• Tipo {oc['tipo']} - Código {oc['codigo']}: {oc['descricao'][:200]}"
+                        for oc in resultado['ocorrencias']
+                    ])
+                
+                # Atualizar status para RJ (Rejeitado) e salvar detalhes
+                record.status = 'RJ'
+                mensagem_ocorr = f"❌ REJEITADO - {resultado.get('detalhes', 'Verifique portal eSocial')}"
+                if ocorrencias_texto:
+                    mensagem_ocorr += f"\n\nOCORRÊNCIAS:\n{ocorrencias_texto}"
+                
+                record.ocorr = mensagem_ocorr[:2000]  # Limitar tamanho
+                db.commit()
+                
+                return {
+                    "success": False,
+                    "message": "❌ Lote rejeitado pelo eSocial",
+                    "detalhes": resultado.get('detalhes'),
+                    "ocorrencias": resultado.get('ocorrencias', []),
+                    "rejeitado": True
+                }
+            
+            # Verificar se é processamento em andamento
+            if resultado.get('processando') == '201':
+                # Lote processado mas S-5501 ainda não disponível
+                avisos_texto = ""
+                if resultado.get('avisos'):
+                    avisos_texto = " (com avisos)"
+                
+                # Atualizar campo ocorr com status
+                mensagem_status = f"⏳ Aguardando retorno S-5501. Lote processado com sucesso{avisos_texto}."
+                if resultado.get('avisos'):
+                    mensagem_status += "\n⚠️ AVISOS:\n" + "\n".join([
+                        f"• Código {av['codigo']}: {av['descricao'][:200]}"
+                        for av in resultado['avisos']
+                    ])
+                
+                record.ocorr = mensagem_status[:2000]
+                db.commit()
+                
+                return {
+                    "success": False,
+                    "message": "⏳ Lote processado com sucesso, mas S-5501 ainda não está disponível",
+                    "detalhes": "O eSocial pode demorar de alguns minutos a algumas horas para disponibilizar o retorno S-5501. Isso é normal em ambiente de homologação. Tente novamente mais tarde.",
+                    "avisos": resultado.get('avisos', []),
+                    "processando": True,
+                    "codigo": resultado.get('processando')
+                }
+            else:
+                # Erro real na consulta
+                return {
+                    "success": False,
+                    "message": resultado.get('mensagem', resultado.get('erro', 'Erro ao baixar S-5501')),
+                    "detalhes": resultado.get('detalhes'),
+                    "processando": False
+                }
+        
+        # S-5501 baixado com sucesso, agora processar automaticamente
+        s5501_path = resultado['s5501_path']
+        
+        # Ler e parsear XML
+        with open(s5501_path, 'r', encoding='utf-8') as f:
+            xml_content = f.read()
+        
+        from esocial.s5501_parser import S5501Parser
+        parser = S5501Parser(xml_content)
+        dados = parser.parse()
+        resumo = parser.get_resumo()
+        
+        # Verificar se já existe retorno processado
+        retorno_existente = db.query(models.RetornoS5501).filter(
+            models.RetornoS5501.repos_webservice_id == record_id
+        ).first()
+        
+        if retorno_existente:
+            db.delete(retorno_existente)
+            db.commit()
+        
+        # Criar novo retorno
+        novo_retorno = models.RetornoS5501(
+            repos_webservice_id=record_id,
+            nr_rec_arq_base=resumo['nr_rec_arq_base'],
+            tp_insc=dados['ide_empregador']['tp_insc'],
+            nr_insc=dados['ide_empregador']['nr_insc'],
+            nr_proc_trab=resumo['nr_proc_trab'],
+            per_apur=resumo['per_apur'],
+            total_periodos=resumo['total_periodos'],
+            total_contribuicoes=resumo['total_contribuicoes'],
+            total_irrf=resumo['total_irrf'],
+            valor_total_contrib=resumo['valor_total_contrib'],
+            valor_total_irrf=resumo['valor_total_irrf'],
+            valor_total_geral=resumo['valor_total_geral'],
+            xml_path=os.path.basename(s5501_path),
+            dt_processamento=datetime.now()
+        )
+        
+        db.add(novo_retorno)
+        db.flush()
+        
+        # Salvar tributos por período
+        for info_trib in dados['ide_proc']['info_tributos']:
+            tributo = models.RetornoS5501Tributo(
+                retorno_s5501_id=novo_retorno.id,
+                per_ref=info_trib['per_ref']
+            )
+            db.add(tributo)
+            db.flush()
+            
+            # Salvar contribuições
+            for contrib in info_trib['info_cr_contrib']:
+                db_contrib = models.RetornoS5501Contrib(
+                    tributo_id=tributo.id,
+                    tp_cr=contrib['tp_cr'],
+                    vr_cr=float(contrib['vr_cr'])
+                )
+                db.add(db_contrib)
+        
+        # Salvar IRRF global
+        for irrf in dados['ide_proc']['info_cr_irrf']:
+            db_irrf = models.RetornoS5501IRRF(
+                retorno_s5501_id=novo_retorno.id,
+                tp_cr=irrf['tp_cr'],
+                vr_cr=float(irrf['vr_cr']),
+                vr_juros_mora=float(irrf.get('vr_juros_mora', 0)),
+                vr_juros_mora_13=float(irrf.get('vr_juros_mora_13', 0)),
+                vr_prev_oficial=float(irrf.get('vr_prev_oficial', 0)),
+                vr_prev_oficial_13=float(irrf.get('vr_prev_oficial_13', 0)),
+                vr_rend_trib=float(irrf.get('vr_rend_trib', 0)),
+                desc_rra=irrf.get('desc_rra'),
+                qtd_meses_rra=irrf.get('qtd_meses_rra'),
+                vlr_desp_advogados=float(irrf.get('vlr_desp_advogados', 0)),
+                vlr_desp_custas=float(irrf.get('vlr_desp_custas', 0))
+            )
+            db.add(db_irrf)
+        
+        db.commit()
+        db.refresh(novo_retorno)
+        
+        # Atualizar status do registro para PS (Processado com Sucesso)
+        record.status = 'PS'
+        record.ocorr = f"✅ S-5501 processado com sucesso - Total: R$ {resumo['valor_total_geral']:.2f}"
+        db.commit()
+        
+        return {
+            "success": True,
+            "message": "Retorno S-5501 baixado e processado com sucesso",
+            "retorno_id": novo_retorno.id,
+            "arquivo": os.path.basename(s5501_path),
+            "resumo": resumo
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao baixar retorno S-5501 automaticamente: {e}", exc_info=True)
+        db.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/esocial/s5501/scheduler/status")
+async def obter_status_scheduler():
+    """
+    Retorna o status do scheduler automático de S-5501
+    Endpoint público para monitoramento interno
+    """
+    return status_scheduler()
+
+
+@app.get("/api/esocial/s5501/scheduler/logs")
+async def obter_logs_scheduler():
+    """
+    Retorna os logs estruturados das últimas execuções do scheduler S-5501
+    Endpoint público para monitoramento interno
+    """
+    import json
+    import os
+    
+    log_resumo_path = 's5501_scheduler_resumo.json'
+    
+    if not os.path.exists(log_resumo_path):
+        return {
+            'sucesso': True,
+            'execucoes': [],
+            'mensagem': 'Nenhuma execução registrada ainda'
+        }
+    
+    try:
+        with open(log_resumo_path, 'r', encoding='utf-8') as f:
+            resumos = json.load(f)
+        
+        return {
+            'sucesso': True,
+            'execucoes': resumos,
+            'total_execucoes': len(resumos)
+        }
+    except Exception as e:
+        logging.error(f"Erro ao ler logs do scheduler: {e}")
+        raise HTTPException(status_code=500, detail=f"Erro ao ler logs: {str(e)}")
+
+
+@app.get("/api/esocial/s5501/scheduler/log-tecnico")
+async def obter_log_tecnico_scheduler(
+    linhas: int = 500,
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Retorna as últimas N linhas do log técnico do scheduler S-5501
+    """
+    import os
+    
+    log_path = 's5501_scheduler.log'
+    
+    if not os.path.exists(log_path):
+        return {
+            'sucesso': False,
+            'mensagem': 'Arquivo de log não encontrado',
+            'linhas': []
+        }
+    
+    try:
+        with open(log_path, 'r', encoding='utf-8') as f:
+            todas_linhas = f.readlines()
+        
+        # Pegar as últimas N linhas
+        ultimas_linhas = todas_linhas[-linhas:] if len(todas_linhas) > linhas else todas_linhas
+        
+        return {
+            'sucesso': True,
+            'linhas': ultimas_linhas,
+            'total_linhas': len(todas_linhas),
+            'exibindo': len(ultimas_linhas)
+        }
+    except Exception as e:
+        logging.error(f"Erro ao ler log técnico: {e}")
+        raise HTTPException(status_code=500, detail=f"Erro ao ler log: {str(e)}")
+
+
+@app.get("/api/esocial/s5501/visualizar/{record_id}")
+async def visualizar_retorno_s5501(
+    record_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Visualiza retorno S-5501 processado
+    
+    Args:
+        record_id: ID do registro ReposWebService
+    """
+    try:
+        # Buscar retorno processado
+        retorno = db.query(models.RetornoS5501).filter(
+            models.RetornoS5501.repos_webservice_id == record_id
+        ).first()
+        
+        if not retorno:
+            raise HTTPException(
+                status_code=404,
+                detail="Retorno S-5501 não encontrado. Execute o processamento primeiro."
+            )
+        
+        # Buscar tributos com contribuições
+        tributos_detalhados = []
+        for tributo in retorno.tributos:
+            tributos_detalhados.append({
+                'per_ref': tributo.per_ref,
+                'contribuicoes': [
+                    {
+                        'tp_cr': c.tp_cr,
+                        'vr_cr': float(c.vr_cr)
+                    } for c in tributo.contribuicoes
+                ]
+            })
+        
+        # Buscar IRRF global
+        irrf_list = [
+            {
+                'tp_cr': i.tp_cr,
+                'vr_cr': float(i.vr_cr),
+                'vr_juros_mora': float(i.vr_juros_mora) if i.vr_juros_mora else 0,
+                'vr_juros_mora_13': float(i.vr_juros_mora_13) if i.vr_juros_mora_13 else 0,
+                'vr_prev_oficial': float(i.vr_prev_oficial) if i.vr_prev_oficial else 0,
+                'vr_prev_oficial_13': float(i.vr_prev_oficial_13) if i.vr_prev_oficial_13 else 0,
+                'vr_rend_trib': float(i.vr_rend_trib) if i.vr_rend_trib else 0,
+                'desc_rra': i.desc_rra,
+                'qtd_meses_rra': i.qtd_meses_rra,
+                'vlr_desp_advogados': float(i.vlr_desp_advogados) if i.vlr_desp_advogados else 0,
+                'vlr_desp_custas': float(i.vlr_desp_custas) if i.vlr_desp_custas else 0
+            } for i in retorno.irrf_list
+        ]
+        
+        return {
+            "resumo": {
+                "id": retorno.id,
+                "nr_recibo_arquivo_base": retorno.nr_rec_arq_base,
+                "nr_proc_trab": retorno.nr_proc_trab,
+                "per_apur": retorno.per_apur,
+                "total_periodos": retorno.total_periodos,
+                "total_contribuicoes": retorno.total_contribuicoes,
+                "total_irrf": retorno.total_irrf,
+                "valor_total_contrib": str(retorno.valor_total_contrib),
+                "valor_total_irrf": str(retorno.valor_total_irrf),
+                "valor_total": str(retorno.valor_total_geral),
+                "dt_processamento": retorno.dt_processamento.strftime('%d/%m/%Y %H:%M')
+            },
+            "tributos": tributos_detalhados,
+            "irrf": irrf_list
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao visualizar retorno S-5501: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/esocial/s5501/download/{record_id}")
+async def download_retorno_s5501_xml(
+    record_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Download do XML do retorno S-5501
+    
+    Args:
+        record_id: ID do registro ReposWebService
+    """
+    from fastapi.responses import Response
+    
+    try:
+        # Buscar retorno
+        retorno = db.query(models.RetornoS5501).filter(
+            models.RetornoS5501.repos_webservice_id == record_id
+        ).first()
+        
+        if not retorno:
+            raise HTTPException(status_code=404, detail="Retorno S-5501 não encontrado")
+        
+        xml_path = os.path.join(
+            os.path.dirname(__file__),
+            "Repositorio_XML",
+            retorno.xml_path
+        )
+        
+        if not os.path.exists(xml_path):
+            raise HTTPException(status_code=404, detail="Arquivo XML não encontrado")
+        
+        with open(xml_path, 'r', encoding='utf-8') as f:
+            xml_content = f.read()
+        
+        return Response(
+            content=xml_content,
+            media_type="application/xml",
+            headers={
+                "Content-Disposition": f"attachment; filename={retorno.xml_path}"
+            }
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao fazer download do retorno S-5501: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/esocial/enviar/{record_id}")
+async def enviar_esocial(
+    record_id: int,
+    ambiente: str = Form(ESOCIAL_AMBIENTE),  # Padrão via config.py
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Envia XML assinado para webservice eSocial (usa senha armazenada no certificado)
+    
+    Args:
+        record_id: ID do registro ReposWebService
+        ambiente: 'homologacao', 'producao_restrita' ou 'producao'
+    """
+    try:
+        from esocial.esocial_client import ESocialClient
+        
+        # Buscar registro
+        record = db.query(models.ReposWebService).filter(
+            models.ReposWebService.id == record_id
+        ).first()
+        
+        if not record:
+            raise HTTPException(status_code=404, detail="Registro não encontrado")
+        
+        if not record.xml_path:
+            raise HTTPException(status_code=400, detail="Registro não possui XML gerado")
+        
+        if "_ASSINADO" not in record.xml_path:
+            raise HTTPException(status_code=400, detail="XML não está assinado. Assine o XML antes de enviar.")
+        
+        # Caminho completo do XML
+        xml_full_path = os.path.join(
+            os.path.dirname(__file__),
+            "Repositorio_XML",
+            record.xml_path
+        )
+        
+        if not os.path.exists(xml_full_path):
+            raise HTTPException(status_code=404, detail="Arquivo XML não encontrado no disco")
+        
+        # Buscar certificado ativo (aceita qualquer certificado ativo)
+        certificado = db.query(models.Certificado).filter(
+            models.Certificado.ativo == True
+        ).first()
+        
+        if not certificado:
+            raise HTTPException(
+                status_code=404, 
+                detail="Nenhum certificado ativo encontrado. Faça upload de um certificado antes de enviar."
+            )
+        
+        # Recuperar senha do certificado
+        if not certificado.senha_encrypted:
+            raise HTTPException(
+                status_code=400,
+                detail="Certificado sem senha armazenada. Faça upload novamente do certificado."
+            )
+        
+        try:
+            senha_certificado = CertificateManager.decrypt_password(certificado.senha_encrypted)
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Erro ao recuperar senha do certificado: {str(e)}"
+            )
+        
+        # Caminho do certificado
+        cert_full_path = os.path.join(
+            os.path.dirname(__file__),
+            certificado.arquivo_path
+        )
+        
+        if not os.path.exists(cert_full_path):
+            raise HTTPException(status_code=404, detail="Arquivo de certificado não encontrado")
+        
+        # Buscar dados do empregador para o lote
+        # Usar cnpjEmpr do record para buscar o empregador
+        empregador = None
+        if record.cnpjEmpr:
+            empregador = db.query(models.IdeEmpregador).filter(
+                models.IdeEmpregador.nrinsc == record.cnpjEmpr
+            ).first()
+        
+        if not empregador:
+            # Se não encontrou por CNPJ, pegar o primeiro empregador
+            empregador = db.query(models.IdeEmpregador).first()
+        
+        if not empregador:
+            raise HTTPException(status_code=404, detail="Dados do empregador não encontrados no banco de dados. Configure o empregador antes de enviar.")
+        
+        # Determinar tipo de inscrição e número do transmissor (certificado)
+        # Se certificado tem CNPJ, usar CNPJ. Caso contrário, usar CPF do titular
+        if certificado.cnpj:
+            tp_insc_transmissor = '1'  # CNPJ
+            nr_insc_transmissor = certificado.cnpj
+        else:
+            # Certificado é e-CPF, usar o CPF fornecido pelo usuário
+            tp_insc_transmissor = '2'  # CPF
+            nr_insc_transmissor = '09332337870'  # CPF do titular do certificado
+        
+        # Criar cliente eSocial
+        client = ESocialClient(ambiente=ambiente)
+        
+        # Enviar lote com dados do empregador e transmissor
+        resultado = client.enviar_lote(
+            xml_assinado_path=xml_full_path,
+            cert_path=cert_full_path,
+            cert_password=senha_certificado,
+            grupo='1',  # Grupo 1 para eventos não periódicos
+            tp_insc_empregador=str(empregador.tplnsc) if empregador.tplnsc else '1',
+            nr_insc_empregador=empregador.nrinsc,
+            tp_insc_transmissor=tp_insc_transmissor,
+            nr_insc_transmissor=nr_insc_transmissor
+        )
+        
+        if not resultado.get('sucesso'):
+            erro_msg = resultado.get('erro') or resultado.get('descricao') or 'Erro desconhecido'
+            ocorrencias = resultado.get('ocorrencias')
+            if ocorrencias:
+                erro_msg += f" - Ocorrências: {'; '.join(ocorrencias)}"
+            
+            # Atualizar status para RJ (Rejeitado)
+            record.status = 'RJ'
+            record.ocorr = erro_msg
+            db.commit()
+            
+            raise HTTPException(status_code=400, detail=erro_msg)
+        
+        # Atualizar registro com protocolo
+        record.nrorecibo = resultado.get('protocolo')
+        record.protocolo = resultado.get('protocolo')  # Salvar também no campo protocolo
+        record.dtenvio = datetime.now(pytz.timezone('America/Sao_Paulo'))
+        
+        if resultado.get('dh_recepcao'):
+            try:
+                record.dtrecep = datetime.fromisoformat(resultado['dh_recepcao'].replace('Z', '+00:00'))
+            except:
+                record.dtrecep = record.dtenvio
+        else:
+            record.dtrecep = record.dtenvio
+        
+        # Definir status baseado no tipo de operação
+        if record.tipo == 'R':  # Retificação
+            record.status = 'RS'  # RS = Retificado com Sucesso
+        elif record.tipo == 'D':  # Exclusão (Deletion)
+            record.status = 'E'  # E = Exclusão com Sucesso
+        else:  # Envio normal (E)
+            record.status = 'S'  # S = Sucesso (enviado)
+        
+        record.ocorr = resultado.get('descricao', 'Lote recebido com sucesso')
+        
+        db.commit()
+        
+        # Log da operação
+        logging.info(
+            f"ENVIAR_ESOCIAL - User: {current_user.id}, Record ID: {record_id}, Protocolo: {resultado.get('protocolo')}"
+        )
+        
+        # Informações sobre arquivo de retorno
+        retorno_info = {}
+        if resultado.get('retorno_path'):
+            retorno_info = {
+                'retorno_salvo': True,
+                'retorno_path': os.path.basename(resultado['retorno_path']),
+                'retorno_completo': resultado['retorno_path']
+            }
+        
+        return {
+            "success": True,
+            "message": "XML enviado com sucesso para eSocial",
+            "protocolo": resultado.get('protocolo'),
+            "dh_recepcao": resultado.get('dh_recepcao'),
+            "descricao": resultado.get('descricao'),
+            "record_id": record.id,
+            **retorno_info
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao enviar para eSocial: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao enviar para eSocial: {str(e)}")
+
+
+@app.get("/api/esocial/consultar/{record_id}")
+async def consultar_esocial(
+    record_id: int,
+    senha_certificado: str,
+    ambiente: str = ESOCIAL_AMBIENTE,  # Padrão via config.py
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Consulta protocolo de lote enviado para eSocial
+    
+    Args:
+        record_id: ID do registro ReposWebService
+        senha_certificado: senha do certificado digital
+        ambiente: 'homologacao', 'producao_restrita' ou 'producao'
+    """
+    try:
+        from esocial.esocial_client import ESocialClient
+        
+        # Buscar registro
+        record = db.query(models.ReposWebService).filter(
+            models.ReposWebService.id == record_id
+        ).first()
+        
+        if not record:
+            raise HTTPException(status_code=404, detail="Registro não encontrado")
+        
+        if not record.nrorecibo:
+            raise HTTPException(status_code=400, detail="Registro não possui protocolo para consultar")
+        
+        # Buscar certificado ativo
+        empregador = db.query(models.IdeEmpregador).first()
+        if not empregador:
+            raise HTTPException(status_code=404, detail="Empregador não encontrado")
+        
+        certificado = db.query(models.Certificado).filter(
+            models.Certificado.cnpj == empregador.nrinsc,
+            models.Certificado.ativo == True
+        ).first()
+        
+        if not certificado:
+            raise HTTPException(status_code=404, detail="Nenhum certificado ativo encontrado")
+        
+        # Caminho do certificado
+        cert_full_path = os.path.join(
+            os.path.dirname(__file__),
+            certificado.arquivo_path
+        )
+        
+        if not os.path.exists(cert_full_path):
+            raise HTTPException(status_code=404, detail="Arquivo de certificado não encontrado")
+        
+        # Criar cliente eSocial
+        client = ESocialClient(ambiente=ambiente)
+        
+        # Consultar protocolo
+        resultado = client.consultar_lote(
+            protocolo=record.nrorecibo,
+            cert_path=cert_full_path,
+            cert_password=senha_certificado
+        )
+        
+        if not resultado.get('sucesso'):
+            erro_msg = resultado.get('erro') or resultado.get('descricao') or 'Erro desconhecido'
+            raise HTTPException(status_code=400, detail=erro_msg)
+        
+        # Atualizar ocorrências se houver
+        if resultado.get('ocorrencias'):
+            record.ocorr = '; '.join(resultado['ocorrencias'])
+            db.commit()
+        
+        return {
+            "success": True,
+            "codigo_resposta": resultado.get('codigo_resposta'),
+            "descricao": resultado.get('descricao'),
+            "recibos": resultado.get('recibos'),
+            "ocorrencias": resultado.get('ocorrencias'),
+            "record_id": record.id
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao consultar eSocial: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao consultar eSocial: {str(e)}")
+
 
 # --- User Logs Endpoints ---
 
@@ -1382,845 +3401,509 @@ def create_manual_entry_log(
     return {"message": "Log de lançamento manual registrado com sucesso", "log_id": log_entry.id}
 
 
-# =============================================================================
-# ROTAS EMPRESA (Company) - FASE 3
-# =============================================================================
+# =====================================================
+# --- ENDPOINTS DE PARCELAMENTO IRRF ---
+# =====================================================
 
-@app.post("/api/companies", response_model=schemas.Company)
-async def create_company(
-    company_data: schemas.CompanyCreate,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.operador]))
-):
-    """Criar nova empresa - auto-preenche dados do SERPRO se razao_social vazio"""
-    # Verificar se CNPJ já existe
-    cnpj_limpo = ''.join(filter(str.isdigit, company_data.cnpj))
-    existing = db.query(models.Company).filter(models.Company.cnpj == cnpj_limpo).first()
-    if existing:
-        raise HTTPException(status_code=400, detail=f"Empresa com CNPJ {cnpj_limpo} já cadastrada")
-    
-    # Se razao_social vazio ou genérico, buscar no SERPRO
-    data_dict = company_data.model_dump()
-    data_dict['cnpj'] = cnpj_limpo
-    
-    if not data_dict.get('razao_social') or data_dict['razao_social'] in ['', 'Não informado', 'N/A']:
-        try:
-            from services.serpro_service import SerpoCNPJService, SerproCacheService
-            cache_service = SerproCacheService()
-            resultado = await cache_service.get_cached_cnpj(cnpj_limpo)
-            
-            if not resultado:
-                cnpj_service = SerpoCNPJService()
-                resultado = await cnpj_service.query_basica(cnpj_limpo)
-                if resultado:
-                    await cache_service.save_cnpj_cache(cnpj_limpo, resultado)
-            
-            if resultado:
-                data_dict['razao_social'] = resultado.get('razaoSocial') or resultado.get('razao_social') or 'Não informado'
-                if not data_dict.get('nome_fantasia'):
-                    data_dict['nome_fantasia'] = resultado.get('nomeFantasia') or resultado.get('nome_fantasia')
-                data_dict['serpro_data'] = True
-        except Exception as e:
-            logging.warning(f"Não foi possível consultar SERPRO para preencher razao_social: {e}")
-            # Se ainda não tem razao_social, usar nome_fantasia ou default
-            if not data_dict.get('razao_social') or data_dict['razao_social'] in ['', 'Não informado', 'N/A']:
-                data_dict['razao_social'] = data_dict.get('nome_fantasia') or f"Empresa CNPJ {cnpj_limpo}"
-    
-    db_company = models.Company(**data_dict)
-    db.add(db_company)
-    db.commit()
-    db.refresh(db_company)
-    
-    # Log da operação
-    log_entry = models.UserLog(
-        username=current_user.username,
-        action="create_company",
-        description=f"Empresa criada: {company_data.razao_social} (CNPJ: {company_data.cnpj})"
-    )
-    db.add(log_entry)
-    db.commit()
-    
-    return db_company
+from dateutil.relativedelta import relativedelta
 
-
-@app.get("/api/companies", response_model=schemas.CompanyList)
-async def list_companies(
-    page: int = 1,
-    per_page: int = 20,
-    search: Optional[str] = None,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_active_user)
-):
-    """Listar empresas com paginação e busca"""
-    try:
-        query = db.query(models.Company)
-        
-        if search:
-            search_filter = f"%{search}%"
-            query = query.filter(
-                (models.Company.cnpj.like(search_filter)) |
-                (models.Company.razao_social.ilike(search_filter)) |
-                (models.Company.nome_fantasia.ilike(search_filter))
-            )
-        
-        total = query.count()
-        items = query.offset((page - 1) * per_page).limit(per_page).all()
-        
-        return schemas.CompanyList(items=items, total=total, page=page, per_page=per_page)
-    except Exception as e:
-        logging.exception(f"Error in list_companies: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/api/companies/{company_id}", response_model=schemas.Company)
-async def get_company(
-    company_id: int,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_active_user)
-):
-    """Buscar empresa por ID"""
-    company = db.query(models.Company).filter(models.Company.id == company_id).first()
-    if not company:
-        raise HTTPException(status_code=404, detail="Empresa não encontrada")
-    return company
-
-
-@app.get("/api/companies/cnpj/{cnpj}", response_model=schemas.Company)
-async def get_company_by_cnpj(
-    cnpj: str,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_active_user)
-):
-    """Buscar empresa por CNPJ"""
-    company = db.query(models.Company).filter(models.Company.cnpj == cnpj).first()
-    if not company:
-        raise HTTPException(status_code=404, detail="Empresa não encontrada")
-    return company
-
-
-@app.put("/api/companies/{company_id}", response_model=schemas.Company)
-async def update_company(
-    company_id: int,
-    company_data: schemas.CompanyUpdate,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.operador]))
-):
-    """Atualizar empresa"""
-    company = db.query(models.Company).filter(models.Company.id == company_id).first()
-    if not company:
-        raise HTTPException(status_code=404, detail="Empresa não encontrada")
-    
-    update_data = company_data.model_dump(exclude_unset=True)
-    changes = get_changes_description(company, update_data)
-    
-    for key, value in update_data.items():
-        setattr(company, key, value)
-    
-    db.commit()
-    db.refresh(company)
-    
-    # Log da operação
-    log_entry = models.UserLog(
-        username=current_user.username,
-        action="update_company",
-        description=f"Empresa atualizada (ID: {company_id}): {changes}"
-    )
-    db.add(log_entry)
-    db.commit()
-    
-    return company
-
-
-@app.delete("/api/companies/{company_id}")
-async def delete_company(
-    company_id: int,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin]))
-):
-    """Deletar empresa (apenas admin)"""
-    company = db.query(models.Company).filter(models.Company.id == company_id).first()
-    if not company:
-        raise HTTPException(status_code=404, detail="Empresa não encontrada")
-    
-    # Verificar se tem funcionários vinculados
-    employee_count = db.query(models.Employee).filter(models.Employee.company_id == company_id).count()
-    if employee_count > 0:
-        raise HTTPException(
-            status_code=400, 
-            detail=f"Não é possível excluir empresa com {employee_count} funcionários vinculados"
-        )
-    
-    razao_social = company.razao_social
-    cnpj = company.cnpj
-    db.delete(company)
-    db.commit()
-    
-    # Log da operação
-    log_entry = models.UserLog(
-        username=current_user.username,
-        action="delete_company",
-        description=f"Empresa excluída: {razao_social} (CNPJ: {cnpj})"
-    )
-    db.add(log_entry)
-    db.commit()
-    
-    return {"message": "Empresa excluída com sucesso"}
-
-
-# =============================================================================
-# ROTAS FUNCIONÁRIO (Employee) - FASE 3
-# =============================================================================
-
-@app.post("/api/employees", response_model=schemas.Employee)
-def create_employee(
-    employee_data: schemas.EmployeeCreate,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.operador]))
-):
-    """Criar novo funcionário"""
-    from datetime import datetime
-    
-    # Verificar se empresa existe
-    company = db.query(models.Company).filter(models.Company.id == employee_data.company_id).first()
-    if not company:
-        raise HTTPException(status_code=404, detail="Empresa não encontrada")
-    
-    # Verificar se CPF já existe na mesma empresa
-    existing = db.query(models.Employee).filter(
-        models.Employee.cpf == employee_data.cpf,
-        models.Employee.company_id == employee_data.company_id
-    ).first()
-    if existing:
-        raise HTTPException(
-            status_code=400, 
-            detail=f"Funcionário com CPF {employee_data.cpf} já cadastrado nesta empresa"
-        )
-    
-    # Converter dados e tratar datas
-    data_dict = employee_data.model_dump()
-    
-    # Converter strings de data para objetos date
-    for date_field in ['data_nascimento', 'data_admissao', 'data_desligamento']:
-        if data_dict.get(date_field):
-            try:
-                data_dict[date_field] = datetime.strptime(data_dict[date_field], '%Y-%m-%d').date()
-            except (ValueError, TypeError):
-                data_dict[date_field] = None
-    
-    db_employee = models.Employee(**data_dict)
-    db.add(db_employee)
-    db.commit()
-    db.refresh(db_employee)
-    
-    # Log da operação
-    log_entry = models.UserLog(
-        username=current_user.username,
-        action="create_employee",
-        description=f"Funcionário criado: {employee_data.nome} (CPF: {employee_data.cpf}) na empresa {company.razao_social}"
-    )
-    db.add(log_entry)
-    db.commit()
-    
-    return db_employee
-
-
-@app.get("/api/employees", response_model=schemas.EmployeeList)
-def list_employees(
-    page: int = 1,
-    per_page: int = 20,
-    search: Optional[str] = None,
-    company_id: Optional[int] = None,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_active_user)
-):
-    """Listar funcionários com paginação e filtros"""
-    query = db.query(models.Employee)
-    
-    if company_id:
-        query = query.filter(models.Employee.company_id == company_id)
-    
-    if search:
-        search_filter = f"%{search}%"
-        query = query.filter(
-            (models.Employee.cpf.like(search_filter)) |
-            (models.Employee.nome.ilike(search_filter)) |
-            (models.Employee.matricula.ilike(search_filter))
-        )
-    
-    total = query.count()
-    items = query.offset((page - 1) * per_page).limit(per_page).all()
-    
-    return schemas.EmployeeList(items=items, total=total, page=page, per_page=per_page)
-
-
-@app.get("/api/employees/{employee_id}", response_model=schemas.EmployeeWithCompany)
-def get_employee(
-    employee_id: int,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_active_user)
-):
-    """Buscar funcionário por ID com dados da empresa"""
-    employee = db.query(models.Employee).options(
-        joinedload(models.Employee.company)
-    ).filter(models.Employee.id == employee_id).first()
-    if not employee:
-        raise HTTPException(status_code=404, detail="Funcionário não encontrado")
-    return employee
-
-
-@app.get("/api/employees/cpf/{cpf}", response_model=List[schemas.EmployeeWithCompany])
-def get_employees_by_cpf(
-    cpf: str,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_active_user)
-):
-    """Buscar funcionários por CPF (pode estar em múltiplas empresas)"""
-    employees = db.query(models.Employee).options(
-        joinedload(models.Employee.company)
-    ).filter(models.Employee.cpf == cpf).all()
-    return employees
-
-
-@app.put("/api/employees/{employee_id}", response_model=schemas.Employee)
-def update_employee(
-    employee_id: int,
-    employee_data: schemas.EmployeeUpdate,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.operador]))
-):
-    """Atualizar funcionário"""
-    employee = db.query(models.Employee).filter(models.Employee.id == employee_id).first()
-    if not employee:
-        raise HTTPException(status_code=404, detail="Funcionário não encontrado")
-    
-    update_data = employee_data.model_dump(exclude_unset=True)
-    
-    # Se mudar empresa, validar
-    if 'company_id' in update_data:
-        company = db.query(models.Company).filter(models.Company.id == update_data['company_id']).first()
-        if not company:
-            raise HTTPException(status_code=404, detail="Nova empresa não encontrada")
-    
-    changes = get_changes_description(employee, update_data)
-    
-    for key, value in update_data.items():
-        setattr(employee, key, value)
-    
-    db.commit()
-    db.refresh(employee)
-    
-    # Log da operação
-    log_entry = models.UserLog(
-        username=current_user.username,
-        action="update_employee",
-        description=f"Funcionário atualizado (ID: {employee_id}): {changes}"
-    )
-    db.add(log_entry)
-    db.commit()
-    
-    return employee
-
-
-@app.delete("/api/employees/{employee_id}")
-def delete_employee(
-    employee_id: int,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.operador]))
-):
-    """Deletar funcionário"""
-    employee = db.query(models.Employee).filter(models.Employee.id == employee_id).first()
-    if not employee:
-        raise HTTPException(status_code=404, detail="Funcionário não encontrado")
-    
-    nome = employee.nome
-    cpf = employee.cpf
-    db.delete(employee)
-    db.commit()
-    
-    # Log da operação
-    log_entry = models.UserLog(
-        username=current_user.username,
-        action="delete_employee",
-        description=f"Funcionário excluído: {nome} (CPF: {cpf})"
-    )
-    db.add(log_entry)
-    db.commit()
-    
-    return {"message": "Funcionário excluído com sucesso"}
-
-
-# =============================================================================
-# ROTAS SERPRO - FASE 3
-# =============================================================================
-
-@app.get("/api/serpro/cnpj/{cnpj}", response_model=schemas.SerproCNPJResponse)
-async def consulta_serpro_cnpj(
-    cnpj: str,
-    force_refresh: bool = False,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.operador]))
-):
+def calcular_parcelas_art916(valor_total: float) -> list:
     """
-    Consulta CNPJ no SERPRO.
-    - Primeiro verifica cache MongoDB (90 dias)
-    - Se não encontrar ou force_refresh, consulta API SERPRO
+    Art. 916 CTN: 30% primeira parcela, restante em 6 parcelas iguais (total 7 parcelas)
+    """
+    if valor_total <= 0:
+        return [0.0] * 7
+    primeira = round(valor_total * 0.30, 2)
+    restantes = round((valor_total - primeira) / 6, 2)
+    parcelas = [primeira] + [restantes] * 5
+    ultima = round(valor_total - sum(parcelas), 2)
+    parcelas.append(ultima)
+    return parcelas
+
+
+def calcular_parcelas_judicial(valor_total: float, num_parcelas: int) -> list:
+    """
+    Parcelamento judicial: divisão igual entre as parcelas
+    """
+    if valor_total <= 0 or num_parcelas <= 0:
+        return [0.0] * num_parcelas
+    valor_parcela = round(valor_total / num_parcelas, 2)
+    parcelas = [valor_parcela] * (num_parcelas - 1)
+    ultima = round(valor_total - sum(parcelas), 2)
+    parcelas.append(ultima)
+    return parcelas
+
+
+def incrementar_mes(per_apur_pgto: str, meses: int) -> str:
+    """
+    Incrementa o período de apuração pelo número de meses
+    Retorna no formato MM/YYYY para exibição
     """
     try:
-        from services.serpro_service import SerpoCNPJService, SerproCacheService
+        if not per_apur_pgto:
+            per_apur_pgto = "2024-01"
         
-        # Limpar CNPJ (remover formatação)
-        cnpj_limpo = ''.join(filter(str.isdigit, cnpj))
-        if len(cnpj_limpo) != 14:
-            raise HTTPException(status_code=400, detail="CNPJ deve ter 14 dígitos")
+        # Remover caracteres extras e normalizar
+        per_apur_pgto = str(per_apur_pgto).strip()
         
-        cache_service = SerproCacheService()
-        
-        # Verificar cache primeiro (a menos que force_refresh)
-        if not force_refresh:
-            cached = await cache_service.get_cached_cnpj(cnpj_limpo)
-            if cached:
-                return schemas.SerproCNPJResponse(
-                    cnpj=cnpj_limpo,
-                    razao_social=cached.get('razao_social'),
-                    nome_fantasia=cached.get('nome_fantasia'),
-                    situacao_cadastral=cached.get('situacao_cadastral'),
-                    data_situacao=cached.get('data_situacao'),
-                    natureza_juridica=cached.get('natureza_juridica'),
-                    cnae_principal=cached.get('cnae_principal'),
-                    endereco=cached.get('endereco'),
-                    raw_data=cached,
-                    from_cache=True
-                )
-        
-        # Consultar SERPRO
-        cnpj_service = SerpoCNPJService()
-        resultado = await cnpj_service.query_basica(cnpj_limpo)
-        
-        if resultado:
-            # Salvar no cache
-            await cache_service.save_cnpj_cache(cnpj_limpo, resultado)
-            
-            # Log da operação
-            log_entry = models.UserLog(
-                username=current_user.username,
-                action="serpro_cnpj",
-                description=f"Consulta SERPRO CNPJ: {cnpj_limpo}"
-            )
-            db.add(log_entry)
-            db.commit()
-            
-            return schemas.SerproCNPJResponse(
-                cnpj=cnpj_limpo,
-                razao_social=resultado.get('nomeEmpresarial') or resultado.get('razaoSocial') or resultado.get('razao_social'),
-                nome_fantasia=resultado.get('nomeFantasia') or resultado.get('nome_fantasia'),
-                situacao_cadastral=resultado.get('situacaoCadastral', {}).get('codigo') if isinstance(resultado.get('situacaoCadastral'), dict) else resultado.get('situacao_cadastral'),
-                natureza_juridica=resultado.get('naturezaJuridica', {}).get('codigo') if isinstance(resultado.get('naturezaJuridica'), dict) else resultado.get('natureza_juridica'),
-                cnae_principal=resultado.get('cnaePrincipal', {}).get('codigo') if isinstance(resultado.get('cnaePrincipal'), dict) else resultado.get('cnae_principal'),
-                endereco=resultado.get('endereco'),
-                raw_data=resultado,
-                from_cache=False
-            )
+        # Tentar diferentes formatos - verificar "/" primeiro
+        if "/" in per_apur_pgto:  # MM/YYYY
+            partes = per_apur_pgto.split("/")
+            mes, ano = int(partes[0]), int(partes[1])
+        elif len(per_apur_pgto) >= 10:  # YYYY-MM-DD
+            ano, mes = int(per_apur_pgto[:4]), int(per_apur_pgto[5:7])
+        elif len(per_apur_pgto) >= 7:  # YYYY-MM
+            ano, mes = int(per_apur_pgto[:4]), int(per_apur_pgto[5:7])
         else:
-            raise HTTPException(status_code=404, detail="CNPJ não encontrado no SERPRO")
-            
-    except ImportError:
-        raise HTTPException(status_code=503, detail="Serviço SERPRO não configurado")
-    except HTTPException:
-        raise
+            return per_apur_pgto
+        
+        data_base = date(ano, mes, 1)
+        nova_data = data_base + relativedelta(months=meses)
+        # Retornar no formato MM/YYYY para exibição
+        return nova_data.strftime("%m/%Y")
     except Exception as e:
-        logging.exception(f"Erro na consulta SERPRO CNPJ: {e}")
-        raise HTTPException(status_code=500, detail=f"Erro na consulta SERPRO: {str(e)}")
+        logging.error(f"Erro ao incrementar mês: {e}, per_apur_pgto: {per_apur_pgto}")
+        return per_apur_pgto
 
 
-@app.get("/api/serpro/cpf/{cpf}", response_model=schemas.SerpoCPFResponse)
-async def consulta_serpro_cpf(
-    cpf: str,
-    force_refresh: bool = False,
+@app.post("/api/parcelamento/calcular", response_model=schemas.ParcelamentoIRRFResponse)
+def calcular_parcelamento_irrf(
+    request: schemas.ParcelamentoIRRFRequest,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.operador]))
-):
-    """
-    Consulta CPF no SERPRO.
-    - Primeiro verifica cache MongoDB (90 dias)
-    - Se não encontrar ou force_refresh, consulta API SERPRO
-    """
-    try:
-        from services.serpro_service import SerpoCPFService, SerproCacheService
-        
-        # Limpar CPF (remover formatação)
-        cpf_limpo = ''.join(filter(str.isdigit, cpf))
-        if len(cpf_limpo) != 11:
-            raise HTTPException(status_code=400, detail="CPF deve ter 11 dígitos")
-        
-        cache_service = SerproCacheService()
-        
-        # Verificar cache primeiro (a menos que force_refresh)
-        if not force_refresh:
-            cached = await cache_service.get_cached_cpf(cpf_limpo)
-            if cached:
-                return schemas.SerpoCPFResponse(
-                    cpf=cpf_limpo,
-                    nome=cached.get('nome'),
-                    situacao_cadastral=cached.get('situacao_cadastral'),
-                    data_nascimento=cached.get('data_nascimento'),
-                    raw_data=cached,
-                    from_cache=True
-                )
-        
-        # Consultar SERPRO
-        cpf_env = os.getenv('SERPRO_CPF_ENVIRONMENT', 'production')
-        cpf_service = SerpoCPFService(environment=cpf_env)
-        resultado = await cpf_service.query(cpf_limpo)
-        
-        if resultado:
-            # Salvar no cache
-            await cache_service.save_cpf_cache(cpf_limpo, resultado)
-            
-            # Log da operação
-            log_entry = models.UserLog(
-                username=current_user.username,
-                action="serpro_cpf",
-                description=f"Consulta SERPRO CPF: {cpf_limpo[:3]}***{cpf_limpo[-2:]}"
-            )
-            db.add(log_entry)
-            db.commit()
-            
-            return schemas.SerpoCPFResponse(
-                cpf=cpf_limpo,
-                nome=resultado.get('nome'),
-                situacao_cadastral=resultado.get('situacao', {}).get('codigo') if isinstance(resultado.get('situacao'), dict) else resultado.get('situacao_cadastral'),
-                data_nascimento=resultado.get('nascimento') or resultado.get('data_nascimento'),
-                raw_data=resultado,
-                from_cache=False
-            )
-        else:
-            raise HTTPException(status_code=404, detail="CPF não encontrado no SERPRO")
-            
-    except ImportError:
-        raise HTTPException(status_code=503, detail="Serviço SERPRO não configurado")
-    except HTTPException:
-        raise
-    except Exception as e:
-        error_msg = str(e)
-        logging.exception(f"Erro na consulta SERPRO CPF: {e}")
-        # Se a mensagem indica CPF não encontrado, retornar 404 ao invés de 500
-        if "não encontrado" in error_msg.lower() or "not found" in error_msg.lower():
-            raise HTTPException(status_code=404, detail="CPF não encontrado no SERPRO")
-        elif "inválido" in error_msg.lower() or "invalid" in error_msg.lower():
-            raise HTTPException(status_code=400, detail="CPF inválido")
-        raise HTTPException(status_code=500, detail=f"Erro na consulta SERPRO: {error_msg}")
-
-
-@app.post("/api/companies/from-serpro/{cnpj}", response_model=schemas.Company)
-async def create_company_from_serpro(
-    cnpj: str,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.operador]))
-):
-    """
-    Cria empresa a partir de dados do SERPRO.
-    Consulta CNPJ e popula automaticamente os campos.
-    """
-    try:
-        from services.serpro_service import SerpoCNPJService, SerproCacheService
-        
-        # Limpar CNPJ
-        cnpj_limpo = ''.join(filter(str.isdigit, cnpj))
-        if len(cnpj_limpo) != 14:
-            raise HTTPException(status_code=400, detail="CNPJ deve ter 14 dígitos")
-        
-        # Verificar se já existe
-        existing = db.query(models.Company).filter(models.Company.cnpj == cnpj_limpo).first()
-        if existing:
-            raise HTTPException(status_code=400, detail=f"Empresa com CNPJ {cnpj_limpo} já cadastrada")
-        
-        # Consultar SERPRO (ou cache)
-        cache_service = SerproCacheService()
-        resultado = await cache_service.get_cached_cnpj(cnpj_limpo)
-        
-        if not resultado:
-            cnpj_service = SerpoCNPJService()
-            resultado = await cnpj_service.query_basica(cnpj_limpo)
-            if resultado:
-                await cache_service.save_cnpj_cache(cnpj_limpo, resultado)
-        
-        if not resultado:
-            raise HTTPException(status_code=404, detail="CNPJ não encontrado no SERPRO")
-        
-        # Extrair campos do resultado SERPRO
-        endereco = resultado.get('endereco', {})
-        nat_jur = resultado.get('naturezaJuridica', {})
-        cnae = resultado.get('cnaePrincipal', {})
-        
-        # Criar empresa
-        company = models.Company(
-            cnpj=cnpj_limpo,
-            razao_social=resultado.get('razaoSocial') or resultado.get('razao_social', 'Não informado'),
-            nome_fantasia=resultado.get('nomeFantasia') or resultado.get('nome_fantasia'),
-            cod_cnae=cnae.get('codigo') if isinstance(cnae, dict) else cnae,
-            nat_jur=nat_jur.get('codigo') if isinstance(nat_jur, dict) else nat_jur,
-            logradouro=endereco.get('logradouro') if isinstance(endereco, dict) else None,
-            numero=endereco.get('numero') if isinstance(endereco, dict) else None,
-            complemento=endereco.get('complemento') if isinstance(endereco, dict) else None,
-            bairro=endereco.get('bairro') if isinstance(endereco, dict) else None,
-            municipio=endereco.get('municipio', {}).get('descricao') if isinstance(endereco, dict) else None,
-            uf=endereco.get('uf') if isinstance(endereco, dict) else None,
-            cep=endereco.get('cep') if isinstance(endereco, dict) else None,
-            serpro_data=True
-        )
-        
-        db.add(company)
-        db.commit()
-        db.refresh(company)
-        
-        # Log da operação
-        log_entry = models.UserLog(
-            username=current_user.username,
-            action="create_company_serpro",
-            description=f"Empresa criada via SERPRO: {company.razao_social} (CNPJ: {cnpj_limpo})"
-        )
-        db.add(log_entry)
-        db.commit()
-        
-        return company
-        
-    except ImportError:
-        raise HTTPException(status_code=503, detail="Serviço SERPRO não configurado")
-    except HTTPException:
-        raise
-    except Exception as e:
-        logging.exception(f"Erro ao criar empresa via SERPRO: {e}")
-        raise HTTPException(status_code=500, detail=f"Erro: {str(e)}")
-
-
-# ============================================================================
-# ROTAS DE INTEGRAÇÃO S-2500 → S-2501
-# ============================================================================
-
-@app.get("/api/s2500/drafts")
-async def list_s2500_drafts(
-    current_user: models.User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    """
-    Lista rascunhos do S-2500 salvos no MongoDB
-    """
-    try:
-        from motor.motor_asyncio import AsyncIOMotorClient
-        import os
-        
-        mongo_url = os.environ.get('MONGODB_URL', 'mongodb://localhost:27017')
-        mongo_client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=3000)
-        mongo_db = mongo_client["s2501_db"]
-        collection = mongo_db["s2500_drafts"]
-        
-        drafts = []
-        cursor = collection.find({"status": {"$in": ["draft", "completed"]}}).sort("createdAt", -1).limit(50)
-        
-        async for doc in cursor:
-            drafts.append({
-                "id": str(doc["_id"]),
-                "nrProcTrab": doc.get("formData", {}).get("infoProcesso", {}).get("nrProcTrab", ""),
-                "cpfTrab": doc.get("formData", {}).get("ideTrab", {}).get("cpfTrab", ""),
-                "nmTrab": doc.get("formData", {}).get("ideTrab", {}).get("nmTrab", ""),
-                "nrInsc": doc.get("formData", {}).get("ideEmpregador", {}).get("nrInsc", ""),
-                "status": doc.get("status", "draft"),
-                "createdAt": doc.get("createdAt", ""),
-                "periodos": len(doc.get("formData", {}).get("infoBaseTrib", {}).get("periodos", [])),
-            })
-        
-        return {"drafts": drafts, "total": len(drafts)}
-        
-    except Exception as e:
-        logging.warning(f"MongoDB não disponível ou erro: {e}")
-        # Fallback: buscar de SQLite IdeTrab existentes
-        ide_trabs = db.query(models.IdeTrab).join(models.EvtContProc).order_by(models.IdeTrab.id.desc()).limit(50).all()
-        
-        drafts = []
-        for ide_trab in ide_trabs:
-            if ide_trab.evtContProc:
-                drafts.append({
-                    "id": str(ide_trab.id),
-                    "nrProcTrab": ide_trab.evtContProc.nrProcTrab or "",
-                    "cpfTrab": ide_trab.cpfTrab or "",
-                    "nmTrab": "",
-                    "nrInsc": ide_trab.evtContProc.ideEmpregador.nrinsc if ide_trab.evtContProc.ideEmpregador else "",
-                    "status": "sqlite",
-                    "createdAt": "",
-                    "periodos": 0,
-                })
-        
-        return {"drafts": drafts, "total": len(drafts), "source": "sqlite"}
-
-
-@app.post("/api/s2500/draft")
-async def save_s2500_draft(
-    draft_data: dict,
-    current_user: models.User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    """
-    Salva rascunho do S-2500 no MongoDB
-    """
-    try:
-        from motor.motor_asyncio import AsyncIOMotorClient
-        from bson import ObjectId
-        import os
-        
-        mongo_url = os.environ.get('MONGODB_URL', 'mongodb://localhost:27017')
-        mongo_client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=3000)
-        mongo_db = mongo_client["s2501_db"]
-        collection = mongo_db["s2500_drafts"]
-        
-        draft_data["username"] = current_user.username
-        draft_data["createdAt"] = datetime.utcnow().isoformat()
-        
-        result = await collection.insert_one(draft_data)
-        
-        # Log
-        log_entry = models.UserLog(
-            username=current_user.username,
-            action="save_s2500_draft",
-            description=f"Rascunho S-2500 salvo: {str(result.inserted_id)}"
-        )
-        db.add(log_entry)
-        db.commit()
-        
-        return {"success": True, "id": str(result.inserted_id)}
-        
-    except Exception as e:
-        logging.exception(f"Erro ao salvar rascunho S-2500: {e}")
-        raise HTTPException(status_code=500, detail=f"Erro ao salvar: {str(e)}")
-
-
-@app.get("/api/s2500/draft/{draft_id}")
-async def get_s2500_draft(
-    draft_id: str,
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Obtém um rascunho específico do S-2500
+    Calcula o parcelamento IRRF para um trabalhador.
+    - Art. 916: 30% primeira parcela + 6 parcelas iguais
+    - Judicial: divisão igual pelo número de parcelas especificado
     """
-    try:
-        from motor.motor_asyncio import AsyncIOMotorClient
-        from bson import ObjectId
-        import os
+    # Buscar IdeTrab pelo CPF
+    ide_trab = db.query(models.IdeTrab).filter(
+        models.IdeTrab.cpfTrab == request.cpfTrab
+    ).first()
+    
+    if not ide_trab:
+        raise HTTPException(status_code=404, detail=f"Trabalhador com CPF {request.cpfTrab} não encontrado")
+    
+    # Buscar EvtContProc para obter perApurPgto
+    evt_cont_proc = db.query(models.EvtContProc).filter(
+        models.EvtContProc.id == ide_trab.evt_cont_proc_id
+    ).first()
+    
+    per_apur_pgto_base = evt_cont_proc.perApurPgto if evt_cont_proc else "2024-01"
+    logging.info(f"perApurPgto base do banco: '{per_apur_pgto_base}', tipo: {type(per_apur_pgto_base)}")
+    
+    # Buscar TODOS os InfoCRIRRF do trabalhador (cada um é um grupo de parcelamento)
+    info_crirrfs = db.query(models.InfoCRIRRF).filter(
+        models.InfoCRIRRF.ide_trab_id == ide_trab.id
+    ).all()
+    
+    if not info_crirrfs:
+        raise HTTPException(status_code=404, detail="Dados de IRRF não encontrados para este trabalhador")
+    
+    # Definir número de parcelas
+    if request.tipo_parcelamento == "art916":
+        num_parcelas = 7
+        calc_func = calcular_parcelas_art916
+    else:
+        num_parcelas = request.num_parcelas or 12
+        calc_func = lambda v: calcular_parcelas_judicial(v, num_parcelas)
+    
+    # Processar cada grupo (InfoCRIRRF) separadamente
+    grupos = []
+    total_geral_vrCR = 0.0
+    total_geral_vrCR13 = 0.0
+    total_geral_vrRendTrib = 0.0
+    total_geral_vrRendTrib13 = 0.0
+    total_geral_vrRendMoleGrave = 0.0
+    total_geral_vrRendMoleGrave13 = 0.0
+    total_geral_vrRendIsen65 = 0.0
+    total_geral_vrRendIsen65Dec = 0.0
+    total_geral_vrJurosMora = 0.0
+    total_geral_vrJurosMora13 = 0.0
+    total_geral_vlrRendIsenNTrib = 0.0
+    total_geral_vrPrevOficial = 0.0
+    total_geral_vrPrevOficial13 = 0.0
+    
+    for idx, crirrf in enumerate(info_crirrfs):
+        # Buscar InfoIR associado a este InfoCRIRRF
+        info_ir = db.query(models.InfoIR).filter(
+            models.InfoIR.info_crirrf_id == crirrf.id
+        ).first()
         
-        mongo_url = os.environ.get('MONGODB_URL', 'mongodb://localhost:27017')
-        mongo_client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=3000)
-        mongo_db = mongo_client["s2501_db"]
-        collection = mongo_db["s2500_drafts"]
+        logging.info(f"Grupo {idx+1} - tpCR: {crirrf.tpCR}, vrCR: {crirrf.vrCR}, vrCR13: {crirrf.vrCR13}, InfoIR encontrado: {info_ir is not None}")
+        if info_ir:
+            logging.info(f"  InfoIR id={info_ir.id}: vrRendTrib={info_ir.vrRendTrib}, vrJurosMora={info_ir.vrJurosMora}, vrPrevOficial={info_ir.vrPrevOficial}, vlrRendIsenNTrib={info_ir.vlrRendIsenNTrib}")
         
-        doc = await collection.find_one({"_id": ObjectId(draft_id)})
+        # Calcular parcelas para InfoCRIRRF
+        parcelas_vrcr = calc_func(float(crirrf.vrCR or 0))
+        parcelas_vrcr13 = calc_func(float(crirrf.vrCR13 or 0))
         
-        if not doc:
-            raise HTTPException(status_code=404, detail="Rascunho não encontrado")
+        # Calcular parcelas para InfoIR (se existir)
+        if info_ir:
+            parcelas_rendtrib = calc_func(float(info_ir.vrRendTrib or 0))
+            parcelas_rendtrib13 = calc_func(float(info_ir.vrRendTrib13 or 0))
+            parcelas_molegrave = calc_func(float(info_ir.vrRendMoleGrave or 0))
+            parcelas_molegrave13 = calc_func(float(info_ir.vrRendMoleGrave13 or 0))
+            parcelas_isen65 = calc_func(float(info_ir.vrRendIsen65 or 0))
+            parcelas_isen65dec = calc_func(float(info_ir.vrRendIsen65Dec or 0))
+            parcelas_jurosmora = calc_func(float(info_ir.vrJurosMora or 0))
+            parcelas_jurosmora13 = calc_func(float(info_ir.vrJurosMora13 or 0))
+            parcelas_isenntrib = calc_func(float(info_ir.vlrRendIsenNTrib or 0))
+            parcelas_prevoficial = calc_func(float(info_ir.vrPrevOficial or 0))
+            parcelas_prevoficial13 = calc_func(float(info_ir.vrPrevOficial13 or 0))
+        else:
+            parcelas_rendtrib = [0.0] * num_parcelas
+            parcelas_rendtrib13 = [0.0] * num_parcelas
+            parcelas_molegrave = [0.0] * num_parcelas
+            parcelas_molegrave13 = [0.0] * num_parcelas
+            parcelas_isen65 = [0.0] * num_parcelas
+            parcelas_isen65dec = [0.0] * num_parcelas
+            parcelas_jurosmora = [0.0] * num_parcelas
+            parcelas_jurosmora13 = [0.0] * num_parcelas
+            parcelas_isenntrib = [0.0] * num_parcelas
+            parcelas_prevoficial = [0.0] * num_parcelas
+            parcelas_prevoficial13 = [0.0] * num_parcelas
         
-        return {
-            "id": str(doc["_id"]),
-            "formData": doc.get("formData", {}),
-            "xmlContent": doc.get("xmlContent", ""),
-            "status": doc.get("status", "draft"),
-            "createdAt": doc.get("createdAt", ""),
+        # Montar lista de parcelas para este grupo
+        parcelas_grupo = []
+        for i in range(num_parcelas):
+            per_apur = incrementar_mes(per_apur_pgto_base, i)
+            logging.info(f"Parcela {i+1}: per_apur_pgto_base='{per_apur_pgto_base}', meses={i}, resultado='{per_apur}'")
+            parcela = schemas.ParcelaItem(
+                nro_parcela=i + 1,
+                per_apur_pgto=per_apur,
+                vrRendTrib=parcelas_rendtrib[i] if i < len(parcelas_rendtrib) else 0.0,
+                vrRendTrib13=parcelas_rendtrib13[i] if i < len(parcelas_rendtrib13) else 0.0,
+                vrRendMoleGrave=parcelas_molegrave[i] if i < len(parcelas_molegrave) else 0.0,
+                vrRendMoleGrave13=parcelas_molegrave13[i] if i < len(parcelas_molegrave13) else 0.0,
+                vrRendIsen65=parcelas_isen65[i] if i < len(parcelas_isen65) else 0.0,
+                vrRendIsen65Dec=parcelas_isen65dec[i] if i < len(parcelas_isen65dec) else 0.0,
+                vrJurosMora=parcelas_jurosmora[i] if i < len(parcelas_jurosmora) else 0.0,
+                vrJurosMora13=parcelas_jurosmora13[i] if i < len(parcelas_jurosmora13) else 0.0,
+                vlrRendIsenNTrib=parcelas_isenntrib[i] if i < len(parcelas_isenntrib) else 0.0,
+                descRendimentoIsenNTrib=info_ir.descRedimentolsenNTrib if info_ir and info_ir.vlrRendIsenNTrib else None,
+                vrPrevOficial=parcelas_prevoficial[i] if i < len(parcelas_prevoficial) else 0.0,
+                vrPrevOficial13=parcelas_prevoficial13[i] if i < len(parcelas_prevoficial13) else 0.0,
+                vrCR=parcelas_vrcr[i] if i < len(parcelas_vrcr) else 0.0,
+                vrCR13=parcelas_vrcr13[i] if i < len(parcelas_vrcr13) else 0.0,
+                tpCR=crirrf.tpCR
+            )
+            parcelas_grupo.append(parcela)
+        
+        # Calcular totais do grupo
+        totais_grupo = {
+            "vrRendTrib": sum(p.vrRendTrib for p in parcelas_grupo),
+            "vrRendTrib13": sum(p.vrRendTrib13 for p in parcelas_grupo),
+            "vrRendMoleGrave": sum(p.vrRendMoleGrave for p in parcelas_grupo),
+            "vrRendMoleGrave13": sum(p.vrRendMoleGrave13 for p in parcelas_grupo),
+            "vrRendIsen65": sum(p.vrRendIsen65 for p in parcelas_grupo),
+            "vrRendIsen65Dec": sum(p.vrRendIsen65Dec for p in parcelas_grupo),
+            "vrJurosMora": sum(p.vrJurosMora for p in parcelas_grupo),
+            "vrJurosMora13": sum(p.vrJurosMora13 for p in parcelas_grupo),
+            "vlrRendIsenNTrib": sum(p.vlrRendIsenNTrib for p in parcelas_grupo),
+            "vrPrevOficial": sum(p.vrPrevOficial for p in parcelas_grupo),
+            "vrPrevOficial13": sum(p.vrPrevOficial13 for p in parcelas_grupo),
+            "vrCR": sum(p.vrCR for p in parcelas_grupo),
+            "vrCR13": sum(p.vrCR13 for p in parcelas_grupo),
         }
         
-    except HTTPException:
-        raise
-    except Exception as e:
-        logging.exception(f"Erro ao buscar rascunho S-2500: {e}")
-        raise HTTPException(status_code=500, detail=f"Erro: {str(e)}")
+        # Acumular totais gerais
+        total_geral_vrCR += totais_grupo["vrCR"]
+        total_geral_vrCR13 += totais_grupo["vrCR13"]
+        total_geral_vrRendTrib += totais_grupo["vrRendTrib"]
+        total_geral_vrRendTrib13 += totais_grupo["vrRendTrib13"]
+        total_geral_vrRendMoleGrave += totais_grupo["vrRendMoleGrave"]
+        total_geral_vrRendMoleGrave13 += totais_grupo["vrRendMoleGrave13"]
+        total_geral_vrRendIsen65 += totais_grupo["vrRendIsen65"]
+        total_geral_vrRendIsen65Dec += totais_grupo["vrRendIsen65Dec"]
+        total_geral_vrJurosMora += totais_grupo["vrJurosMora"]
+        total_geral_vrJurosMora13 += totais_grupo["vrJurosMora13"]
+        total_geral_vlrRendIsenNTrib += totais_grupo["vlrRendIsenNTrib"]
+        total_geral_vrPrevOficial += totais_grupo["vrPrevOficial"]
+        total_geral_vrPrevOficial13 += totais_grupo["vrPrevOficial13"]
+        
+        # Adicionar grupo
+        grupo = schemas.GrupoParcelamento(
+            grupo_id=idx + 1,
+            tpCR=crirrf.tpCR,
+            descricao_cr=f"Código {crirrf.tpCR}" if crirrf.tpCR else None,
+            parcelas=parcelas_grupo,
+            totais=totais_grupo
+        )
+        grupos.append(grupo)
+    
+    # Total geral
+    total_geral = {
+        "vrCR": total_geral_vrCR,
+        "vrCR13": total_geral_vrCR13,
+        "vrRendTrib": total_geral_vrRendTrib,
+        "vrRendTrib13": total_geral_vrRendTrib13,
+        "vrRendMoleGrave": total_geral_vrRendMoleGrave,
+        "vrRendMoleGrave13": total_geral_vrRendMoleGrave13,
+        "vrRendIsen65": total_geral_vrRendIsen65,
+        "vrRendIsen65Dec": total_geral_vrRendIsen65Dec,
+        "vrJurosMora": total_geral_vrJurosMora,
+        "vrJurosMora13": total_geral_vrJurosMora13,
+        "vlrRendIsenNTrib": total_geral_vlrRendIsenNTrib,
+        "vrPrevOficial": total_geral_vrPrevOficial,
+        "vrPrevOficial13": total_geral_vrPrevOficial13,
+        "num_grupos": len(grupos)
+    }
+    
+    return schemas.ParcelamentoIRRFResponse(
+        cpfTrab=request.cpfTrab,
+        tipo_parcelamento=request.tipo_parcelamento,
+        num_parcelas=num_parcelas,
+        grupos=grupos,
+        total_geral=total_geral
+    )
 
 
-@app.post("/api/s2500-to-s2501/{draft_id}")
-async def convert_s2500_to_s2501(
-    draft_id: str,
-    current_user: models.User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+@app.post("/api/parcelamento/salvar")
+def salvar_parcelamento_irrf(
+    request: schemas.SalvarParcelamentoRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
 ):
     """
-    Converte dados do S-2500 para formato S-2501
-    Retorna dados prontos para preencher o formulário S-2501
+    Salva o parcelamento IRRF calculado no banco de dados.
+    Tabelas: info_crirfs_p (ParcelamentoCRIRRF) e info_irs_p (ParcelamentoIR)
     """
-    try:
-        from motor.motor_asyncio import AsyncIOMotorClient
-        from bson import ObjectId
-        import os
+    # Buscar IdeTrab pelo CPF
+    ide_trab = db.query(models.IdeTrab).filter(
+        models.IdeTrab.cpfTrab == request.cpfTrab
+    ).first()
+    
+    if not ide_trab:
+        raise HTTPException(status_code=404, detail=f"Trabalhador com CPF {request.cpfTrab} não encontrado")
+    
+    # Primeiro, excluir parcelamentos anteriores deste trabalhador
+    db.query(models.ParcelamentoIR).filter(
+        models.ParcelamentoIR.ide_trab_id == ide_trab.id
+    ).delete()
+    
+    db.query(models.ParcelamentoCRIRRF).filter(
+        models.ParcelamentoCRIRRF.ide_trab_id == ide_trab.id
+    ).delete()
+    
+    # Salvar cada grupo e suas parcelas
+    total_parcelas_cr = 0
+    total_parcelas_ir = 0
+    
+    for grupo in request.grupos:
+        # Buscar o InfoCRIRRF original pelo tpCR
+        info_crirrf_original = db.query(models.InfoCRIRRF).filter(
+            models.InfoCRIRRF.ide_trab_id == ide_trab.id,
+            models.InfoCRIRRF.tpCR == grupo.tpCR
+        ).first()
         
-        mongo_url = os.environ.get('MONGODB_URL', 'mongodb://localhost:27017')
-        mongo_client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=3000)
-        mongo_db = mongo_client["s2501_db"]
-        collection = mongo_db["s2500_drafts"]
+        if not info_crirrf_original:
+            logging.warning(f"InfoCRIRRF não encontrado para tpCR={grupo.tpCR}")
+            continue
         
-        doc = await collection.find_one({"_id": ObjectId(draft_id)})
+        # Buscar InfoIR original
+        info_ir_original = db.query(models.InfoIR).filter(
+            models.InfoIR.info_crirrf_id == info_crirrf_original.id
+        ).first()
         
-        if not doc:
-            raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
-        
-        form_data = doc.get("formData", {})
-        
-        # Mapear dados S-2500 para S-2501
-        s2501_data = {
-            "ideEmpregador": {
-                "tplnsc": form_data.get("ideEmpregador", {}).get("tpInsc", "1"),
-                "nrinsc": form_data.get("ideEmpregador", {}).get("nrInsc", "").replace(".", "").replace("/", "").replace("-", ""),
-            },
-            "evtContProc": {
-                "tpProc": "1" if form_data.get("infoProcesso", {}).get("origem") == "1" else "2",
-                "nrProcTrab": form_data.get("infoProcesso", {}).get("nrProcTrab", "").replace(".", "").replace("-", ""),
-            },
-            "ideTrab": {
-                "cpfTrab": form_data.get("ideTrab", {}).get("cpfTrab", "").replace(".", "").replace("-", ""),
-            },
-            "calculoTributos": [],
-        }
-        
-        # Converter períodos de base de cálculo
-        periodos = form_data.get("infoBaseTrib", {}).get("periodos", [])
-        for periodo in periodos:
-            per_ref = periodo.get("perRef", "")
-            # Converter AAAA-MM para MM/AAAA
-            if "-" in per_ref:
-                parts = per_ref.split("-")
-                per_ref = f"{parts[1]}/{parts[0]}"
+        for parcela in grupo.parcelas:
+            # Salvar ParcelamentoCRIRRF
+            parcela_cr = models.ParcelamentoCRIRRF(
+                nro_parcela=parcela.nro_parcela,
+                per_apur_pgto=parcela.per_apur_pgto,
+                tipo_parcelamento=request.tipo_parcelamento,
+                tpCR=grupo.tpCR,
+                vrCR=parcela.vrCR,
+                vrCR13=parcela.vrCR13,
+                info_crirrf_id=info_crirrf_original.id,
+                ide_trab_id=ide_trab.id
+            )
+            db.add(parcela_cr)
+            total_parcelas_cr += 1
             
-            calc_tributo = {
-                "perRef": per_ref,
-                "vrBcCpMensal": float(periodo.get("vrBcCpMensal", 0) or 0),
-                "vrBcCp13": float(periodo.get("vrBcCp13", 0) or 0),
-                "infoCRContrib": []
-            }
-            s2501_data["calculoTributos"].append(calc_tributo)
-        
-        # Buscar dados complementares da empresa
-        nrinsc = s2501_data["ideEmpregador"]["nrinsc"]
-        if nrinsc:
-            company = db.query(models.Company).filter(models.Company.cnpj == nrinsc).first()
-            if company:
-                s2501_data["ideEmpregador"]["codCNAE"] = company.cod_cnae or ""
-                s2501_data["ideEmpregador"]["natJur"] = company.nat_jur or ""
-        
-        # Log
-        log_entry = models.UserLog(
-            username=current_user.username,
-            action="convert_s2500_to_s2501",
-            description=f"Conversão S-2500 → S-2501: processo {s2501_data['evtContProc']['nrProcTrab']}"
-        )
-        db.add(log_entry)
-        db.commit()
-        
+            # Salvar ParcelamentoIR
+            parcela_ir = models.ParcelamentoIR(
+                nro_parcela=parcela.nro_parcela,
+                per_apur_pgto=parcela.per_apur_pgto,
+                tipo_parcelamento=request.tipo_parcelamento,
+                vrRendTrib=parcela.vrRendTrib,
+                vrRendTrib13=parcela.vrRendTrib13,
+                vrRendMoleGrave=parcela.vrRendMoleGrave,
+                vrRendMoleGrave13=parcela.vrRendMoleGrave13,
+                vrRendIsen65=parcela.vrRendIsen65,
+                vrRendIsen65Dec=parcela.vrRendIsen65Dec,
+                vrJurosMora=parcela.vrJurosMora,
+                vrJurosMora13=parcela.vrJurosMora13,
+                vlrRendIsenNTrib=parcela.vlrRendIsenNTrib,
+                descRedimentolsenNTrib=parcela.descRendimentoIsenNTrib,
+                vrPrevOficial=parcela.vrPrevOficial,
+                vrPrevOficial13=parcela.vrPrevOficial13,
+                info_ir_id=info_ir_original.id if info_ir_original else None,
+                info_crirrf_id=info_crirrf_original.id,
+                ide_trab_id=ide_trab.id
+            )
+            db.add(parcela_ir)
+            total_parcelas_ir += 1
+    
+    # Atualizar IdeTrab para indicar que tem parcelamento
+    ide_trab.has_installment = True
+    ide_trab.installment_type = request.tipo_parcelamento
+    ide_trab.num_installments = len(request.grupos[0].parcelas) if request.grupos else 0
+    
+    db.commit()
+    
+    logging.info(f"Parcelamento salvo para CPF {request.cpfTrab}: {total_parcelas_cr} parcelas CR, {total_parcelas_ir} parcelas IR")
+    
+    return {
+        "success": True,
+        "message": f"Parcelamento salvo com sucesso para CPF {request.cpfTrab}",
+        "total_grupos": len(request.grupos),
+        "total_parcelas_cr": total_parcelas_cr,
+        "total_parcelas_ir": total_parcelas_ir
+    }
+
+
+@app.get("/api/parcelamento/{cpf_trab}/detalhes")
+def consultar_parcelamento_detalhes(
+    cpf_trab: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Consulta as parcelas salvas de um parcelamento IRRF.
+    Retorna os dados das tabelas info_crirfs_p e info_irs_p.
+    """
+    # Buscar IdeTrab pelo CPF
+    ide_trab = db.query(models.IdeTrab).filter(
+        models.IdeTrab.cpfTrab == cpf_trab
+    ).first()
+    
+    if not ide_trab:
+        raise HTTPException(status_code=404, detail=f"Trabalhador com CPF {cpf_trab} não encontrado")
+    
+    # Buscar parcelas de CRIRRF
+    parcelas_cr = db.query(models.ParcelamentoCRIRRF).filter(
+        models.ParcelamentoCRIRRF.ide_trab_id == ide_trab.id
+    ).order_by(models.ParcelamentoCRIRRF.tpCR, models.ParcelamentoCRIRRF.nro_parcela).all()
+    
+    if not parcelas_cr:
         return {
-            "success": True,
-            "s2501Data": s2501_data,
-            "message": f"Dados convertidos: {len(s2501_data['calculoTributos'])} período(s)"
+            "has_parcelamento": False,
+            "cpfTrab": cpf_trab,
+            "message": "Nenhum parcelamento encontrado"
+        }
+    
+    # Buscar parcelas de IR
+    parcelas_ir = db.query(models.ParcelamentoIR).filter(
+        models.ParcelamentoIR.ide_trab_id == ide_trab.id
+    ).order_by(models.ParcelamentoIR.info_crirrf_id, models.ParcelamentoIR.nro_parcela).all()
+    
+    # Organizar por grupos (tpCR)
+    grupos = {}
+    for p_cr in parcelas_cr:
+        tpCR = p_cr.tpCR
+        if tpCR not in grupos:
+            grupos[tpCR] = {
+                "tpCR": tpCR,
+                "tipo_parcelamento": p_cr.tipo_parcelamento,
+                "parcelas": []
+            }
+        
+        # Buscar parcela IR correspondente
+        p_ir = next((ir for ir in parcelas_ir 
+                     if ir.info_crirrf_id == p_cr.info_crirrf_id 
+                     and ir.nro_parcela == p_cr.nro_parcela), None)
+        
+        parcela_data = {
+            "nro_parcela": p_cr.nro_parcela,
+            "per_apur_pgto": p_cr.per_apur_pgto,
+            "vrCR": float(p_cr.vrCR or 0),
+            "vrCR13": float(p_cr.vrCR13 or 0),
+            "tpCR": p_cr.tpCR
         }
         
-    except HTTPException:
-        raise
-    except Exception as e:
-        logging.exception(f"Erro ao converter S-2500 para S-2501: {e}")
-        raise HTTPException(status_code=500, detail=f"Erro: {str(e)}")
+        if p_ir:
+            parcela_data.update({
+                "vrRendTrib": float(p_ir.vrRendTrib or 0),
+                "vrRendTrib13": float(p_ir.vrRendTrib13 or 0),
+                "vrRendMoleGrave": float(p_ir.vrRendMoleGrave or 0),
+                "vrRendMoleGrave13": float(p_ir.vrRendMoleGrave13 or 0),
+                "vrRendIsen65": float(p_ir.vrRendIsen65 or 0),
+                "vrRendIsen65Dec": float(p_ir.vrRendIsen65Dec or 0),
+                "vrJurosMora": float(p_ir.vrJurosMora or 0),
+                "vrJurosMora13": float(p_ir.vrJurosMora13 or 0),
+                "vlrRendIsenNTrib": float(p_ir.vlrRendIsenNTrib or 0),
+                "descRendimentoIsenNTrib": p_ir.descRedimentolsenNTrib,
+                "vrPrevOficial": float(p_ir.vrPrevOficial or 0),
+                "vrPrevOficial13": float(p_ir.vrPrevOficial13 or 0)
+            })
+        
+        grupos[tpCR]["parcelas"].append(parcela_data)
+    
+    return {
+        "has_parcelamento": True,
+        "cpfTrab": cpf_trab,
+        "tipo_parcelamento": parcelas_cr[0].tipo_parcelamento if parcelas_cr else None,
+        "num_parcelas": len(grupos[list(grupos.keys())[0]]["parcelas"]) if grupos else 0,
+        "grupos": list(grupos.values())
+    }
+def consultar_parcelamento_irrf(
+    cpf_trab: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Consulta se existe parcelamento IRRF para um trabalhador.
+    Retorna as configurações de parcelamento se existirem.
+    """
+    # Buscar IdeTrab pelo CPF
+    ide_trab = db.query(models.IdeTrab).filter(
+        models.IdeTrab.cpfTrab == cpf_trab
+    ).first()
+    
+    if not ide_trab:
+        raise HTTPException(status_code=404, detail=f"Trabalhador com CPF {cpf_trab} não encontrado")
+    
+    # Verificar se tem parcelamento configurado
+    if ide_trab.has_installment:
+        return {
+            "has_parcelamento": True,
+            "tipo_parcelamento": ide_trab.installment_type,
+            "num_parcelas": ide_trab.num_installments,
+            "cpfTrab": cpf_trab
+        }
+    
+    return {
+        "has_parcelamento": False,
+        "cpfTrab": cpf_trab
+    }
 
 
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="127.0.0.1", port=8005)
+@app.delete("/api/parcelamento/{cpf_trab}")
+def excluir_parcelamento_irrf(
+    cpf_trab: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Remove a configuração de parcelamento IRRF de um trabalhador.
+    """
+    # Buscar IdeTrab pelo CPF
+    ide_trab = db.query(models.IdeTrab).filter(
+        models.IdeTrab.cpfTrab == cpf_trab
+    ).first()
+    
+    if not ide_trab:
+        raise HTTPException(status_code=404, detail=f"Trabalhador com CPF {cpf_trab} não encontrado")
+    
+    # Remover configuração de parcelamento
+    ide_trab.has_installment = False
+    ide_trab.installment_type = None
+    ide_trab.num_installments = None
+    
+    db.commit()
+    
+    return {"message": f"Parcelamento removido para CPF {cpf_trab}", "success": True}
+
+

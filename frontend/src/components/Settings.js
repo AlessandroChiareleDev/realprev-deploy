@@ -1,28 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import './DashboardLayout.css';
 
 const Settings = () => {
-  const [cpf, setCpf] = useState('');
-  const [indRetif, setIndRetif] = useState(null);
   const [message, setMessage] = useState('');
-  
-  // Carregar CPF do localStorage quando o componente é montado
-  useEffect(() => {
-    const lastCpf = localStorage.getItem('last_worker_cpf');
-    if (lastCpf) {
-      setCpf(lastCpf);
-    }
-    
-    // Listener para mudanças no localStorage (quando salvar em outra aba/componente)
-    const handleStorageChange = (e) => {
-      if (e.key === 'last_worker_cpf' && e.newValue) {
-        setCpf(e.newValue);
-      }
-    };
-    
-    window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
-  }, []);
   
   const [rbacStrict, setRbacStrict] = useState(() => {
     try {
@@ -47,58 +27,6 @@ const Settings = () => {
     }
   });
   const token = localStorage.getItem('access_token');
-
-  const cleanCpf = (value) => (value || '').replace(/\D/g, '');
-
-  const handleLoad = async () => {
-    setMessage('');
-    const cleaned = cleanCpf(cpf);
-    if (!cleaned) {
-      setMessage('Informe um CPF válido.');
-      return;
-    }
-    try {
-      const resp = await fetch(`${process.env.REACT_APP_API_URL || 'http://localhost:8000'}/evtcontproc/${cleaned}`, {
-        headers: {
-          'Authorization': token ? `Bearer ${token}` : undefined,
-        },
-      });
-      if (!resp.ok) throw new Error('Falha ao consultar o evento.');
-      const data = await resp.json();
-      const current = data?.evtContProc?.ideEvento?.indRetif ?? null;
-      setIndRetif(current);
-      setMessage(current != null ? `Valor atual: ${current}` : 'Nenhum valor definido.');
-    } catch (e) {
-      setMessage(e.message);
-    }
-  };
-
-  const handleSave = async () => {
-    setMessage('');
-    const cleaned = cleanCpf(cpf);
-    if (!cleaned) {
-      setMessage('Informe um CPF válido.');
-      return;
-    }
-    if (indRetif == null) {
-      setMessage('Selecione Original (1) ou Retificação (2).');
-      return;
-    }
-    try {
-      const resp = await fetch(`${process.env.REACT_APP_API_URL || 'http://localhost:8000'}/ideevento/${cleaned}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': token ? `Bearer ${token}` : undefined,
-        },
-        body: JSON.stringify({ indRetif: Number(indRetif) }),
-      });
-      if (!resp.ok) throw new Error('Falha ao salvar IndRetif.');
-      setMessage('IndRetif atualizado com sucesso.');
-    } catch (e) {
-      setMessage(e.message);
-    }
-  };
 
   const handleSaveRbac = () => {
     try {
@@ -131,46 +59,9 @@ const Settings = () => {
   return (
     <div className="settings-container">
       <div className="card">
-        <h2 className="card-title">Identificação do Evento</h2>
-        <div className="form-row">
-          <div className="form-group">
-            <label>CPF do Trabalhador</label>
-            <input value={cpf} onChange={(e) => setCpf(e.target.value)} placeholder="Digite o CPF" />
-          </div>
-        </div>
+        <h2 className="card-title">Configurações do Sistema</h2>
 
         <fieldset className="fieldset">
-          <legend>IndRetif</legend>
-          <div className="radio-group">
-            <label>
-              <input
-                type="radio"
-                name="indRetif"
-                value={1}
-                checked={indRetif === 1}
-                onChange={() => setIndRetif(1)}
-              />
-              Original (1)
-            </label>
-            <label style={{ marginLeft: '1rem' }}>
-              <input
-                type="radio"
-                name="indRetif"
-                value={2}
-                checked={indRetif === 2}
-                onChange={() => setIndRetif(2)}
-              />
-              Retificação (2)
-            </label>
-          </div>
-        </fieldset>
-
-        <div className="button-group" style={{ marginTop: '1rem' }}>
-          <button className="gradient-button" type="button" onClick={handleLoad}>🔍 Consultar</button>
-          <button className="gradient-button" type="button" onClick={handleSave}>💾 Salvar</button>
-        </div>
-
-        <fieldset className="fieldset" style={{ marginTop: '1rem' }}>
           <legend>RBAC</legend>
           <div className="form-row">
             <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>

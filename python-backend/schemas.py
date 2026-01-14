@@ -1,10 +1,8 @@
-from pydantic import BaseModel, ConfigDict, Field, model_serializer, computed_field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, computed_field, field_serializer, field_validator
 from typing import Optional, List, Any, Union
-from datetime import date
-try:
-    from .models import RoleEnum
-except ImportError:
-    from models import RoleEnum
+from datetime import date, datetime
+from .models import RoleEnum
+from . import validators as doc_validators
 
 # This config allows Pydantic to create models from ORM objects
 orm_config = ConfigDict(from_attributes=True, populate_by_name=True)
@@ -18,6 +16,20 @@ class IdeEmpregadorCreate(BaseModel):
     codCNAE: str
     natJur: str
     fae_id: Optional[str] = None
+    
+    @field_validator('nrinsc')
+    @classmethod
+    def validate_nrinsc(cls, v, info):
+        if v and 'tplnsc' in info.data:
+            if info.data['tplnsc'] == '1':  # CNPJ
+                is_valid, error_msg = doc_validators.validate_cnpj(v)
+                if not is_valid:
+                    raise ValueError(f"CNPJ inválido: {error_msg}")
+            elif info.data['tplnsc'] == '2':  # CPF
+                is_valid, error_msg = doc_validators.validate_cpf(v)
+                if not is_valid:
+                    raise ValueError(f"CPF inválido: {error_msg}")
+        return v
 
 class EvtContProcCreate(BaseModel):
     tpProc: str
@@ -35,6 +47,15 @@ class IdeTrabCreate(BaseModel):
     installment_type: Optional[str] = None
     num_installments: Optional[int] = None
     manual_entry_mode: Optional[str] = None
+    
+    @field_validator('cpfTrab')
+    @classmethod
+    def validate_cpf_trab(cls, v):
+        if v:
+            is_valid, error_msg = doc_validators.validate_cpf(v)
+            if not is_valid:
+                raise ValueError(error_msg)
+        return v
 
 class InfoCRContribCreate(BaseModel):
     tpCR: str
@@ -64,10 +85,33 @@ class IdeAdvCreate(BaseModel):
     tplnsc: str
     nrlnsc: str
     vlrAdv: str
+    
+    @field_validator('nrlnsc')
+    @classmethod
+    def validate_nrlnsc(cls, v, info):
+        if v and 'tplnsc' in info.data:
+            if info.data['tplnsc'] == '1':  # CNPJ
+                is_valid, error_msg = doc_validators.validate_cnpj(v)
+                if not is_valid:
+                    raise ValueError(f"CNPJ inválido: {error_msg}")
+            elif info.data['tplnsc'] == '2':  # CPF
+                is_valid, error_msg = doc_validators.validate_cpf(v)
+                if not is_valid:
+                    raise ValueError(f"CPF inválido: {error_msg}")
+        return v
 
 class BenefPenCreate(BaseModel):
     cpfDep: str
     vlrDepenSusp: str
+    
+    @field_validator('cpfDep')
+    @classmethod
+    def validate_cpf_dep(cls, v):
+        if v:
+            is_valid, error_msg = doc_validators.validate_cpf(v)
+            if not is_valid:
+                raise ValueError(error_msg)
+        return v
 
 class DedSuspCreate(BaseModel):
     indTpDeducao: str
@@ -93,11 +137,29 @@ class DedDepenCreate(BaseModel):
     tpRend: str
     cpfDep: str
     vlrDeducao: str
+    
+    @field_validator('cpfDep')
+    @classmethod
+    def validate_cpf_dep(cls, v):
+        if v:
+            is_valid, error_msg = doc_validators.validate_cpf(v)
+            if not is_valid:
+                raise ValueError(error_msg)
+        return v
 
 class PenAlimCreate(BaseModel):
     tpRend: str
     cpfDep: str
     vlrPensao: str
+    
+    @field_validator('cpfDep')
+    @classmethod
+    def validate_cpf_dep(cls, v):
+        if v:
+            is_valid, error_msg = doc_validators.validate_cpf(v)
+            if not is_valid:
+                raise ValueError(error_msg)
+        return v
 
 class InfoIRCreate(BaseModel):
     vrRendTrib: str
@@ -137,6 +199,15 @@ class InfoDepCreate(BaseModel):
     depIRRF: str
     tpDep: Optional[int] = None
     descrDep: str
+    
+    @field_validator('cpfDep')
+    @classmethod
+    def validate_cpf_dep(cls, v):
+        if v:
+            is_valid, error_msg = doc_validators.validate_cpf(v)
+            if not is_valid:
+                raise ValueError(error_msg)
+        return v
 
 class InfoIRComplemCreate(BaseModel):
     dtLaudo: str
@@ -147,7 +218,7 @@ class S2501Create(BaseModel):
     evtContProc: EvtContProcCreate
     ideTrab: IdeTrabCreate
     calculoTributos: List[CalcTribCreate]
-    infoCRIRRF: Optional[InfoCRIRRFCreate] = None
+    infoCRIRRF: Optional[Union[InfoCRIRRFCreate, List[InfoCRIRRFCreate]]] = None
     infoIRComplem: Optional[InfoIRComplemCreate] = None
     # Accept either a mapping of year->value or a list of { ano, percentual } objects from the frontend
     gilrat_adjustments: Optional[Union[dict, List[dict], Any]] = None
@@ -480,6 +551,15 @@ class AjusteGilrat(BaseModel):
     ano: int
     percentual: float
     cpffuncionario: str
+    
+    @field_validator('cpffuncionario')
+    @classmethod
+    def validate_cpf_funcionario(cls, v):
+        if v:
+            is_valid, error_msg = doc_validators.validate_cpf(v)
+            if not is_valid:
+                raise ValueError(error_msg)
+        return v
 
 class CalculationPreviewResult(BaseModel):
     result_calcs: List[ResultCalc]
@@ -530,6 +610,25 @@ class ReposWebServiceCreate(BaseModel):
     dtrecep: Optional[str] = None
     status: Optional[str] = None  # S, R
     ocorr: Optional[str] = None
+    xml_path: Optional[str] = None
+    
+    @field_validator('cpfTrab')
+    @classmethod
+    def validate_cpf_trab(cls, v):
+        if v:
+            is_valid, error_msg = doc_validators.validate_cpf(v)
+            if not is_valid:
+                raise ValueError(error_msg)
+        return v
+    
+    @field_validator('cnpjEmpr')
+    @classmethod
+    def validate_cnpj_empr(cls, v):
+        if v:  # CNPJ é opcional
+            is_valid, error_msg = doc_validators.validate_cnpj(v)
+            if not is_valid:
+                raise ValueError(error_msg)
+        return v
 
 class ReposWebService(BaseModel):
     model_config = orm_config
@@ -539,199 +638,104 @@ class ReposWebService(BaseModel):
     processo: str
     tipo: str
     nrorecibo: Optional[str] = None
-    dtenvio: Optional[str] = None
-    dtrecep: Optional[str] = None
+    dtenvio: Optional[Union[datetime, str]] = None
+    dtrecep: Optional[Union[datetime, str]] = None
     status: Optional[str] = None
     ocorr: Optional[str] = None
+    xml_path: Optional[str] = None
+    tem_retorno_s5501: Optional[bool] = False
+    
+    @field_serializer('dtenvio', 'dtrecep')
+    def serialize_datetime(self, value: Union[datetime, str, None]) -> Optional[str]:
+        if value is None:
+            return None
+        if isinstance(value, datetime):
+            return value.isoformat()
+        return value
 
 
-# =============================================================================
-# SCHEMAS EMPRESA (Company) - FASE 3
-# =============================================================================
+# --- Parcelamento IRRF Schemas ---
 
-class CompanyBase(BaseModel):
-    """Campos comuns de Company"""
-    cnpj: str = Field(..., min_length=14, max_length=14, description="CNPJ 14 dígitos sem formatação")
-    razao_social: str = Field(..., max_length=200)
-    nome_fantasia: Optional[str] = Field(None, max_length=200)
-    cod_cnae: Optional[str] = Field(None, max_length=7, description="Código CNAE 7 dígitos")
-    nat_jur: Optional[str] = Field(None, max_length=4, description="Natureza Jurídica 4 dígitos")
-    tp_insc: Optional[int] = Field(1, description="Tipo de inscrição: 1-CNPJ, 2-CPF")
-    ind_coop: Optional[str] = Field('N', max_length=1, description="Indicador de cooperativa: S/N")
-    ind_constr: Optional[str] = Field('N', max_length=1, description="Indicador de construtora: S/N")
-    classificacao_tributaria: Optional[str] = Field(None, max_length=2)
-    logradouro: Optional[str] = Field(None, max_length=200)
-    numero: Optional[str] = Field(None, max_length=20)
-    complemento: Optional[str] = Field(None, max_length=100)
-    bairro: Optional[str] = Field(None, max_length=100)
-    municipio: Optional[str] = Field(None, max_length=100)
-    uf: Optional[str] = Field(None, max_length=2)
-    cep: Optional[str] = Field(None, max_length=8)
-    telefone: Optional[str] = Field(None, max_length=15)
-    email: Optional[str] = Field(None, max_length=150)
-
-
-class CompanyCreate(CompanyBase):
-    """Criação de Company"""
-    pass
+class ParcelamentoIRRFRequest(BaseModel):
+    """Request para calcular parcelamento IRRF"""
+    cpfTrab: str
+    tipo_parcelamento: str  # 'art916' ou 'judicial'
+    num_parcelas: Optional[int] = 7  # Default 7 para art916, configurável para judicial
+    
+    @field_validator('tipo_parcelamento')
+    @classmethod
+    def validate_tipo(cls, v):
+        if v not in ['art916', 'judicial']:
+            raise ValueError("tipo_parcelamento deve ser 'art916' ou 'judicial'")
+        return v
+    
+    @field_validator('cpfTrab')
+    @classmethod
+    def validate_cpf(cls, v):
+        if v:
+            is_valid, error_msg = doc_validators.validate_cpf(v)
+            if not is_valid:
+                raise ValueError(error_msg)
+        return v
 
 
-class CompanyUpdate(BaseModel):
-    """Atualização parcial de Company"""
-    razao_social: Optional[str] = Field(None, max_length=200)
-    nome_fantasia: Optional[str] = Field(None, max_length=200)
-    cod_cnae: Optional[str] = Field(None, max_length=7)
-    nat_jur: Optional[str] = Field(None, max_length=4)
-    tp_insc: Optional[int] = None
-    ind_coop: Optional[str] = None
-    ind_constr: Optional[str] = None
-    classificacao_tributaria: Optional[str] = None
-    logradouro: Optional[str] = None
-    numero: Optional[str] = None
-    complemento: Optional[str] = None
-    bairro: Optional[str] = None
-    municipio: Optional[str] = None
-    uf: Optional[str] = None
-    cep: Optional[str] = None
-    telefone: Optional[str] = None
-    email: Optional[str] = None
-    serpro_data: Optional[bool] = None
+class ParcelaItem(BaseModel):
+    """Item de parcela individual"""
+    nro_parcela: int
+    per_apur_pgto: str
+    vrRendTrib: float = 0.0
+    vrRendTrib13: float = 0.0
+    vrRendMoleGrave: float = 0.0
+    vrRendMoleGrave13: float = 0.0
+    vrRendIsen65: float = 0.0
+    vrRendIsen65Dec: float = 0.0
+    vrJurosMora: float = 0.0
+    vrJurosMora13: float = 0.0
+    vlrRendIsenNTrib: float = 0.0
+    descRendimentoIsenNTrib: Optional[str] = None
+    vrPrevOficial: float = 0.0
+    vrPrevOficial13: float = 0.0
+    vrCR: float = 0.0
+    vrCR13: float = 0.0
+    tpCR: Optional[int] = None
 
 
-class Company(CompanyBase):
-    """Response Company completo"""
-    model_config = orm_config
-    id: int
-    ativa: bool = True
-    serpro_data: bool = False
-    created_at: Optional[Any] = None
-    updated_at: Optional[Any] = None
+class GrupoParcelamento(BaseModel):
+    """Um grupo de parcelamento (corresponde a um InfoCRIRRF)"""
+    grupo_id: int
+    tpCR: Optional[int] = None
+    descricao_cr: Optional[str] = None
+    parcelas: List[ParcelaItem]
+    totais: dict
 
 
-class CompanyList(BaseModel):
-    """Lista paginada de Companies"""
-    items: List[Company]
-    total: int
-    page: int
-    per_page: int
+class ParcelamentoIRRFResponse(BaseModel):
+    """Response com resultado do cálculo de parcelamento"""
+    cpfTrab: str
+    tipo_parcelamento: str
+    num_parcelas: int
+    grupos: List[GrupoParcelamento]
+    total_geral: dict
 
 
-# =============================================================================
-# SCHEMAS FUNCIONÁRIO (Employee) - FASE 3
-# =============================================================================
-
-class EmployeeBase(BaseModel):
-    """Campos comuns de Employee"""
-    cpf: str = Field(..., min_length=11, max_length=11, description="CPF 11 dígitos sem formatação")
-    nome: str = Field(..., max_length=200)
-    company_id: int = Field(..., description="ID da empresa vinculada")
-    matricula: Optional[str] = Field(None, max_length=30)
-    data_nascimento: Optional[Any] = Field(None, description="Data YYYY-MM-DD")
-    data_admissao: Optional[Any] = Field(None, description="Data YYYY-MM-DD")
-    cbo: Optional[str] = Field(None, max_length=6)
-    cargo: Optional[str] = Field(None, max_length=100)
-    salario: Optional[float] = None
-    tipo_contrato: Optional[int] = None
-    grau_instrucao: Optional[str] = Field(None, max_length=2)
-    sexo: Optional[str] = Field(None, max_length=1)
-    estado_civil: Optional[int] = None
-    raca_cor: Optional[int] = None
-    nis_pis_pasep: Optional[str] = Field(None, max_length=11)
-    ctps: Optional[str] = Field(None, max_length=20)
-    ctps_serie: Optional[str] = Field(None, max_length=10)
-    rg: Optional[str] = Field(None, max_length=20)
-    cep: Optional[str] = Field(None, max_length=8)
-    logradouro: Optional[str] = Field(None, max_length=255)
-    numero: Optional[str] = Field(None, max_length=10)
-    bairro: Optional[str] = Field(None, max_length=100)
-    municipio: Optional[str] = Field(None, max_length=100)
-    uf: Optional[str] = Field(None, max_length=2)
-    telefone: Optional[str] = Field(None, max_length=20)
-    email: Optional[str] = Field(None, max_length=255)
-
-
-class EmployeeCreate(EmployeeBase):
-    """Criação de Employee"""
-    pass
-
-
-class EmployeeUpdate(BaseModel):
-    """Atualização parcial de Employee"""
-    nome: Optional[str] = Field(None, max_length=200)
-    company_id: Optional[int] = None
-    matricula: Optional[str] = None
-    data_nascimento: Optional[str] = None
-    data_admissao: Optional[str] = None
-    cbo: Optional[str] = None
-    cargo: Optional[str] = None
-    salario: Optional[float] = None
-    tipo_contrato: Optional[int] = None
-    grau_instrucao: Optional[str] = None
-    sexo: Optional[str] = None
-    estado_civil: Optional[int] = None
-    raca_cor: Optional[int] = None
-    nis_pis_pasep: Optional[str] = None
-    ctps: Optional[str] = None
-    ctps_serie: Optional[str] = None
-    rg: Optional[str] = None
-    cep: Optional[str] = None
-    logradouro: Optional[str] = None
-    numero: Optional[str] = None
-    bairro: Optional[str] = None
-    municipio: Optional[str] = None
-    uf: Optional[str] = None
-    telefone: Optional[str] = None
-    email: Optional[str] = None
-    serpro_data: Optional[bool] = None
-    ativo: Optional[bool] = None
-
-
-class Employee(EmployeeBase):
-    """Response Employee completo"""
-    model_config = orm_config
-    id: int
-    ativo: bool = True
-    serpro_data: bool = False
-    created_at: Optional[Any] = None
-    updated_at: Optional[Any] = None
-
-
-class EmployeeWithCompany(Employee):
-    """Employee com dados da empresa aninhados"""
-    company: Optional[Company] = None
-
-
-class EmployeeList(BaseModel):
-    """Lista paginada de Employees"""
-    items: List[Employee]
-    total: int
-    page: int
-    per_page: int
-
-
-# =============================================================================
-# SCHEMAS SERPRO - FASE 3
-# =============================================================================
-
-class SerproCNPJResponse(BaseModel):
-    """Resposta consulta CNPJ SERPRO"""
-    cnpj: str
-    razao_social: Optional[str] = None
-    nome_fantasia: Optional[str] = None
-    situacao_cadastral: Optional[str] = None
-    data_situacao: Optional[str] = None
-    natureza_juridica: Optional[str] = None
-    cnae_principal: Optional[str] = None
-    endereco: Optional[dict] = None
-    raw_data: Optional[dict] = None
-    from_cache: bool = False
-
-
-class SerpoCPFResponse(BaseModel):
-    """Resposta consulta CPF SERPRO"""
-    cpf: str
-    nome: Optional[str] = None
-    situacao_cadastral: Optional[str] = None
-    data_nascimento: Optional[str] = None
-    raw_data: Optional[dict] = None
-    from_cache: bool = False
+class SalvarParcelamentoRequest(BaseModel):
+    """Request para salvar parcelamento IRRF no banco de dados"""
+    cpfTrab: str
+    tipo_parcelamento: str  # 'art916' ou 'judicial'
+    grupos: List[GrupoParcelamento]
+    
+    @field_validator('tipo_parcelamento')
+    @classmethod
+    def validate_tipo(cls, v):
+        if v not in ['art916', 'judicial']:
+            raise ValueError("tipo_parcelamento deve ser 'art916' ou 'judicial'")
+        return v
+    
+    @field_validator('cpfTrab')
+    @classmethod
+    def validate_cpf(cls, v):
+        if v:
+            is_valid, error_msg = doc_validators.validate_cpf(v)
+            if not is_valid:
+                raise ValueError(error_msg)
+        return v

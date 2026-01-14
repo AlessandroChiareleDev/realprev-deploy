@@ -7,12 +7,9 @@ from decimal import Decimal, ROUND_HALF_UP
 from datetime import datetime, date
 from typing import Optional
 
-try:
-    from . import models
-    from .database import SessionLocal, engine
-except ImportError:
-    import models
-    from database import SessionLocal, engine
+#import models
+from . import models
+from .database import SessionLocal, engine
 
 # --- Initial Setup ---
 
