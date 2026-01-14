@@ -1,0 +1,350 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<eSocial xmlns="http://www.esocial.gov.br/schema/evt/evtInfoContribProc/v_S_01_03_00" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <evtInfoContribProc Id="ID0140075666920260110193619">
+    <ideEvento>
+      <indRetif>1</indRetif>
+      <nrRecibo></nrRecibo>
+      <tpAmb>2</tpAmb>
+      <procEmi>1</procEmi>
+      <verProc>1.0</verProc>
+    </ideEvento>
+    <ideEmpregador>
+      <tpInsc>1</tpInsc>
+      <nrInsc>95591723000119</nrInsc>
+    </ideEmpregador>
+    <ideProc>
+      <nrProcTrab>0010523-63.2023.5.03.0032</nrProcTrab>
+      <perApurPgto>11/2025</perApurPgto>
+      <obs>Acordo Trabalhista</obs>
+    </ideProc>
+    <ideTrab cpfTrab="01400756669">
+      <calcTrib perRef="2021-01" vrBcCp13="0.00" vrBcCpMensal="151.49">
+        <infoCRContrib tpCR="108251" vrCR="16.71"/>
+        <infoCRContrib tpCR="164651" vrCR="4.54"/>
+        <infoCRContrib tpCR="113851" vrCR="30.30"/>
+        <infoCRContrib tpCR="117051" vrCR="3.79"/>
+        <infoCRContrib tpCR="117651" vrCR="0.30"/>
+        <infoCRContrib tpCR="120051" vrCR="0.91"/>
+        <infoCRContrib tpCR="121851" vrCR="2.27"/>
+        <infoCRContrib tpCR="122151" vrCR="1.51"/>
+      </calcTrib>
+      <calcTrib perRef="2022-01" vrBcCp13="0.00" vrBcCpMensal="280.55">
+        <infoCRContrib tpCR="108251" vrCR="31.27"/>
+        <infoCRContrib tpCR="164651" vrCR="8.42"/>
+        <infoCRContrib tpCR="113851" vrCR="56.11"/>
+        <infoCRContrib tpCR="117051" vrCR="7.01"/>
+        <infoCRContrib tpCR="117651" vrCR="0.56"/>
+        <infoCRContrib tpCR="120051" vrCR="1.68"/>
+        <infoCRContrib tpCR="121851" vrCR="4.21"/>
+        <infoCRContrib tpCR="122151" vrCR="2.81"/>
+      </calcTrib>
+      <calcTrib perRef="2023-01" vrBcCp13="0.00" vrBcCpMensal="326.68">
+        <infoCRContrib tpCR="108251" vrCR="37.25"/>
+        <infoCRContrib tpCR="164651" vrCR="9.80"/>
+        <infoCRContrib tpCR="113851" vrCR="65.34"/>
+        <infoCRContrib tpCR="117051" vrCR="8.17"/>
+        <infoCRContrib tpCR="117651" vrCR="0.65"/>
+        <infoCRContrib tpCR="120051" vrCR="1.96"/>
+        <infoCRContrib tpCR="121851" vrCR="4.90"/>
+        <infoCRContrib tpCR="122151" vrCR="3.27"/>
+      </calcTrib>
+      <calcTrib perRef="2021-02" vrBcCp13="0.00" vrBcCpMensal="99.27">
+        <infoCRContrib tpCR="108251" vrCR="10.98"/>
+        <infoCRContrib tpCR="164651" vrCR="2.98"/>
+        <infoCRContrib tpCR="113851" vrCR="19.85"/>
+        <infoCRContrib tpCR="117051" vrCR="2.48"/>
+        <infoCRContrib tpCR="117651" vrCR="0.20"/>
+        <infoCRContrib tpCR="120051" vrCR="0.60"/>
+        <infoCRContrib tpCR="121851" vrCR="1.49"/>
+        <infoCRContrib tpCR="122151" vrCR="0.99"/>
+      </calcTrib>
+      <calcTrib perRef="2022-02" vrBcCp13="0.00" vrBcCpMensal="4.89">
+        <infoCRContrib tpCR="108251" vrCR="0.49"/>
+        <infoCRContrib tpCR="164651" vrCR="0.15"/>
+        <infoCRContrib tpCR="113851" vrCR="0.98"/>
+        <infoCRContrib tpCR="117051" vrCR="0.12"/>
+        <infoCRContrib tpCR="117651" vrCR="0.01"/>
+        <infoCRContrib tpCR="120051" vrCR="0.03"/>
+        <infoCRContrib tpCR="121851" vrCR="0.07"/>
+        <infoCRContrib tpCR="122151" vrCR="0.05"/>
+      </calcTrib>
+      <calcTrib perRef="2023-02" vrBcCp13="0.00" vrBcCpMensal="245.19">
+        <infoCRContrib tpCR="108251" vrCR="24.97"/>
+        <infoCRContrib tpCR="164651" vrCR="7.36"/>
+        <infoCRContrib tpCR="113851" vrCR="49.04"/>
+        <infoCRContrib tpCR="117051" vrCR="6.13"/>
+        <infoCRContrib tpCR="117651" vrCR="0.49"/>
+        <infoCRContrib tpCR="120051" vrCR="1.47"/>
+        <infoCRContrib tpCR="121851" vrCR="3.68"/>
+        <infoCRContrib tpCR="122151" vrCR="2.45"/>
+      </calcTrib>
+      <calcTrib perRef="2021-03" vrBcCp13="0.00" vrBcCpMensal="92.10">
+        <infoCRContrib tpCR="108251" vrCR="10.08"/>
+        <infoCRContrib tpCR="164651" vrCR="2.76"/>
+        <infoCRContrib tpCR="113851" vrCR="18.42"/>
+        <infoCRContrib tpCR="117051" vrCR="2.30"/>
+        <infoCRContrib tpCR="117651" vrCR="0.18"/>
+        <infoCRContrib tpCR="120051" vrCR="0.55"/>
+        <infoCRContrib tpCR="121851" vrCR="1.38"/>
+        <infoCRContrib tpCR="122151" vrCR="0.92"/>
+      </calcTrib>
+      <calcTrib perRef="2022-03" vrBcCp13="0.00" vrBcCpMensal="149.89">
+        <infoCRContrib tpCR="108251" vrCR="15.01"/>
+        <infoCRContrib tpCR="164651" vrCR="4.49"/>
+        <infoCRContrib tpCR="113851" vrCR="29.84"/>
+        <infoCRContrib tpCR="117051" vrCR="3.74"/>
+        <infoCRContrib tpCR="117651" vrCR="0.30"/>
+        <infoCRContrib tpCR="120051" vrCR="0.90"/>
+        <infoCRContrib tpCR="121851" vrCR="2.25"/>
+        <infoCRContrib tpCR="122151" vrCR="1.50"/>
+      </calcTrib>
+      <calcTrib perRef="2023-03" vrBcCp13="0.00" vrBcCpMensal="496.23">
+        <infoCRContrib tpCR="108251" vrCR="44.45"/>
+        <infoCRContrib tpCR="164651" vrCR="14.89"/>
+        <infoCRContrib tpCR="113851" vrCR="99.25"/>
+        <infoCRContrib tpCR="117051" vrCR="12.41"/>
+        <infoCRContrib tpCR="117651" vrCR="0.99"/>
+        <infoCRContrib tpCR="120051" vrCR="2.98"/>
+        <infoCRContrib tpCR="121851" vrCR="7.44"/>
+        <infoCRContrib tpCR="122151" vrCR="4.96"/>
+      </calcTrib>
+      <calcTrib perRef="2021-04" vrBcCp13="0.00" vrBcCpMensal="87.89">
+        <infoCRContrib tpCR="108251" vrCR="2.64"/>
+        <infoCRContrib tpCR="113851" vrCR="17.58"/>
+        <infoCRContrib tpCR="117051" vrCR="2.20"/>
+        <infoCRContrib tpCR="117651" vrCR="0.18"/>
+        <infoCRContrib tpCR="120051" vrCR="0.53"/>
+        <infoCRContrib tpCR="121851" vrCR="1.32"/>
+        <infoCRContrib tpCR="122151" vrCR="0.88"/>
+      </calcTrib>
+      <calcTrib perRef="2022-04" vrBcCp13="0.00" vrBcCpMensal="284.38">
+        <infoCRContrib tpCR="108251" vrCR="30.95"/>
+        <infoCRContrib tpCR="164651" vrCR="8.53"/>
+        <infoCRContrib tpCR="113851" vrCR="56.88"/>
+        <infoCRContrib tpCR="117051" vrCR="7.11"/>
+        <infoCRContrib tpCR="117651" vrCR="0.57"/>
+        <infoCRContrib tpCR="120051" vrCR="1.71"/>
+        <infoCRContrib tpCR="121851" vrCR="4.27"/>
+        <infoCRContrib tpCR="122151" vrCR="2.84"/>
+      </calcTrib>
+      <calcTrib perRef="2023-04" vrBcCp13="26.80" vrBcCpMensal="0.00">
+        <infoCRContrib tpCR="108251" vrCR="2.05"/>
+        <infoCRContrib tpCR="164651" vrCR="0.80"/>
+        <infoCRContrib tpCR="113851" vrCR="5.36"/>
+        <infoCRContrib tpCR="117051" vrCR="0.67"/>
+        <infoCRContrib tpCR="117651" vrCR="0.05"/>
+        <infoCRContrib tpCR="120051" vrCR="0.16"/>
+        <infoCRContrib tpCR="121851" vrCR="0.40"/>
+        <infoCRContrib tpCR="122151" vrCR="0.27"/>
+      </calcTrib>
+      <calcTrib perRef="2021-05" vrBcCp13="0.00" vrBcCpMensal="142.14">
+        <infoCRContrib tpCR="108251" vrCR="15.69"/>
+        <infoCRContrib tpCR="164651" vrCR="4.26"/>
+        <infoCRContrib tpCR="113851" vrCR="28.43"/>
+        <infoCRContrib tpCR="117051" vrCR="3.55"/>
+        <infoCRContrib tpCR="117651" vrCR="0.28"/>
+        <infoCRContrib tpCR="120051" vrCR="0.85"/>
+        <infoCRContrib tpCR="121851" vrCR="2.13"/>
+        <infoCRContrib tpCR="122151" vrCR="1.42"/>
+      </calcTrib>
+      <calcTrib perRef="2022-05" vrBcCp13="0.00" vrBcCpMensal="125.55">
+        <infoCRContrib tpCR="108251" vrCR="13.28"/>
+        <infoCRContrib tpCR="164651" vrCR="3.77"/>
+        <infoCRContrib tpCR="113851" vrCR="25.11"/>
+        <infoCRContrib tpCR="117051" vrCR="3.14"/>
+        <infoCRContrib tpCR="117651" vrCR="0.25"/>
+        <infoCRContrib tpCR="120051" vrCR="0.75"/>
+        <infoCRContrib tpCR="121851" vrCR="1.88"/>
+        <infoCRContrib tpCR="122151" vrCR="1.26"/>
+      </calcTrib>
+      <calcTrib perRef="2021-06" vrBcCp13="0.00" vrBcCpMensal="60.89">
+        <infoCRContrib tpCR="108251" vrCR="6.13"/>
+        <infoCRContrib tpCR="164651" vrCR="1.83"/>
+        <infoCRContrib tpCR="113851" vrCR="12.18"/>
+        <infoCRContrib tpCR="117051" vrCR="1.52"/>
+        <infoCRContrib tpCR="117651" vrCR="0.12"/>
+        <infoCRContrib tpCR="120051" vrCR="0.37"/>
+        <infoCRContrib tpCR="122151" vrCR="0.61"/>
+      </calcTrib>
+      <calcTrib perRef="2022-06" vrBcCp13="0.00" vrBcCpMensal="117.22">
+        <infoCRContrib tpCR="108251" vrCR="11.48"/>
+        <infoCRContrib tpCR="164651" vrCR="3.52"/>
+        <infoCRContrib tpCR="113851" vrCR="23.44"/>
+        <infoCRContrib tpCR="117051" vrCR="2.93"/>
+        <infoCRContrib tpCR="117651" vrCR="0.23"/>
+        <infoCRContrib tpCR="120051" vrCR="0.70"/>
+        <infoCRContrib tpCR="121851" vrCR="1.76"/>
+        <infoCRContrib tpCR="122151" vrCR="1.17"/>
+      </calcTrib>
+      <calcTrib perRef="2021-07" vrBcCp13="0.00" vrBcCpMensal="99.99">
+        <infoCRContrib tpCR="108251" vrCR="11.04"/>
+        <infoCRContrib tpCR="164651" vrCR="3.00"/>
+        <infoCRContrib tpCR="113851" vrCR="20.00"/>
+        <infoCRContrib tpCR="117051" vrCR="2.50"/>
+        <infoCRContrib tpCR="117651" vrCR="0.20"/>
+        <infoCRContrib tpCR="120051" vrCR="0.60"/>
+        <infoCRContrib tpCR="121851" vrCR="1.50"/>
+        <infoCRContrib tpCR="122151" vrCR="1.00"/>
+      </calcTrib>
+      <calcTrib perRef="2022-07" vrBcCp13="0.00" vrBcCpMensal="132.16">
+        <infoCRContrib tpCR="108251" vrCR="13.05"/>
+        <infoCRContrib tpCR="164651" vrCR="3.96"/>
+        <infoCRContrib tpCR="113851" vrCR="26.43"/>
+        <infoCRContrib tpCR="117051" vrCR="3.30"/>
+        <infoCRContrib tpCR="117651" vrCR="0.26"/>
+        <infoCRContrib tpCR="120051" vrCR="0.79"/>
+        <infoCRContrib tpCR="121851" vrCR="1.98"/>
+        <infoCRContrib tpCR="122151" vrCR="1.32"/>
+      </calcTrib>
+      <calcTrib perRef="2021-08" vrBcCp13="0.00" vrBcCpMensal="127.91">
+        <infoCRContrib tpCR="108251" vrCR="14.89"/>
+        <infoCRContrib tpCR="113851" vrCR="25.58"/>
+        <infoCRContrib tpCR="117051" vrCR="3.20"/>
+        <infoCRContrib tpCR="117651" vrCR="0.26"/>
+        <infoCRContrib tpCR="120051" vrCR="0.77"/>
+        <infoCRContrib tpCR="121851" vrCR="1.92"/>
+        <infoCRContrib tpCR="122151" vrCR="1.28"/>
+      </calcTrib>
+      <calcTrib perRef="2022-08" vrBcCp13="0.00" vrBcCpMensal="159.51">
+        <infoCRContrib tpCR="108251" vrCR="18.26"/>
+        <infoCRContrib tpCR="164651" vrCR="4.79"/>
+        <infoCRContrib tpCR="113851" vrCR="31.90"/>
+        <infoCRContrib tpCR="117051" vrCR="3.99"/>
+        <infoCRContrib tpCR="117651" vrCR="0.32"/>
+        <infoCRContrib tpCR="120051" vrCR="0.96"/>
+        <infoCRContrib tpCR="121851" vrCR="2.39"/>
+        <infoCRContrib tpCR="122151" vrCR="1.60"/>
+      </calcTrib>
+      <calcTrib perRef="2021-09" vrBcCp13="0.00" vrBcCpMensal="115.78">
+        <infoCRContrib tpCR="108251" vrCR="12.88"/>
+        <infoCRContrib tpCR="164651" vrCR="3.47"/>
+        <infoCRContrib tpCR="113851" vrCR="23.16"/>
+        <infoCRContrib tpCR="117051" vrCR="2.89"/>
+        <infoCRContrib tpCR="117651" vrCR="0.23"/>
+        <infoCRContrib tpCR="120051" vrCR="0.69"/>
+        <infoCRContrib tpCR="121851" vrCR="1.74"/>
+        <infoCRContrib tpCR="122151" vrCR="1.16"/>
+      </calcTrib>
+      <calcTrib perRef="2022-09" vrBcCp13="0.00" vrBcCpMensal="147.64">
+        <infoCRContrib tpCR="108251" vrCR="15.53"/>
+        <infoCRContrib tpCR="164651" vrCR="4.43"/>
+        <infoCRContrib tpCR="113851" vrCR="29.53"/>
+        <infoCRContrib tpCR="117051" vrCR="3.69"/>
+        <infoCRContrib tpCR="117651" vrCR="0.30"/>
+        <infoCRContrib tpCR="120051" vrCR="0.89"/>
+        <infoCRContrib tpCR="121851" vrCR="2.21"/>
+        <infoCRContrib tpCR="122151" vrCR="1.48"/>
+      </calcTrib>
+      <calcTrib perRef="2020-10" vrBcCp13="0.00" vrBcCpMensal="4.65">
+        <infoCRContrib tpCR="108251" vrCR="100.00"/>
+        <infoCRContrib tpCR="164651" vrCR="0.14"/>
+        <infoCRContrib tpCR="113851" vrCR="0.93"/>
+        <infoCRContrib tpCR="117051" vrCR="0.12"/>
+        <infoCRContrib tpCR="117651" vrCR="0.01"/>
+        <infoCRContrib tpCR="120051" vrCR="0.03"/>
+        <infoCRContrib tpCR="121851" vrCR="0.07"/>
+        <infoCRContrib tpCR="122151" vrCR="0.05"/>
+      </calcTrib>
+      <calcTrib perRef="2021-10" vrBcCp13="0.00" vrBcCpMensal="303.51">
+        <infoCRContrib tpCR="108251" vrCR="36.89"/>
+        <infoCRContrib tpCR="164651" vrCR="9.11"/>
+        <infoCRContrib tpCR="113851" vrCR="60.70"/>
+        <infoCRContrib tpCR="117051" vrCR="7.59"/>
+        <infoCRContrib tpCR="117651" vrCR="0.61"/>
+        <infoCRContrib tpCR="120051" vrCR="1.82"/>
+        <infoCRContrib tpCR="121851" vrCR="4.55"/>
+        <infoCRContrib tpCR="122151" vrCR="3.04"/>
+      </calcTrib>
+      <calcTrib perRef="2022-10" vrBcCp13="0.00" vrBcCpMensal="117.56">
+        <infoCRContrib tpCR="108251" vrCR="12.62"/>
+        <infoCRContrib tpCR="164651" vrCR="3.53"/>
+        <infoCRContrib tpCR="113851" vrCR="23.55"/>
+        <infoCRContrib tpCR="117051" vrCR="2.94"/>
+        <infoCRContrib tpCR="117651" vrCR="0.24"/>
+        <infoCRContrib tpCR="120051" vrCR="0.71"/>
+        <infoCRContrib tpCR="121851" vrCR="1.77"/>
+        <infoCRContrib tpCR="122151" vrCR="1.18"/>
+      </calcTrib>
+      <calcTrib perRef="2020-11" vrBcCp13="0.00" vrBcCpMensal="140.77">
+        <infoCRContrib tpCR="108251" vrCR="17.55"/>
+        <infoCRContrib tpCR="164651" vrCR="4.22"/>
+        <infoCRContrib tpCR="113851" vrCR="28.15"/>
+        <infoCRContrib tpCR="117051" vrCR="3.52"/>
+        <infoCRContrib tpCR="117651" vrCR="0.28"/>
+        <infoCRContrib tpCR="120051" vrCR="0.84"/>
+        <infoCRContrib tpCR="121851" vrCR="2.11"/>
+        <infoCRContrib tpCR="122151" vrCR="1.41"/>
+      </calcTrib>
+      <calcTrib perRef="2021-11" vrBcCp13="0.00" vrBcCpMensal="331.43">
+        <infoCRContrib tpCR="108251" vrCR="37.56"/>
+        <infoCRContrib tpCR="164651" vrCR="9.94"/>
+        <infoCRContrib tpCR="113851" vrCR="66.29"/>
+        <infoCRContrib tpCR="117051" vrCR="8.29"/>
+        <infoCRContrib tpCR="117651" vrCR="0.66"/>
+        <infoCRContrib tpCR="120051" vrCR="1.99"/>
+        <infoCRContrib tpCR="121851" vrCR="4.97"/>
+        <infoCRContrib tpCR="122151" vrCR="3.31"/>
+      </calcTrib>
+      <calcTrib perRef="2022-11" vrBcCp13="0.00" vrBcCpMensal="207.96">
+        <infoCRContrib tpCR="108251" vrCR="22.84"/>
+        <infoCRContrib tpCR="164651" vrCR="6.24"/>
+        <infoCRContrib tpCR="113851" vrCR="41.59"/>
+        <infoCRContrib tpCR="117051" vrCR="5.20"/>
+        <infoCRContrib tpCR="117651" vrCR="0.42"/>
+        <infoCRContrib tpCR="120051" vrCR="1.25"/>
+        <infoCRContrib tpCR="121851" vrCR="3.12"/>
+        <infoCRContrib tpCR="122151" vrCR="2.08"/>
+      </calcTrib>
+      <calcTrib perRef="2020-12" vrBcCp13="18.06" vrBcCpMensal="129.77">
+        <infoCRContrib tpCR="108251" vrCR="17.01"/>
+        <infoCRContrib tpCR="164651" vrCR="4.43"/>
+        <infoCRContrib tpCR="113851" vrCR="29.77"/>
+        <infoCRContrib tpCR="117051" vrCR="3.70"/>
+        <infoCRContrib tpCR="117651" vrCR="0.30"/>
+        <infoCRContrib tpCR="120051" vrCR="0.89"/>
+        <infoCRContrib tpCR="121851" vrCR="2.22"/>
+        <infoCRContrib tpCR="122151" vrCR="1.48"/>
+      </calcTrib>
+      <calcTrib perRef="2021-12" vrBcCp13="135.62" vrBcCpMensal="394.43">
+        <infoCRContrib tpCR="108251" vrCR="59.84"/>
+        <infoCRContrib tpCR="164651" vrCR="15.90"/>
+        <infoCRContrib tpCR="113851" vrCR="106.01"/>
+        <infoCRContrib tpCR="117051" vrCR="13.25"/>
+        <infoCRContrib tpCR="117651" vrCR="1.06"/>
+        <infoCRContrib tpCR="120051" vrCR="3.18"/>
+        <infoCRContrib tpCR="121851" vrCR="7.95"/>
+        <infoCRContrib tpCR="122151" vrCR="5.30"/>
+      </calcTrib>
+      <calcTrib perRef="2022-12" vrBcCp13="114.71" vrBcCpMensal="121.27">
+        <infoCRContrib tpCR="108251" vrCR="24.08"/>
+        <infoCRContrib tpCR="164651" vrCR="7.08"/>
+        <infoCRContrib tpCR="113851" vrCR="47.20"/>
+        <infoCRContrib tpCR="117051" vrCR="5.90"/>
+        <infoCRContrib tpCR="117651" vrCR="0.47"/>
+        <infoCRContrib tpCR="120051" vrCR="1.42"/>
+        <infoCRContrib tpCR="121851" vrCR="3.54"/>
+        <infoCRContrib tpCR="122151" vrCR="2.36"/>
+      </calcTrib>
+      <infoCRIRRF tpCR="188951" vrCR="50.00">
+        <infoIR vrJurosMora="1176.58" vrJurosMora13="71.43" vrPrevOficial="564.53" vrPrevOficial13="29.67" vrRendTrib="163.79" vrRendTrib13="0.00" vrRendMoleGrave="0.00" vrRendMoleGrave13="0.00" vrRendIsen65="0.00" vrRendIsen65Dec="0.00">
+          <rendIsen0561 vlrDiarias="100.00" vlrAjudaCusto="150.00" vlrindResContrato="1500.00" vlrAbonoPec="800.00" vlrAuxMoradia="300.00"/>
+        </infoIR>
+        <infoRRA descRRA="Diferença Salarial" qtdMesesRRA="35">
+          <despProcJud vlrDespAdvogados="375.91" vlrDespCustas="20.49"/>
+          <ideAdv tpInsc="2" nrInsc="87185377900" vlrAdv="0.00"/>
+        </infoRRA>
+        <rendIsen0561 vlrDiarias="100.00" vlrAjudaCusto="150.00" vlrindResContrato="1500.00" vlrAbonoPec="800.00" vlrAuxMoradia="300.00"/>
+        <dedDepen tpRend="11" cpfDep="99999999999" vlrDeducao="150.00"/>
+        <penAlim tpRend="11" cpfDep="99999999999" vlrPensao="1200.00"/>
+        <infoProcRet tpProcRet="2" nrProcRet="1234567-89.1011.1.21.3141" codSusp="10203040506070">
+          <infoValores indApuracao="1" vlrNRetido="100.00" vlrDepJud="200.00" vlrCmpAnoCal="100.00" vlrCmpAnoAnt="100.00" vlrRendSusp="100.00">
+            <dedSusp indTpDeducao="1" vlrDedSusp="100.00">
+              <benefPen cpfDep="99999999999" vlrDepenSusp="200.00"/>
+            </dedSusp>
+          </infoValores>
+        </infoProcRet>
+      </infoCRIRRF>
+      <infoIRComplem/>
+    </ideTrab>
+  </evtInfoContribProc>
+</eSocial>

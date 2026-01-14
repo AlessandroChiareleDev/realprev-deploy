@@ -17,7 +17,8 @@ from sqlalchemy import (
 )
 from datetime import datetime
 from sqlalchemy.orm import relationship, foreign
-import database
+# from . import database
+from . import database
 from datetime import datetime, timezone, timedelta
 import pytz
 
@@ -625,7 +626,166 @@ class ReposWebService(database.Base):
     processo = Column(String)
     tipo = Column(String)  # E = Envio, R = Retificação, D = Exclusão
     nrorecibo = Column(String)
+    protocolo = Column(String, nullable=True)  # Protocolo de envio do eSocial
     dtenvio = Column(DateTime, default=datetime.now)
     dtrecep = Column(DateTime, nullable=True)
     status = Column(String)  # S = Sucesso, R = Rejeitado
     ocorr = Column(String(300))  # Crítica do arquivo
+    xml_path = Column(String, nullable=True)  # Caminho do arquivo XML gerado
+    evento_id = Column(String, nullable=True)  # ID do evento eSocial
+    
+    # Relacionamento com retorno S-5501
+    retorno_s5501 = relationship("RetornoS5501", back_populates="repos_webservice", uselist=False)
+
+class Certificado(database.Base):
+    """Armazena informações do certificado digital A1"""
+    __tablename__ = "certificados"
+    id = Column(Integer, primary_key=True, index=True)
+    cnpj = Column(String, index=True)  # CNPJ do empregador
+    nome_titular = Column(String)  # Nome do titular do certificado
+    arquivo_path = Column(String)  # Caminho do arquivo .pfx
+    senha_hash = Column(String)  # Hash da senha (DEPRECATED - usar senha_encrypted)
+    senha_encrypted = Column(String)  # Senha criptografada (descriptografável)
+    validade = Column(DateTime)  # Data de validade do certificado
+    emissor = Column(String)  # Autoridade certificadora
+    numero_serie = Column(String, unique=True)  # Número de série do certificado
+    ativo = Column(Boolean, default=True)  # Se é o certificado ativo
+    upload_em = Column(DateTime, default=datetime.now)
+    upload_por = Column(String)  # Username de quem fez upload
+
+class RetornoS5501(database.Base):
+    '''Armazena dados do retorno S-5501 (evtTribProcTrab)'''
+    __tablename__ = 'retorno_s5501'
+    
+    id = Column(Integer, primary_key=True, index=True)
+    repos_webservice_id = Column(Integer, ForeignKey('repos_web_service.id'), nullable=False)
+    nr_rec_arq_base = Column(String)
+    tp_insc = Column(Integer)
+    nr_insc = Column(String)
+    nr_proc_trab = Column(String)
+    per_apur = Column(String)
+    total_periodos = Column(Integer, default=0)
+    total_contribuicoes = Column(Integer, default=0)
+    total_irrf = Column(Integer, default=0)
+    valor_total_contrib = Column(DECIMAL(14, 2), default=0.00)
+    valor_total_irrf = Column(DECIMAL(14, 2), default=0.00)
+    valor_total_geral = Column(DECIMAL(14, 2), default=0.00)
+    xml_path = Column(String)
+    dt_processamento = Column(DateTime, default=datetime.now)
+    
+    repos_webservice = relationship('ReposWebService', back_populates='retorno_s5501')
+    tributos = relationship('RetornoS5501Tributo', back_populates='retorno', cascade='all, delete-orphan')
+    irrf_list = relationship('RetornoS5501IRRF', back_populates='retorno', cascade='all, delete-orphan')
+
+
+class RetornoS5501Tributo(database.Base):
+    '''Tributos por período do retorno S-5501'''
+    __tablename__ = 'retorno_s5501_tributos'
+    
+    id = Column(Integer, primary_key=True, index=True)
+    retorno_s5501_id = Column(Integer, ForeignKey('retorno_s5501.id', ondelete='CASCADE'), nullable=False)
+    per_ref = Column(String, nullable=False)
+    
+    retorno = relationship('RetornoS5501', back_populates='tributos')
+    contribuicoes = relationship('RetornoS5501Contrib', back_populates='tributo', cascade='all, delete-orphan')
+
+
+class RetornoS5501Contrib(database.Base):
+    '''Contribuições sociais do retorno S-5501'''
+    __tablename__ = 'retorno_s5501_contrib'
+    
+    id = Column(Integer, primary_key=True, index=True)
+    tributo_id = Column(Integer, ForeignKey('retorno_s5501_tributos.id', ondelete='CASCADE'), nullable=False)
+    tp_cr = Column(String, nullable=False)
+    vr_cr = Column(DECIMAL(14, 2), nullable=False)
+    
+    tributo = relationship('RetornoS5501Tributo', back_populates='contribuicoes')
+
+
+class RetornoS5501IRRF(database.Base):
+    '''IRRF do retorno S-5501'''
+    __tablename__ = 'retorno_s5501_irrf'
+    
+    id = Column(Integer, primary_key=True, index=True)
+    retorno_s5501_id = Column(Integer, ForeignKey('retorno_s5501.id', ondelete='CASCADE'), nullable=False)
+    tp_cr = Column(String, nullable=False)
+    vr_cr = Column(DECIMAL(14, 2), nullable=False)
+    
+    # InfoIR
+    vr_juros_mora = Column(DECIMAL(14, 2))
+    vr_juros_mora_13 = Column(DECIMAL(14, 2))
+    vr_prev_oficial = Column(DECIMAL(14, 2))
+    vr_prev_oficial_13 = Column(DECIMAL(14, 2))
+    vr_rend_trib = Column(DECIMAL(14, 2))
+    
+    # InfoRRA
+    desc_rra = Column(String)
+    qtd_meses_rra = Column(Integer)
+    vlr_desp_advogados = Column(DECIMAL(14, 2))
+    vlr_desp_custas = Column(DECIMAL(14, 2))
+    
+    retorno = relationship('RetornoS5501', back_populates='irrf_list')
+
+
+# ============================================
+# TABELAS DE PARCELAMENTO IRRF
+# ============================================
+
+class ParcelamentoCRIRRF(database.Base):
+    """Tabela de parcelamento para InfoCRIRRF (info_crirfsP)"""
+    __tablename__ = "info_crirfs_p"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    nro_parcela = Column(Integer, nullable=False)  # Número da parcela (1, 2, 3...)
+    per_apur_pgto = Column(String, nullable=False)  # Período de apuração/pagamento (MM/YYYY)
+    tipo_parcelamento = Column(String, nullable=False)  # 'art916' ou 'judicial'
+    
+    # Campos herdados de InfoCRIRRF
+    tpCR = Column(Integer)
+    vrCR = Column(DECIMAL(14, 2))
+    vrCR13 = Column(DECIMAL(14, 2))
+    
+    # Relacionamentos
+    info_crirrf_id = Column(Integer, ForeignKey("info_crirfs.id", ondelete="CASCADE"))
+    infoCRIRRF = relationship("InfoCRIRRF", backref="parcelas")
+    
+    ide_trab_id = Column(Integer, ForeignKey("ide_trabs.id", ondelete="CASCADE"))
+    ideTrab = relationship("IdeTrab", backref="parcelamentos_crirrf")
+    
+    created_at = Column(String, nullable=True)  # Data de criação
+
+
+class ParcelamentoIR(database.Base):
+    """Tabela de parcelamento para InfoIR (info_irsP)"""
+    __tablename__ = "info_irs_p"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    nro_parcela = Column(Integer, nullable=False)  # Número da parcela (1, 2, 3...)
+    per_apur_pgto = Column(String, nullable=False)  # Período de apuração/pagamento (MM/YYYY)
+    tipo_parcelamento = Column(String, nullable=False)  # 'art916' ou 'judicial'
+    
+    # Campos herdados de InfoIR
+    vrRendTrib = Column(DECIMAL(14, 2), nullable=True)
+    vrRendTrib13 = Column(DECIMAL(14, 2), nullable=True)
+    vrRendMoleGrave = Column(DECIMAL(14, 2), nullable=True)
+    vrRendMoleGrave13 = Column(DECIMAL(14, 2), nullable=True)
+    vrRendIsen65 = Column(DECIMAL(14, 2), nullable=True)
+    vrRendIsen65Dec = Column(DECIMAL(14, 2), nullable=True)
+    vrJurosMora = Column(DECIMAL(14, 2), nullable=True)
+    vrJurosMora13 = Column(DECIMAL(14, 2), nullable=True)
+    vlrRendIsenNTrib = Column(DECIMAL(14, 2), nullable=True)
+    descRedimentolsenNTrib = Column(String, nullable=True)
+    vrPrevOficial = Column(DECIMAL(14, 2), nullable=True)
+    vrPrevOficial13 = Column(DECIMAL(14, 2), nullable=True)
+    
+    # Relacionamentos
+    info_ir_id = Column(Integer, ForeignKey("info_irs.id", ondelete="CASCADE"))
+    infoIR = relationship("InfoIR", backref="parcelas")
+    
+    info_crirrf_id = Column(Integer, ForeignKey("info_crirfs.id", ondelete="CASCADE"))
+    infoCRIRRF = relationship("InfoCRIRRF", backref="parcelas_ir")
+    
+    ide_trab_id = Column(Integer, ForeignKey("ide_trabs.id", ondelete="CASCADE"))
+    ideTrab = relationship("IdeTrab", backref="parcelamentos_ir")
+    
+    created_at = Column(String, nullable=True)  # Data de criação

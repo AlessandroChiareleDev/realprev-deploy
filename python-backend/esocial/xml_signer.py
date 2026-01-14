@@ -1,0 +1,197 @@
+"""
+Assinatura Digital de XML com padrão XMLDSig
+Utilizado para assinar XMLs do eSocial
+"""
+
+from lxml import etree
+import signxml
+from signxml import XMLSigner, XMLVerifier
+from cryptography.hazmat.primitives.serialization import pkcs12, Encoding
+from cryptography.hazmat.backends import default_backend
+import os
+
+
+class XMLSignatureManager:
+    """Gerencia assinatura digital de XMLs"""
+    
+    @staticmethod
+    def sign_xml(xml_path: str, cert_path: str, cert_password: str) -> str:
+        """
+        Assina XML com certificado digital
+        
+        Args:
+            xml_path: Caminho do arquivo XML a ser assinado
+            cert_path: Caminho do certificado .pfx
+            cert_password: Senha do certificado
+            
+        Returns:
+            Caminho do arquivo XML assinado
+            
+        Raises:
+            FileNotFoundError: Se XML ou certificado não existir
+            ValueError: Se senha incorreta ou erro na assinatura
+        """
+        try:
+            # Verificar se arquivos existem
+            if not os.path.exists(xml_path):
+                raise FileNotFoundError(f"Arquivo XML não encontrado: {xml_path}")
+            
+            if not os.path.exists(cert_path):
+                raise FileNotFoundError(f"Certificado não encontrado: {cert_path}")
+            
+            # Carregar certificado
+            with open(cert_path, 'rb') as f:
+                pfx_data = f.read()
+            
+            try:
+                private_key, certificate, additional_certs = pkcs12.load_key_and_certificates(
+                    pfx_data,
+                    cert_password.encode(),
+                    backend=default_backend()
+                )
+            except Exception as e:
+                if "password" in str(e).lower() or "decrypt" in str(e).lower():
+                    raise ValueError("Senha do certificado incorreta")
+                raise ValueError(f"Erro ao carregar certificado: {str(e)}")
+            
+            # Carregar XML
+            with open(xml_path, 'rb') as f:
+                xml_data = f.read()
+            
+            # Parse XML
+            root = etree.fromstring(xml_data)
+            
+            # Encontrar elemento a ser assinado (eSocial usa o elemento raiz do evento)
+            # Para S-2501, é o elemento <evtInfoComplPer>
+            evento_element = root.find('.//{http://www.esocial.gov.br/schema/evt/evtInfoComplPer/v_S_01_03_00}evtInfoComplPer')
+            
+            if evento_element is None:
+                # Tentar encontrar qualquer evento
+                for child in root:
+                    if 'evt' in child.tag.lower():
+                        evento_element = child
+                        break
+            
+            if evento_element is None:
+                raise ValueError("Elemento do evento não encontrado no XML")
+            
+            # Adicionar atributo Id se não existir (necessário para assinatura)
+            if 'Id' not in evento_element.attrib:
+                # Gerar ID baseado no evento (padrão eSocial)
+                evento_id = evento_element.attrib.get('id', 'ID1')
+                evento_element.set('Id', evento_id)
+            
+            # Configurar assinador
+            signer = XMLSigner(
+                method=signxml.methods.enveloped,
+                signature_algorithm="rsa-sha256",
+                digest_algorithm="sha256",
+                c14n_algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"
+            )
+            
+            # Converter certificado para bytes PEM
+            from cryptography.hazmat.primitives.serialization import Encoding
+            cert_pem = certificate.public_bytes(Encoding.PEM)
+            
+            # Assinar XML
+            signed_root = signer.sign(
+                root,
+                key=private_key,
+                cert=cert_pem,
+                reference_uri='#' + evento_element.get('Id')
+            )
+            
+            # Gerar nome do arquivo assinado
+            base_name = os.path.basename(xml_path)
+            file_name_without_ext = os.path.splitext(base_name)[0]
+            signed_filename = f"{file_name_without_ext}_ASSINADO.xml"
+            signed_path = os.path.join(os.path.dirname(xml_path), signed_filename)
+            
+            # Salvar XML assinado
+            with open(signed_path, 'wb') as f:
+                f.write(etree.tostring(signed_root, 
+                                      pretty_print=True, 
+                                      xml_declaration=True, 
+                                      encoding='UTF-8'))
+            
+            return signed_path
+            
+        except Exception as e:
+            raise ValueError(f"Erro ao assinar XML: {str(e)}")
+    
+    @staticmethod
+    def verify_signature(xml_path: str, cert_path: str = None) -> bool:
+        """
+        Verifica assinatura digital de um XML
+        
+        Args:
+            xml_path: Caminho do arquivo XML assinado
+            cert_path: Caminho do certificado (opcional)
+            
+        Returns:
+            True se assinatura válida, False caso contrário
+        """
+        try:
+            # Carregar XML
+            with open(xml_path, 'rb') as f:
+                xml_data = f.read()
+            
+            # Parse XML
+            root = etree.fromstring(xml_data)
+            
+            # Verificar assinatura
+            verifier = XMLVerifier()
+            
+            if cert_path:
+                # Carregar certificado para verificação
+                with open(cert_path, 'rb') as f:
+                    cert_data = f.read()
+                verified_data = verifier.verify(root, x509_cert=cert_data)
+            else:
+                # Verificar com certificado embutido na assinatura
+                verified_data = verifier.verify(root)
+            
+            return True
+            
+        except Exception as e:
+            print(f"Erro ao verificar assinatura: {e}")
+            return False
+    
+    @staticmethod
+    def get_signature_info(xml_path: str) -> dict:
+        """
+        Extrai informações da assinatura digital
+        
+        Args:
+            xml_path: Caminho do arquivo XML assinado
+            
+        Returns:
+            Dicionário com informações da assinatura
+        """
+        try:
+            # Carregar XML
+            with open(xml_path, 'rb') as f:
+                xml_data = f.read()
+            
+            root = etree.fromstring(xml_data)
+            
+            # Buscar elemento Signature
+            ns = {'ds': 'http://www.w3.org/2000/09/xmldsig#'}
+            signature = root.find('.//ds:Signature', namespaces=ns)
+            
+            if signature is None:
+                return {"assinado": False}
+            
+            # Extrair informações
+            signature_value = signature.find('.//ds:SignatureValue', namespaces=ns)
+            x509_certificate = signature.find('.//ds:X509Certificate', namespaces=ns)
+            
+            return {
+                "assinado": True,
+                "algoritmo": "RSA-SHA256",
+                "tem_certificado": x509_certificate is not None,
+                "signature_length": len(signature_value.text) if signature_value is not None else 0
+            }
+            
+        except Exception as e:
+            return {"assinado": False, "erro": str(e)}

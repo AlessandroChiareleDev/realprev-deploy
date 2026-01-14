@@ -5,3 +5,10 @@ pydantic
 python-jose[cryptography]
 passlib[bcrypt]
 python-multipart
+lxml
+signxml
+pytz
+cryptography
+zeep
+requests
+APScheduler
