@@ -72,19 +72,23 @@ ${ideEvento?.indRetif === '2' && ideEvento?.nrRecibo ? `      <nrRecibo>${escape
     </ideEvento>
     <ideEmpregador>
       <tpInsc>${ideEmpregador?.tpInsc || '1'}</tpInsc>
-      <nrInsc>${onlyNumbers(ideEmpregador?.nrInsc)}</nrInsc>
-    </ideEmpregador>`;
+      <nrInsc>${onlyNumbers(ideEmpregador?.nrInsc)}</nrInsc>`;
 
-    // ideResp - Responsável indireto (OBRIGATÓRIO quando tpContr=8)
+    // ideResp - Responsável indireto DENTRO de ideEmpregador (XSD)
+    // CONDICAO_GRUPO: O (se tpContr=8), OC (se tpContr=6), N (demais casos)
     if (ideEmpregador?.ideResp && ideEmpregador.ideResp.nrInsc) {
       xml += `
-    <ideResp>
-      <tpInsc>${ideEmpregador.ideResp.tpInsc || '1'}</tpInsc>
-      <nrInsc>${onlyNumbers(ideEmpregador.ideResp.nrInsc)}</nrInsc>
-${ideEmpregador.ideResp.dtAdmResp ? `      <dtAdmResp>${ideEmpregador.ideResp.dtAdmResp}</dtAdmResp>\n` : ''}\
-${ideEmpregador.ideResp.indAcJud ? `      <indAcJud>${ideEmpregador.ideResp.indAcJud}</indAcJud>\n` : ''}\
-    </ideResp>`;
+      <ideResp>
+        <tpInsc>${ideEmpregador.ideResp.tpInsc || '1'}</tpInsc>
+        <nrInsc>${onlyNumbers(ideEmpregador.ideResp.nrInsc)}</nrInsc>
+${ideEmpregador.ideResp.dtAdmResp ? `        <dtAdmResp>${ideEmpregador.ideResp.dtAdmResp}</dtAdmResp>\n` : ''}\
+${ideEmpregador.ideResp.indAcJud ? `        <indAcJud>${ideEmpregador.ideResp.indAcJud}</indAcJud>\n` : ''}\
+      </ideResp>`;
     }
+
+    // Fecha ideEmpregador
+    xml += `
+    </ideEmpregador>`;
 
     // infoProcesso
     xml += `
@@ -121,104 +125,131 @@ ${ccp.tpCCP && ['2', '3'].includes(ccp.tpCCP) && ccp.cnpjCCP ? `          <cnpjC
       </dadosCompl>
     </infoProcesso>`;
 
-    // ideTrab - Identificação do trabalhador
+    // ideTrab - Identificação do trabalhador (XSD: infoContr DENTRO de ideTrab)
     xml += `
     <ideTrab>
       <cpfTrab>${onlyNumbers(ideTrab?.cpfTrab)}</cpfTrab>
-      <nmTrab>${escapeXml(ideTrab?.nmTrab)}</nmTrab>
+${ideTrab?.nmTrab ? `      <nmTrab>${escapeXml(ideTrab.nmTrab)}</nmTrab>\n` : ''}\
 ${ideTrab?.dtNascto ? `      <dtNascto>${ideTrab.dtNascto}</dtNascto>\n` : ''}\
-    </ideTrab>`;
+${ideTrab?.ideSeqTrab ? `      <ideSeqTrab>${ideTrab.ideSeqTrab}</ideSeqTrab>\n` : ''}`;
 
-    // infoContr - Informações do contrato
-    xml += `
-    <infoContr>
-      <tpContr>${infoContr?.tpContr || ''}</tpContr>
-      <indContr>${infoContr?.indContr || ''}</indContr>
-${infoContr?.dtAdmOrig ? `      <dtAdmOrig>${infoContr.dtAdmOrig}</dtAdmOrig>\n` : ''}\
-${infoContr?.indReint ? `      <indReint>${infoContr.indReint}</indReint>\n` : ''}\
-${infoContr?.indCateg ? `      <indCateg>${infoContr.indCateg}</indCateg>\n` : ''}\
-${infoContr?.indNatAtiv ? `      <indNatAtiv>${infoContr.indNatAtiv}</indNatAtiv>\n` : ''}\
-${infoContr?.indMotDeslig ? `      <indMotDeslig>${infoContr.indMotDeslig}</indMotDeslig>\n` : ''}\
-${infoContr?.matricula ? `      <matricula>${escapeXml(infoContr.matricula)}</matricula>\n` : ''}\
-      <codCateg>${infoContr?.codCateg || ''}</codCateg>
-${infoContr?.dtInicio ? `      <dtInicio>${infoContr.dtInicio}</dtInicio>\n` : ''}`;
+    // infoContr - DENTRO de ideTrab (até 99 ocorrências)
+    xml += `      <infoContr>
+        <tpContr>${infoContr?.tpContr || ''}</tpContr>
+        <indContr>${infoContr?.indContr || ''}</indContr>
+${infoContr?.dtAdmOrig ? `        <dtAdmOrig>${infoContr.dtAdmOrig}</dtAdmOrig>\n` : ''}\
+${infoContr?.indReint ? `        <indReint>${infoContr.indReint}</indReint>\n` : ''}\
+${infoContr?.indCateg ? `        <indCateg>${infoContr.indCateg}</indCateg>\n` : ''}\
+${infoContr?.indNatAtiv ? `        <indNatAtiv>${infoContr.indNatAtiv}</indNatAtiv>\n` : ''}\
+${infoContr?.indMotDeslig ? `        <indMotDeslig>${infoContr.indMotDeslig}</indMotDeslig>\n` : ''}\
+${infoContr?.matricula ? `        <matricula>${escapeXml(infoContr.matricula)}</matricula>\n` : ''}\
+        <codCateg>${infoContr?.codCateg || ''}</codCateg>
+${infoContr?.dtInicio ? `        <dtInicio>${infoContr.dtInicio}</dtInicio>\n` : ''}`;
 
     // infoCompl - Obrigatório quando indContr = N
     if (infoContr?.indContr === 'N' && infoContr?.infoCompl) {
       const compl = infoContr.infoCompl;
-      xml += `      <infoCompl>
-${compl.codCBO ? `        <codCBO>${compl.codCBO}</codCBO>\n` : ''}\
-${compl.natAtividade ? `        <natAtividade>${compl.natAtividade}</natAtividade>\n` : ''}`;
+      xml += `        <infoCompl>
+${compl.codCBO ? `          <codCBO>${compl.codCBO}</codCBO>\n` : ''}\
+${compl.natAtividade ? `          <natAtividade>${compl.natAtividade}</natAtividade>\n` : ''}`;
       
       // remuneracao[]
       if (compl.remuneracao && compl.remuneracao.length > 0) {
         compl.remuneracao.forEach(rem => {
-          xml += `        <remuneracao>
-          <dtRemun>${rem.dtRemun || ''}</dtRemun>
-          <vrSalFx>${formatMoney(rem.vrSalFx)}</vrSalFx>
-          <undSalFixo>${rem.undSalFixo || '5'}</undSalFixo>
-${rem.dscSalVar ? `          <dscSalVar>${escapeXml(rem.dscSalVar)}</dscSalVar>\n` : ''}\
-        </remuneracao>\n`;
+          xml += `          <remuneracao>
+            <dtRemun>${rem.dtRemun || ''}</dtRemun>
+            <vrSalFx>${formatMoney(rem.vrSalFx)}</vrSalFx>
+            <undSalFixo>${rem.undSalFixo || '5'}</undSalFixo>
+${rem.dscSalVar ? `            <dscSalVar>${escapeXml(rem.dscSalVar)}</dscSalVar>\n` : ''}\
+          </remuneracao>\n`;
         });
       }
       
-      // infoVinc
+      // infoVinc - CONDICAO_GRUPO: O (se tpContr != 6)
       if (compl.infoVinc && infoContr?.tpContr !== '6') {
         const vinc = compl.infoVinc;
-        xml += `        <infoVinc>
-${vinc.tpRegTrab ? `          <tpRegTrab>${vinc.tpRegTrab}</tpRegTrab>\n` : ''}\
-${vinc.tpRegPrev ? `          <tpRegPrev>${vinc.tpRegPrev}</tpRegPrev>\n` : ''}\
-${vinc.dtAdm ? `          <dtAdm>${vinc.dtAdm}</dtAdm>\n` : ''}\
-${vinc.tmpParc ? `          <tmpParc>${vinc.tmpParc}</tmpParc>\n` : ''}`;
+        xml += `          <infoVinc>
+${vinc.tpRegTrab ? `            <tpRegTrab>${vinc.tpRegTrab}</tpRegTrab>\n` : ''}\
+${vinc.tpRegPrev ? `            <tpRegPrev>${vinc.tpRegPrev}</tpRegPrev>\n` : ''}\
+${vinc.dtAdm ? `            <dtAdm>${vinc.dtAdm}</dtAdm>\n` : ''}\
+${vinc.tmpParc ? `            <tmpParc>${vinc.tmpParc}</tmpParc>\n` : ''}`;
         
         // duracao
         if (vinc.duracao && vinc.duracao.tpContr) {
-          xml += `          <duracao>
-            <tpContr>${vinc.duracao.tpContr}</tpContr>
-${vinc.duracao.tpContr === '2' && vinc.duracao.dtTerm ? `            <dtTerm>${vinc.duracao.dtTerm}</dtTerm>\n` : ''}\
-${vinc.duracao.clauAssec ? `            <clauAssec>${vinc.duracao.clauAssec}</clauAssec>\n` : ''}\
-          </duracao>\n`;
+          xml += `            <duracao>
+              <tpContr>${vinc.duracao.tpContr}</tpContr>
+${vinc.duracao.tpContr === '2' && vinc.duracao.dtTerm ? `              <dtTerm>${vinc.duracao.dtTerm}</dtTerm>\n` : ''}\
+${vinc.duracao.clauAssec ? `              <clauAssec>${vinc.duracao.clauAssec}</clauAssec>\n` : ''}\
+${vinc.duracao.objDet ? `              <objDet>${escapeXml(vinc.duracao.objDet)}</objDet>\n` : ''}\
+            </duracao>\n`;
+        }
+
+        // observacoes (opcional)
+        if (vinc.observacoes) {
+          xml += `            <observacoes>${escapeXml(vinc.observacoes)}</observacoes>\n`;
+        }
+
+        // sucessaoVinc (opcional - transferência)
+        if (vinc.sucessaoVinc && vinc.sucessaoVinc.tpInsc) {
+          const suc = vinc.sucessaoVinc;
+          xml += `            <sucessaoVinc>
+              <tpInsc>${suc.tpInsc}</tpInsc>
+              <nrInsc>${onlyNumbers(suc.nrInsc)}</nrInsc>
+${suc.matricAnt ? `              <matricAnt>${escapeXml(suc.matricAnt)}</matricAnt>\n` : ''}\
+              <dtTransf>${suc.dtTransf || ''}</dtTransf>
+            </sucessaoVinc>\n`;
         }
         
-        // infoDeslig
+        // infoDeslig - CONDICAO_GRUPO: O (se tpContr != 8), OC (demais)
         if (vinc.infoDeslig && vinc.infoDeslig.dtDeslig) {
           const desl = vinc.infoDeslig;
-          xml += `          <infoDeslig>
-            <dtDeslig>${desl.dtDeslig}</dtDeslig>
-${desl.mtvDeslig ? `            <mtvDeslig>${desl.mtvDeslig}</mtvDeslig>\n` : ''}\
-${desl.dtProjFimAPI ? `            <dtProjFimAPI>${desl.dtProjFimAPI}</dtProjFimAPI>\n` : ''}\
-${desl.pensAlim ? `            <pensAlim>${desl.pensAlim}</pensAlim>\n` : ''}\
-${desl.percAliment ? `            <percAliment>${formatMoney(desl.percAliment)}</percAliment>\n` : ''}\
-${desl.vrAlim ? `            <vrAlim>${formatMoney(desl.vrAlim)}</vrAlim>\n` : ''}\
-          </infoDeslig>\n`;
+          xml += `            <infoDeslig>
+              <dtDeslig>${desl.dtDeslig}</dtDeslig>
+              <mtvDeslig>${desl.mtvDeslig || '01'}</mtvDeslig>
+${desl.dtProjFimAPI ? `              <dtProjFimAPI>${desl.dtProjFimAPI}</dtProjFimAPI>\n` : ''}\
+${desl.pensAlim ? `              <pensAlim>${desl.pensAlim}</pensAlim>\n` : ''}\
+${desl.percAliment ? `              <percAliment>${formatMoney(desl.percAliment)}</percAliment>\n` : ''}\
+${desl.vrAlim ? `              <vrAlim>${formatMoney(desl.vrAlim)}</vrAlim>\n` : ''}\
+            </infoDeslig>\n`;
         }
         
-        xml += `        </infoVinc>\n`;
+        xml += `          </infoVinc>\n`;
+      }
+
+      // infoTerm - CONDICAO_GRUPO: OC (se tpContr=6 - TSVE), N (demais)
+      if (infoContr?.tpContr === '6' && compl.infoTerm && compl.infoTerm.dtTerm) {
+        const term = compl.infoTerm;
+        xml += `          <infoTerm>
+            <dtTerm>${term.dtTerm}</dtTerm>
+${term.mtvDesligTSV ? `            <mtvDesligTSV>${term.mtvDesligTSV}</mtvDesligTSV>\n` : ''}\
+          </infoTerm>\n`;
       }
       
-      xml += `      </infoCompl>\n`;
+      xml += `        </infoCompl>\n`;
     }
 
-    // mudCategAtiv - Se indCateg=S ou indNatAtiv=S
+    // mudCategAtiv - CONDICAO_GRUPO: O (se indCateg=S ou indNatAtiv=S), N (demais)
+    // Ordem XSD: codCateg, natAtividade (opcional), dtMudCategAtiv
     if ((infoContr?.indCateg === 'S' || infoContr?.indNatAtiv === 'S') && 
         infoContr?.mudCategAtiv && infoContr.mudCategAtiv.length > 0) {
       infoContr.mudCategAtiv.forEach(mud => {
-        xml += `      <mudCategAtiv>
-        <codCateg>${mud.codCateg || ''}</codCateg>
-        <natAtividade>${mud.natAtividade || ''}</natAtividade>
-        <dtMudCategAtiv>${mud.dtMudCategAtiv || ''}</dtMudCategAtiv>
-      </mudCategAtiv>\n`;
+        xml += `        <mudCategAtiv>
+          <codCateg>${mud.codCateg || ''}</codCateg>
+${mud.natAtividade ? `          <natAtividade>${mud.natAtividade}</natAtividade>\n` : ''}\
+          <dtMudCategAtiv>${mud.dtMudCategAtiv || ''}</dtMudCategAtiv>
+        </mudCategAtiv>\n`;
       });
     }
 
-    // unicContr - Se tpContr=9 (Unicidade contratual)
+    // unicContr - CONDICAO_GRUPO: O (se tpContr=9), N (demais)
+    // Campos opcionais: matUnic (se não for TSVE S-1.0), codCateg, dtInicio
     if (infoContr?.tpContr === '9' && infoContr?.unicContr && infoContr.unicContr.length > 0) {
       infoContr.unicContr.forEach(unic => {
-        xml += `      <unicContr>
-        <matUnic>${escapeXml(unic.matUnic)}</matUnic>
-        <codCateg>${unic.codCateg || ''}</codCateg>
-        <dtInicio>${unic.dtInicio || ''}</dtInicio>
-      </unicContr>\n`;
+        xml += `        <unicContr>
+${unic.matUnic ? `          <matUnic>${escapeXml(unic.matUnic)}</matUnic>\n` : ''}\
+${unic.codCateg ? `          <codCateg>${unic.codCateg}</codCateg>\n` : ''}\
+${unic.dtInicio ? `          <dtInicio>${unic.dtInicio}</dtInicio>\n` : ''}\
+        </unicContr>\n`;
       });
     }
 
@@ -226,76 +257,89 @@ ${desl.vrAlim ? `            <vrAlim>${formatMoney(desl.vrAlim)}</vrAlim>\n` : '
     const estab = infoContr?.ideEstab || {};
     const infoVlr = estab.infoVlr || {};
     
-    xml += `      <ideEstab>
-        <tpInsc>${estab.tpInsc || '1'}</tpInsc>
-        <nrInsc>${onlyNumbers(estab.nrInsc || ideEmpregador?.nrInsc)}</nrInsc>
-        <infoVlr>
-          <compIni>${infoVlr.compIni || ''}</compIni>
-          <compFim>${infoVlr.compFim || ''}</compFim>
-          <indReperc>${infoVlr.indReperc || ''}</indReperc>
-${infoVlr.indenSD ? `          <indenSD>${infoVlr.indenSD}</indenSD>\n` : ''}\
-${infoVlr.indenAbono ? `          <indenAbono>${infoVlr.indenAbono}</indenAbono>\n` : ''}`;
+    xml += `        <ideEstab>
+          <tpInsc>${estab.tpInsc || '1'}</tpInsc>
+          <nrInsc>${onlyNumbers(estab.nrInsc || ideEmpregador?.nrInsc)}</nrInsc>
+          <infoVlr>
+            <compIni>${infoVlr.compIni || ''}</compIni>
+            <compFim>${infoVlr.compFim || ''}</compFim>
+            <indReperc>${infoVlr.indReperc || ''}</indReperc>
+${infoVlr.indenSD ? `            <indenSD>${infoVlr.indenSD}</indenSD>\n` : ''}\
+${infoVlr.indenAbono ? `            <indenAbono>${infoVlr.indenAbono}</indenAbono>\n` : ''}`;
 
     // abono[] (se indenAbono = S)
     if (infoVlr.indenAbono === 'S' && infoVlr.abono && infoVlr.abono.length > 0) {
       infoVlr.abono.forEach(ab => {
-        xml += `          <abono>
-            <anoBase>${ab.anoBase || ''}</anoBase>
-          </abono>\n`;
+        xml += `            <abono>
+              <anoBase>${ab.anoBase || ''}</anoBase>
+            </abono>\n`;
       });
     }
 
-    // idePeriodo[] - Obrigatório quando indReperc = 1 ou 5
+    // idePeriodo[] - CONDICAO_GRUPO: O (se indReperc = 1 ou 5), N (demais)
     if (['1', '5'].includes(infoVlr.indReperc) && infoVlr.idePeriodo && infoVlr.idePeriodo.length > 0) {
       infoVlr.idePeriodo.forEach(periodo => {
-        xml += `          <idePeriodo>
-            <perRef>${periodo.perRef || ''}</perRef>
-            <baseCalculo>
-              <vrBcCpMensal>${formatMoney(periodo.baseCalculo?.vrBcCpMensal)}</vrBcCpMensal>
-${periodo.baseCalculo?.vrBcCp13 ? `              <vrBcCp13>${formatMoney(periodo.baseCalculo.vrBcCp13)}</vrBcCp13>\n` : ''}\
-              <infoAgNocivo>
-                <grauExp>${periodo.baseCalculo?.infoAgNocivo?.grauExp || '1'}</grauExp>
-              </infoAgNocivo>
-            </baseCalculo>`;
+        xml += `            <idePeriodo>
+              <perRef>${periodo.perRef || ''}</perRef>`;
         
-        // infoFGTS (opcional)
+        // baseCalculo (OC - opcional condicional)
+        if (periodo.baseCalculo) {
+          xml += `
+              <baseCalculo>
+                <vrBcCpMensal>${formatMoney(periodo.baseCalculo.vrBcCpMensal)}</vrBcCpMensal>
+${periodo.baseCalculo.vrBcCp13 ? `                <vrBcCp13>${formatMoney(periodo.baseCalculo.vrBcCp13)}</vrBcCp13>\n` : ''}`;
+          
+          // infoAgNocivo - CONDICAO: O (se codCateg = 1XX,2XX,3XX,731,734,738), N (demais)
+          // Verifica se categoria requer exposição a agente nocivo
+          const categ = String(infoContr?.codCateg || '');
+          const requiresAgNocivo = categ.match(/^[123]\d{2}$/) || ['731', '734', '738'].includes(categ);
+          if (requiresAgNocivo && periodo.baseCalculo.infoAgNocivo) {
+            xml += `                <infoAgNocivo>
+                  <grauExp>${periodo.baseCalculo.infoAgNocivo.grauExp || '1'}</grauExp>
+                </infoAgNocivo>\n`;
+          }
+          xml += `              </baseCalculo>`;
+        }
+        
+        // infoFGTS (OC - opcional condicional)
         if (periodo.infoFGTS) {
           xml += `
-            <infoFGTS>
-${periodo.infoFGTS.vrBcFGTSProcTrab ? `              <vrBcFGTSProcTrab>${formatMoney(periodo.infoFGTS.vrBcFGTSProcTrab)}</vrBcFGTSProcTrab>\n` : ''}\
-${periodo.infoFGTS.vrBcFGTSSefip ? `              <vrBcFGTSSefip>${formatMoney(periodo.infoFGTS.vrBcFGTSSefip)}</vrBcFGTSSefip>\n` : ''}\
-${periodo.infoFGTS.vrBcFGTSDecAnt ? `              <vrBcFGTSDecAnt>${formatMoney(periodo.infoFGTS.vrBcFGTSDecAnt)}</vrBcFGTSDecAnt>\n` : ''}\
-            </infoFGTS>`;
+              <infoFGTS>
+${periodo.infoFGTS.vrBcFGTSProcTrab ? `                <vrBcFGTSProcTrab>${formatMoney(periodo.infoFGTS.vrBcFGTSProcTrab)}</vrBcFGTSProcTrab>\n` : ''}\
+${periodo.infoFGTS.vrBcFGTSSefip ? `                <vrBcFGTSSefip>${formatMoney(periodo.infoFGTS.vrBcFGTSSefip)}</vrBcFGTSSefip>\n` : ''}\
+${periodo.infoFGTS.vrBcFGTSDecAnt ? `                <vrBcFGTSDecAnt>${formatMoney(periodo.infoFGTS.vrBcFGTSDecAnt)}</vrBcFGTSDecAnt>\n` : ''}\
+              </infoFGTS>`;
         }
         
         // baseMudCateg (se indCateg=S)
         if (periodo.baseMudCateg && periodo.baseMudCateg.codCateg) {
           xml += `
-            <baseMudCateg>
-              <codCateg>${periodo.baseMudCateg.codCateg}</codCateg>
-              <vrBcCPrev>${formatMoney(periodo.baseMudCateg.vrBcCPrev)}</vrBcCPrev>
-            </baseMudCateg>`;
+              <baseMudCateg>
+                <codCateg>${periodo.baseMudCateg.codCateg}</codCateg>
+                <vrBcCPrev>${formatMoney(periodo.baseMudCateg.vrBcCPrev)}</vrBcCPrev>
+              </baseMudCateg>`;
         }
         
         // infoInterm (se codCateg=111 - intermitente)
         if (periodo.infoInterm && periodo.infoInterm.length > 0) {
           periodo.infoInterm.forEach(interm => {
             xml += `
-            <infoInterm>
-              <dia>${interm.dia || ''}</dia>
-${interm.hrsTrab ? `              <hrsTrab>${interm.hrsTrab}</hrsTrab>\n` : ''}\
-            </infoInterm>`;
+              <infoInterm>
+                <dia>${interm.dia || ''}</dia>
+${interm.hrsTrab ? `                <hrsTrab>${interm.hrsTrab}</hrsTrab>\n` : ''}\
+              </infoInterm>`;
           });
         }
         
         xml += `
-          </idePeriodo>\n`;
+            </idePeriodo>\n`;
       });
     }
 
-    xml += `        </infoVlr>
-      </ideEstab>
-    </infoContr>
+    xml += `          </infoVlr>
+        </ideEstab>
+      </infoContr>
+    </ideTrab>
   </evtProcTrab>
 </eSocial>`;
 
