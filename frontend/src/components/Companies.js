@@ -26,9 +26,15 @@ export default function Companies() {
   const [editingCompany, setEditingCompany] = useState(null);
   const [serproLoading, setSerproLoading] = useState(false);
   
+  // Delete confirmation modal
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [companyToDelete, setCompanyToDelete] = useState(null);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  
   // Form state
   const [formData, setFormData] = useState({
     cnpj: '',
+    nome: '',
     razao_social: '',
     nome_fantasia: '',
     cod_cnae: '',
@@ -74,7 +80,7 @@ export default function Companies() {
 
   const resetForm = () => {
     setFormData({
-      cnpj: '', razao_social: '', nome_fantasia: '', cod_cnae: '', nat_jur: '',
+      cnpj: '', nome: '', razao_social: '', nome_fantasia: '', cod_cnae: '', nat_jur: '',
       ind_coop: '', ind_constr: '', logradouro: '', numero: '', complemento: '',
       bairro: '', cidade: '', uf: '', cep: '', telefone: '', email: ''
     });
@@ -105,19 +111,23 @@ export default function Companies() {
       const resp = await axios.get(`${API_URL}/api/serpro/cnpj/${cnpj}`, { headers: getHeaders() });
       const data = resp.data;
       
+      // Nome: prioridade nome_fantasia > razao_social
+      const nomeEmpresa = data.nome_fantasia || data.razao_social || '';
+      
       setFormData(prev => ({
         ...prev,
+        nome: nomeEmpresa || prev.nome,
         razao_social: data.razao_social || prev.razao_social,
         nome_fantasia: data.nome_fantasia || prev.nome_fantasia,
-        cod_cnae: data.cnae_principal || prev.cod_cnae,
-        nat_jur: data.natureza_juridica || prev.nat_jur,
-        logradouro: data.endereco?.logradouro || prev.logradouro,
-        numero: data.endereco?.numero || prev.numero,
-        complemento: data.endereco?.complemento || prev.complemento,
-        bairro: data.endereco?.bairro || prev.bairro,
-        cidade: data.endereco?.municipio?.descricao || prev.cidade,
-        uf: data.endereco?.uf || prev.uf,
-        cep: data.endereco?.cep || prev.cep
+        cod_cnae: data.cod_cnae || prev.cod_cnae,
+        nat_jur: data.nat_jur || prev.nat_jur,
+        logradouro: data.logradouro || prev.logradouro,
+        numero: data.numero || prev.numero,
+        complemento: data.complemento || prev.complemento,
+        bairro: data.bairro || prev.bairro,
+        cidade: data.cidade || prev.cidade,
+        uf: data.uf || prev.uf,
+        cep: data.cep || prev.cep
       }));
       
       setMessage({ 
@@ -163,6 +173,7 @@ export default function Companies() {
     setEditingCompany(company);
     setFormData({
       cnpj: formatCNPJ(company.cnpj),
+      nome: company.nome || '',
       razao_social: company.razao_social || '',
       nome_fantasia: company.nome_fantasia || '',
       cod_cnae: company.cod_cnae || '',
@@ -182,17 +193,35 @@ export default function Companies() {
     setShowForm(true);
   };
 
-  const handleDelete = async (company) => {
-    if (!window.confirm(`Excluir empresa ${company.razao_social}?`)) return;
+  const handleDelete = (company) => {
+    setCompanyToDelete(company);
+    setDeleteConfirmText('');
+    setShowDeleteModal(true);
+  };
+
+  const confirmDelete = async () => {
+    if (deleteConfirmText.toLowerCase() !== 'delete') {
+      setMessage({ type: 'error', text: 'Digite "delete" para confirmar a exclusão' });
+      return;
+    }
     
     try {
-      await axios.delete(`${API_URL}/api/companies/${company.id}`, { headers: getHeaders() });
+      await axios.delete(`${API_URL}/api/companies/${companyToDelete.id}`, { headers: getHeaders() });
       setMessage({ type: 'success', text: 'Empresa excluída com sucesso!' });
+      setShowDeleteModal(false);
+      setCompanyToDelete(null);
+      setDeleteConfirmText('');
       loadCompanies();
     } catch (err) {
       const detail = err?.response?.data?.detail || 'Erro ao excluir empresa';
       setMessage({ type: 'error', text: detail });
     }
+  };
+
+  const cancelDelete = () => {
+    setShowDeleteModal(false);
+    setCompanyToDelete(null);
+    setDeleteConfirmText('');
   };
 
   const criarViaSerpro = async () => {
@@ -495,22 +524,17 @@ export default function Companies() {
                   </td>
                   <td style={styles.td}>
                     <div style={styles.companyName}>
-                      {company.razao_social && company.razao_social !== 'Não informado' 
-                        ? company.razao_social 
-                        : company.nome_fantasia || `Empresa CNPJ ${formatCNPJ(company.cnpj)}`}
+                      {company.nome || `Empresa CNPJ ${formatCNPJ(company.cnpj)}`}
                     </div>
-                    {company.nome_fantasia && company.razao_social && company.razao_social !== 'Não informado' && (
-                      <div style={styles.companyFantasia}>📌 {company.nome_fantasia}</div>
-                    )}
                   </td>
                   <td style={styles.td}>{company.cod_cnae || '—'}</td>
                   <td style={styles.td}>{company.nat_jur || '—'}</td>
                   <td style={styles.td}>{company.cidade ? `${company.cidade}/${company.uf}` : '—'}</td>
                   <td style={styles.td}>
-                    {company.razao_social ? (
-                      <span style={styles.badge}>✓ SERPRO</span>
+                    {company.nome ? (
+                      <span style={styles.badge}>✓ OK</span>
                     ) : (
-                      <span style={{ ...styles.badge, background: '#ffc107', color: '#000' }}>Pendente</span>
+                      <span style={{ ...styles.badge, background: '#ffc107', color: '#000' }}>PENDENTE</span>
                     )}
                   </td>
                   <td style={styles.td}>
@@ -543,7 +567,7 @@ export default function Companies() {
 
       {/* Modal de Formulário */}
       {showForm && (
-        <div style={styles.modal}>
+        <div style={styles.modal} onClick={(e) => { if (e.target === e.currentTarget) resetForm(); }}>
           <div style={styles.modalContent}>
             <h2>{editingCompany ? 'Editar Empresa' : 'Nova Empresa'}</h2>
             
@@ -574,9 +598,21 @@ export default function Companies() {
                   </div>
                 </div>
                 
+                <div style={{ ...styles.formGroup, gridColumn: 'span 2' }}>
+                  <label style={styles.label}>Nome da Empresa (para exibição) *</label>
+                  <input 
+                    style={styles.inputFull} 
+                    name="nome" 
+                    value={formData.nome} 
+                    onChange={handleInputChange} 
+                    placeholder="Ex: Construtora ABC Ltda"
+                    required 
+                  />
+                </div>
+                
                 <div style={styles.formGroup}>
-                  <label style={styles.label}>Razão Social *</label>
-                  <input style={styles.inputFull} name="razao_social" value={formData.razao_social} onChange={handleInputChange} required />
+                  <label style={styles.label}>Razão Social</label>
+                  <input style={styles.inputFull} name="razao_social" value={formData.razao_social} onChange={handleInputChange} />
                 </div>
                 
                 <div style={styles.formGroup}>
@@ -680,6 +716,111 @@ export default function Companies() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de confirmação de exclusão */}
+      {showDeleteModal && (
+        <div 
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(0,0,0,0.6)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999
+          }} 
+          onClick={cancelDelete}
+        >
+          <div 
+            style={{
+              background: '#fff',
+              borderRadius: '12px',
+              padding: '30px',
+              width: '90%',
+              maxWidth: '450px',
+              boxShadow: '0 10px 40px rgba(0,0,0,0.3)'
+            }} 
+            onClick={e => e.stopPropagation()}
+          >
+            <h2 style={{ color: '#dc3545', marginBottom: '20px', fontSize: '20px' }}>
+              ⚠️ Excluir Empresa
+            </h2>
+            
+            <p style={{ marginBottom: '15px', color: '#333' }}>
+              Você está prestes a excluir a empresa:
+            </p>
+            <div style={{ 
+              fontWeight: 'bold', 
+              background: '#f8f9fa', 
+              padding: '15px', 
+              borderRadius: '8px',
+              marginBottom: '20px',
+              border: '1px solid #dee2e6',
+              textAlign: 'center'
+            }}>
+              {companyToDelete?.nome || `CNPJ ${formatCNPJ(companyToDelete?.cnpj || '')}`}
+            </div>
+            
+            <p style={{ marginBottom: '15px', color: '#666' }}>
+              Esta ação é <strong style={{ color: '#dc3545' }}>irreversível</strong>. 
+              Para confirmar, digite <strong>"delete"</strong> abaixo:
+            </p>
+            
+            <input
+              type="text"
+              value={deleteConfirmText}
+              onChange={(e) => setDeleteConfirmText(e.target.value)}
+              placeholder='Digite "delete" para confirmar'
+              style={{
+                width: '100%',
+                padding: '12px',
+                border: '2px solid #ddd',
+                borderRadius: '8px',
+                marginBottom: '25px',
+                textAlign: 'center',
+                fontSize: '16px',
+                boxSizing: 'border-box'
+              }}
+              autoFocus
+            />
+            
+            <div style={{ display: 'flex', gap: '15px', justifyContent: 'flex-end' }}>
+              <button 
+                style={{
+                  padding: '12px 24px',
+                  border: 'none',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  background: '#6c757d',
+                  color: '#fff',
+                  fontSize: '14px'
+                }} 
+                onClick={cancelDelete}
+              >
+                Cancelar
+              </button>
+              <button 
+                style={{
+                  padding: '12px 24px',
+                  border: 'none',
+                  borderRadius: '8px',
+                  cursor: deleteConfirmText.toLowerCase() === 'delete' ? 'pointer' : 'not-allowed',
+                  background: deleteConfirmText.toLowerCase() === 'delete' ? '#dc3545' : '#ccc',
+                  color: '#fff',
+                  fontSize: '14px'
+                }}
+                onClick={confirmDelete}
+                disabled={deleteConfirmText.toLowerCase() !== 'delete'}
+              >
+                🗑️ Excluir
+              </button>
+            </div>
           </div>
         </div>
       )}

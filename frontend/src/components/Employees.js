@@ -742,7 +742,7 @@ export default function Employees() {
 
       {/* Modal de Cadastro/Edição */}
       {showForm && (
-        <div style={styles.modal}>
+        <div style={styles.modal} onClick={(e) => { if (e.target === e.currentTarget) resetForm(); }}>
           <div style={styles.modalContent}>
             <h2 style={{ marginBottom: '20px' }}>
               {editingEmployee ? '✏️ Editar Funcionário' : '➕ Novo Funcionário'}

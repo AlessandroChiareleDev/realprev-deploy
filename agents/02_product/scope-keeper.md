@@ -5,6 +5,14 @@
 
 ---
 
+## ⚠️ REGRA OBRIGATÓRIA
+```
+🚨 ANTES DE QUALQUER AÇÃO, LEIA TODO ESTE DOCUMENTO!
+Leia também: MISSAO_S2500_COMPLETO.md para contexto da missão atual.
+```
+
+---
+
 ## Inputs
 - Current feature requests / requirements list
 - Sprint backlog

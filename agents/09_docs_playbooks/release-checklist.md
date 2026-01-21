@@ -4,6 +4,14 @@
 
 ---
 
+## ⚠️ REGRA OBRIGATÓRIA
+```
+🚨 ANTES DE QUALQUER AÇÃO, LEIA TODO ESTE DOCUMENTO!
+Leia também: MISSAO_S2500_COMPLETO.md para contexto da missão atual.
+```
+
+---
+
 ## When to Use
 - Before any production release
 - After sprint completion

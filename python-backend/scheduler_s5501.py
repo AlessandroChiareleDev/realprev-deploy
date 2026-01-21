@@ -6,12 +6,12 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from datetime import datetime
 import logging
 from logging.handlers import RotatingFileHandler
-from .database import SessionLocal
-from . import models
-from .esocial.esocial_client import ESocialClient
-from .esocial.s5501_parser import S5501Parser
-from .esocial.certificate_manager import CertificateManager
-from .config import ESOCIAL_AMBIENTE, SCHEDULER_INTERVAL_MINUTES, SCHEDULER_ALERT_DAYS
+from database import SessionLocal
+import models
+from esocial.esocial_client import ESocialClient
+from esocial.s5501_parser import S5501Parser
+from esocial.certificate_manager import CertificateManager
+from config import ESOCIAL_AMBIENTE, SCHEDULER_INTERVAL_MINUTES, SCHEDULER_ALERT_DAYS
 
 # Configurar logging
 logger = logging.getLogger('S5501Scheduler')

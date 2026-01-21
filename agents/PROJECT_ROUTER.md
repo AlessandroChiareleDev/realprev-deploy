@@ -4,6 +4,14 @@
 
 ---
 
+## ⚠️ REGRA OBRIGATÓRIA
+```
+🚨 ANTES DE QUALQUER AÇÃO, LEIA TODO ESTE DOCUMENTO!
+Leia também: MISSAO_S2500_COMPLETO.md para contexto da missão atual.
+```
+
+---
+
 ## 🚨 MISSÃO ATIVA: PESQUISA eSocial S-2500/S-2501
 
 **Status:** 🟡 EM ANDAMENTO  

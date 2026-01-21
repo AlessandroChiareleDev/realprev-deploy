@@ -7,7 +7,10 @@ from datetime import datetime
 from decimal import Decimal
 from lxml import etree
 from sqlalchemy.orm import Session
-from .. import models
+import sys
+import os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import models
 
 
 def format_cpf(cpf: str) -> str:

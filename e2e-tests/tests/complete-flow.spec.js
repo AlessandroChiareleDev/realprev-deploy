@@ -15,15 +15,15 @@ const { test, expect } = require('@playwright/test');
 const BASE_URL = 'http://localhost:3000';
 const API_URL = 'http://localhost:8001';
 
-// Credenciais de teste
+// Credenciais de teste - USAR ESTAS!
 const TEST_USER = {
-  username: 'admin',
-  password: 'admin123'
+  username: 'Xande',
+  password: '1234'
 };
 
-// Dados de teste
+// Dados de teste - CNPJs e CPFs reais do SERPRO
 const TEST_CNPJ = '33396139000155'; // CNPJ válido para teste SERPRO
-const TEST_CPF = '17453596726';     // CPF válido para teste SERPRO
+const TEST_CPF = '05406149717';     // CPF válido para teste SERPRO
 
 // ============================================================================
 // HELPERS

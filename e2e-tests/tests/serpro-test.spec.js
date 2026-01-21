@@ -7,10 +7,19 @@ const { test, expect } = require('@playwright/test');
 // Login helper
 async function login(page) {
   await page.goto('/login');
-  await page.fill('input[name="username"]', 'Xande');
-  await page.fill('input[name="password"]', '1234');
+  await page.waitForSelector('#username', { state: 'visible', timeout: 10000 });
+  await page.fill('#username', 'Xande');
+  await page.fill('#password', '1234');
   await page.click('button[type="submit"]');
-  await page.waitForURL('/');
+  await page.waitForURL(url => !url.pathname.includes('/login'), { timeout: 15000 });
+  
+  // Aguardar carregar e clicar no fullscreen do app se existir
+  await page.waitForTimeout(1000);
+  const fullscreenBtn = page.locator('button:has-text("Fullscreen"), button[title*="fullscreen"], button[title*="Fullscreen"], .fullscreen-btn, [data-testid="fullscreen"]');
+  if (await fullscreenBtn.count() > 0) {
+    await fullscreenBtn.first().click();
+    await page.waitForTimeout(500);
+  }
 }
 
 test.describe('SERPRO Integration', () => {

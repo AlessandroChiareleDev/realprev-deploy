@@ -2,10 +2,12 @@
 Comparador de dados para detecção de alterações em retificações S-2501
 """
 from sqlalchemy.orm import Session
-from .. import models
+import sys
+import os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import models
 from decimal import Decimal
 from lxml import etree
-import os
 
 
 def comparar_dados_s2501(cpf_trab: str, processo: str, db: Session, xml_anterior_path: str = None) -> dict:

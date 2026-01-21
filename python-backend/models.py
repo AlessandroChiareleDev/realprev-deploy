@@ -18,7 +18,7 @@ from sqlalchemy import (
 from datetime import datetime
 from sqlalchemy.orm import relationship, foreign
 # from . import database
-from . import database
+import database
 from datetime import datetime, timezone, timedelta
 import pytz
 
@@ -34,6 +34,9 @@ class IdeEmpregador(database.Base):
     # These were in the frontend state but not in the node model, adding them here.
     codCNAE = Column(String, nullable=True)
     natJur = Column(String, nullable=True)
+    nome = Column(String, nullable=True)  # Nome para exibir no frontend (prioridade: nome_fantasia > razao_social)
+    razao_social = Column(String, nullable=True)
+    nome_fantasia = Column(String, nullable=True)
     fae_id = Column(String(2), ForeignKey('fae.id'), nullable=True) # Added fae_id
     coop = Column(String(1), default='N')
     op_port = Column(String(1), default='N')
@@ -87,12 +90,17 @@ class EvtContProc(database.Base):
 class IdeTrab(database.Base):
     __tablename__ = "ide_trabs"
     id = Column(Integer, primary_key=True, index=True)
-    cpfTrab = Column(String, unique=True, index=True)
+    cpfTrab = Column(String, index=True)  # Removido unique para permitir mesmo CPF em empresas diferentes
     observacao = Column(String, nullable=True)
     has_installment = Column(Boolean, default=False)
     installment_type = Column(String, nullable=True)
     num_installments = Column(Integer, nullable=True)
     manual_entry_mode = Column(String, nullable=True)  # 'sim', 'nao', or null
+    data_nascimento = Column(String, nullable=True)  # Data de nascimento
+    
+    # EMPRESA DO FUNCIONÁRIO
+    company_id = Column(Integer, ForeignKey("ide_empregadors.id"), nullable=True)
+    company = relationship("IdeEmpregador", backref="employees")
 
     evt_cont_proc_id = Column(Integer, ForeignKey("evt_cont_procs.id"))
     evtContProc = relationship("EvtContProc", back_populates="ideTrabs")
