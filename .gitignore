@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+__pycache__/
+*.pyc
+.env
+
+# Build outputs
+build/
+dist/
+*.egg-info/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# SQLite database files (runtime)
+*.db-shm
+*.db-wal
+
+# Logs
+*.log
+s5501_scheduler.log
+s5501_scheduler_resumo.json
+
+# Test artifacts
+playwright-report/
+test-results/
+
+# Python virtual environment
+venv/
+.venv/
