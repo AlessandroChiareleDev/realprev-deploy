@@ -1,11 +1,26 @@
 ﻿import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
+import './Companies.css';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
 
+// SVG Icons
+const Icons = {
+  plus: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>,
+  search: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>,
+  edit: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>,
+  trash: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3,6 5,6 21,6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>,
+  close: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>,
+  save: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17,21 17,13 7,13 7,21"/><polyline points="7,3 7,8 15,8"/></svg>,
+  building: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9v.01"/><path d="M9 12v.01"/><path d="M9 15v.01"/><path d="M9 18v.01"/></svg>,
+  chevronLeft: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="15,18 9,12 15,6"/></svg>,
+  chevronRight: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9,18 15,12 9,6"/></svg>,
+  api: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v6m0 6v10"/><path d="m4.93 4.93 4.24 4.24m5.66 5.66 4.24 4.24"/></svg>,
+};
+
 // Formatação de CNPJ
 const formatCNPJ = (value) => {
-  const digits = value.replace(/\D/g, '').slice(0, 14);
+  const digits = (value || '').replace(/\D/g, '').slice(0, 14);
   return digits
     .replace(/^(\d{2})(\d)/, '$1.$2')
     .replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3')
@@ -13,7 +28,7 @@ const formatCNPJ = (value) => {
     .replace(/(\d{4})(\d)/, '$1-$2');
 };
 
-const unformatCNPJ = (value) => value.replace(/\D/g, '');
+const unformatCNPJ = (value) => (value || '').replace(/\D/g, '');
 
 export default function Companies() {
   const [companies, setCompanies] = useState([]);
@@ -22,6 +37,7 @@ export default function Companies() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const [totalItems, setTotalItems] = useState(0);
   const [showForm, setShowForm] = useState(false);
   const [editingCompany, setEditingCompany] = useState(null);
   const [serproLoading, setSerproLoading] = useState(false);
@@ -33,29 +49,19 @@ export default function Companies() {
   
   // Form state
   const [formData, setFormData] = useState({
-    cnpj: '',
-    nome: '',
-    razao_social: '',
-    nome_fantasia: '',
-    cod_cnae: '',
-    nat_jur: '',
-    ind_coop: '',
-    ind_constr: '',
-    logradouro: '',
-    numero: '',
-    complemento: '',
-    bairro: '',
-    cidade: '',
-    uf: '',
-    cep: '',
-    telefone: '',
-    email: ''
+    cnpj: '', nome: '', razao_social: '', nome_fantasia: '', cod_cnae: '', nat_jur: '',
+    ind_coop: '', ind_constr: '', logradouro: '', numero: '', complemento: '',
+    bairro: '', cidade: '', uf: '', cep: '', telefone: '', email: ''
   });
 
-  // Função para obter headers com token atualizado
   const getHeaders = () => {
     const token = localStorage.getItem('access_token');
     return { Authorization: `Bearer ${token}` };
+  };
+
+  const showToast = (text, type = 'success') => {
+    setMessage({ type, text });
+    setTimeout(() => setMessage({ type: '', text: '' }), 4000);
   };
 
   const loadCompanies = useCallback(async () => {
@@ -67,8 +73,9 @@ export default function Companies() {
       const resp = await axios.get(`${API_URL}/api/companies`, { headers: getHeaders(), params });
       setCompanies(resp.data.items);
       setTotalPages(Math.ceil(resp.data.total / 10));
+      setTotalItems(resp.data.total);
     } catch (err) {
-      setMessage({ type: 'error', text: 'Erro ao carregar empresas' });
+      showToast('Erro ao carregar empresas', 'error');
     } finally {
       setLoading(false);
     }
@@ -100,18 +107,14 @@ export default function Companies() {
   const consultarSerpro = async () => {
     const cnpj = unformatCNPJ(formData.cnpj);
     if (cnpj.length !== 14) {
-      setMessage({ type: 'error', text: 'CNPJ deve ter 14 dígitos' });
+      showToast('CNPJ deve ter 14 dígitos', 'error');
       return;
     }
     
     setSerproLoading(true);
-    setMessage({ type: '', text: '' });
-    
     try {
       const resp = await axios.get(`${API_URL}/api/serpro/cnpj/${cnpj}`, { headers: getHeaders() });
       const data = resp.data;
-      
-      // Nome: prioridade nome_fantasia > razao_social
       const nomeEmpresa = data.nome_fantasia || data.razao_social || '';
       
       setFormData(prev => ({
@@ -130,13 +133,9 @@ export default function Companies() {
         cep: data.cep || prev.cep
       }));
       
-      setMessage({ 
-        type: 'success', 
-        text: data.from_cache ? 'Dados carregados do cache SERPRO' : 'Dados obtidos do SERPRO com sucesso!'
-      });
+      showToast(data.from_cache ? 'Dados carregados do cache SERPRO' : 'Dados obtidos do SERPRO!');
     } catch (err) {
-      const detail = err?.response?.data?.detail || 'Erro ao consultar SERPRO';
-      setMessage({ type: 'error', text: detail });
+      showToast(err?.response?.data?.detail || 'Erro ao consultar SERPRO', 'error');
     } finally {
       setSerproLoading(false);
     }
@@ -144,8 +143,6 @@ export default function Companies() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setMessage({ type: '', text: '' });
-    
     const payload = {
       ...formData,
       cnpj: unformatCNPJ(formData.cnpj),
@@ -156,16 +153,15 @@ export default function Companies() {
     try {
       if (editingCompany) {
         await axios.put(`${API_URL}/api/companies/${editingCompany.id}`, payload, { headers: getHeaders() });
-        setMessage({ type: 'success', text: 'Empresa atualizada com sucesso!' });
+        showToast('Empresa atualizada com sucesso!');
       } else {
         await axios.post(`${API_URL}/api/companies`, payload, { headers: getHeaders() });
-        setMessage({ type: 'success', text: 'Empresa criada com sucesso!' });
+        showToast('Empresa criada com sucesso!');
       }
       resetForm();
       loadCompanies();
     } catch (err) {
-      const detail = err?.response?.data?.detail || 'Erro ao salvar empresa';
-      setMessage({ type: 'error', text: detail });
+      showToast(err?.response?.data?.detail || 'Erro ao salvar empresa', 'error');
     }
   };
 
@@ -201,518 +197,375 @@ export default function Companies() {
 
   const confirmDelete = async () => {
     if (deleteConfirmText.toLowerCase() !== 'delete') {
-      setMessage({ type: 'error', text: 'Digite "delete" para confirmar a exclusão' });
+      showToast('Digite "delete" para confirmar', 'error');
       return;
     }
     
     try {
       await axios.delete(`${API_URL}/api/companies/${companyToDelete.id}`, { headers: getHeaders() });
-      setMessage({ type: 'success', text: 'Empresa excluída com sucesso!' });
+      showToast('Empresa excluída com sucesso!');
       setShowDeleteModal(false);
       setCompanyToDelete(null);
-      setDeleteConfirmText('');
       loadCompanies();
     } catch (err) {
-      const detail = err?.response?.data?.detail || 'Erro ao excluir empresa';
-      setMessage({ type: 'error', text: detail });
+      showToast(err?.response?.data?.detail || 'Erro ao excluir empresa', 'error');
     }
-  };
-
-  const cancelDelete = () => {
-    setShowDeleteModal(false);
-    setCompanyToDelete(null);
-    setDeleteConfirmText('');
   };
 
   const criarViaSerpro = async () => {
     const cnpj = unformatCNPJ(formData.cnpj);
     if (cnpj.length !== 14) {
-      setMessage({ type: 'error', text: 'CNPJ deve ter 14 dígitos' });
+      showToast('CNPJ deve ter 14 dígitos', 'error');
       return;
     }
     
     setSerproLoading(true);
     try {
       await axios.post(`${API_URL}/api/companies/from-serpro/${cnpj}`, {}, { headers: getHeaders() });
-      setMessage({ type: 'success', text: 'Empresa criada via SERPRO com sucesso!' });
+      showToast('Empresa criada via SERPRO!');
       resetForm();
       loadCompanies();
     } catch (err) {
-      const detail = err?.response?.data?.detail || 'Erro ao criar empresa via SERPRO';
-      setMessage({ type: 'error', text: detail });
+      showToast(err?.response?.data?.detail || 'Erro ao criar via SERPRO', 'error');
     } finally {
       setSerproLoading(false);
     }
   };
 
-  const styles = {
-    container: { 
-      padding: '30px', 
-      maxWidth: '1400px', 
-      margin: '0 auto',
-      fontFamily: "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif"
-    },
-    header: { 
-      display: 'flex', 
-      justifyContent: 'space-between', 
-      alignItems: 'center', 
-      marginBottom: '25px',
-      paddingBottom: '15px',
-      borderBottom: '2px solid #e0e0e0'
-    },
-    title: { 
-      fontSize: '28px', 
-      fontWeight: '600', 
-      color: '#2c3e50',
-      margin: 0,
-      display: 'flex',
-      alignItems: 'center',
-      gap: '10px'
-    },
-    button: { 
-      padding: '12px 24px', 
-      background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', 
-      color: 'white', 
-      border: 'none', 
-      borderRadius: '8px', 
-      cursor: 'pointer',
-      fontWeight: '500',
-      fontSize: '14px',
-      transition: 'transform 0.2s, box-shadow 0.2s',
-      boxShadow: '0 2px 8px rgba(102, 126, 234, 0.3)'
-    },
-    buttonSecondary: { 
-      padding: '12px 24px', 
-      backgroundColor: '#6c757d', 
-      color: 'white', 
-      border: 'none', 
-      borderRadius: '8px', 
-      cursor: 'pointer', 
-      marginLeft: '10px',
-      fontWeight: '500'
-    },
-    buttonSuccess: { 
-      padding: '12px 24px', 
-      background: 'linear-gradient(135deg, #11998e 0%, #38ef7d 100%)', 
-      color: 'white', 
-      border: 'none', 
-      borderRadius: '8px', 
-      cursor: 'pointer',
-      fontWeight: '500'
-    },
-    buttonDanger: { 
-      padding: '8px 14px', 
-      background: 'linear-gradient(135deg, #eb3349 0%, #f45c43 100%)', 
-      color: 'white', 
-      border: 'none', 
-      borderRadius: '6px', 
-      cursor: 'pointer', 
-      marginLeft: '8px',
-      fontSize: '13px',
-      fontWeight: '500'
-    },
-    buttonSmall: { 
-      padding: '8px 14px', 
-      background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', 
-      color: 'white', 
-      border: 'none', 
-      borderRadius: '6px', 
-      cursor: 'pointer',
-      fontSize: '13px',
-      fontWeight: '500'
-    },
-    searchBox: { 
-      display: 'flex', 
-      gap: '12px', 
-      marginBottom: '25px',
-      padding: '20px',
-      backgroundColor: '#f8f9fa',
-      borderRadius: '12px',
-      boxShadow: '0 2px 8px rgba(0,0,0,0.05)'
-    },
-    input: { 
-      padding: '12px 16px', 
-      border: '2px solid #e0e0e0', 
-      borderRadius: '8px', 
-      fontSize: '14px',
-      transition: 'border-color 0.2s',
-      outline: 'none'
-    },
-    inputFull: { 
-      padding: '12px 16px', 
-      border: '2px solid #e0e0e0', 
-      borderRadius: '8px', 
-      fontSize: '14px', 
-      width: '100%',
-      outline: 'none'
-    },
-    table: { 
-      width: '100%', 
-      borderCollapse: 'separate', 
-      borderSpacing: '0',
-      marginTop: '10px',
-      borderRadius: '12px',
-      overflow: 'hidden',
-      boxShadow: '0 4px 16px rgba(0,0,0,0.08)'
-    },
-    th: { 
-      padding: '16px', 
-      background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', 
-      color: 'white',
-      textAlign: 'left',
-      fontWeight: '600',
-      fontSize: '14px',
-      textTransform: 'uppercase',
-      letterSpacing: '0.5px'
-    },
-    td: { 
-      padding: '14px 16px', 
-      borderBottom: '1px solid #eee',
-      backgroundColor: 'white',
-      fontSize: '14px'
-    },
-    message: { 
-      padding: '14px 20px', 
-      borderRadius: '8px', 
-      marginBottom: '20px',
-      fontWeight: '500'
-    },
-    messageSuccess: { 
-      backgroundColor: '#d4edda', 
-      color: '#155724',
-      border: '1px solid #c3e6cb'
-    },
-    messageError: { 
-      backgroundColor: '#f8d7da', 
-      color: '#721c24',
-      border: '1px solid #f5c6cb'
-    },
-    formGrid: { 
-      display: 'grid', 
-      gridTemplateColumns: 'repeat(3, 1fr)', 
-      gap: '20px', 
-      marginBottom: '25px' 
-    },
-    formGroup: { 
-      display: 'flex', 
-      flexDirection: 'column' 
-    },
-    label: { 
-      marginBottom: '8px', 
-      fontWeight: '600', 
-      color: '#495057',
-      fontSize: '13px',
-      textTransform: 'uppercase',
-      letterSpacing: '0.3px'
-    },
-    pagination: { 
-      display: 'flex', 
-      justifyContent: 'center', 
-      alignItems: 'center',
-      gap: '15px', 
-      marginTop: '25px',
-      padding: '15px',
-      backgroundColor: '#f8f9fa',
-      borderRadius: '8px'
-    },
-    modal: { 
-      position: 'fixed', 
-      top: 0, 
-      left: 0, 
-      right: 0, 
-      bottom: 0, 
-      backgroundColor: 'rgba(0,0,0,0.6)', 
-      display: 'flex', 
-      justifyContent: 'center', 
-      alignItems: 'center', 
-      zIndex: 1000,
-      backdropFilter: 'blur(4px)'
-    },
-    modalContent: { 
-      backgroundColor: 'white', 
-      padding: '35px', 
-      borderRadius: '16px', 
-      width: '90%', 
-      maxWidth: '900px', 
-      maxHeight: '90vh', 
-      overflow: 'auto',
-      boxShadow: '0 20px 60px rgba(0,0,0,0.3)'
-    },
-    serproBtn: { 
-      padding: '12px 20px', 
-      background: 'linear-gradient(135deg, #11998e 0%, #38ef7d 100%)', 
-      color: 'white', 
-      border: 'none', 
-      borderRadius: '8px', 
-      cursor: 'pointer',
-      fontWeight: '500',
-      fontSize: '13px'
-    },
-    badge: { 
-      padding: '6px 12px', 
-      borderRadius: '20px', 
-      fontSize: '11px', 
-      background: 'linear-gradient(135deg, #11998e 0%, #38ef7d 100%)', 
-      color: 'white',
-      fontWeight: '600',
-      textTransform: 'uppercase',
-      letterSpacing: '0.5px'
-    },
-    companyName: {
-      fontWeight: '600',
-      color: '#2c3e50',
-      fontSize: '14px'
-    },
-    companyFantasia: {
-      color: '#6c757d',
-      fontSize: '12px',
-      marginTop: '2px'
-    }
+  const getInitials = (name) => {
+    if (!name) return '?';
+    return name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
   };
 
+  const activeCompanies = companies.filter(c => c.nome).length;
+  const pendingCompanies = companies.filter(c => !c.nome).length;
+
   return (
-    <div style={styles.container}>
-      <div style={styles.header}>
-        <h1 style={styles.title}>
-          🏢 Cadastro de Empresas
-        </h1>
-        <button style={styles.button} onClick={() => { resetForm(); setShowForm(true); }}>
-          ➕ Nova Empresa
-        </button>
+    <div className="companies-page">
+      {/* Header */}
+      <div className="companies-header">
+        <div className="companies-header-content">
+          <div className="companies-header-left">
+            <div className="companies-icon">🏢</div>
+            <div>
+              <h1 className="companies-title">Empresas</h1>
+              <p className="companies-subtitle">Gerencie o cadastro de empresas do sistema</p>
+            </div>
+          </div>
+          <button className="btn-new-company" onClick={() => { resetForm(); setShowForm(true); }}>
+            {Icons.plus}
+            Nova Empresa
+          </button>
+        </div>
       </div>
 
+      {/* Toast */}
       {message.text && (
-        <div style={{ ...styles.message, ...(message.type === 'success' ? styles.messageSuccess : styles.messageError) }}>
-          {message.type === 'success' ? '✅ ' : '❌ '}{message.text}
+        <div className={`companies-toast ${message.type}`}>
+          {message.type === 'success' ? '✓' : '✕'} {message.text}
         </div>
       )}
 
-      <div style={styles.searchBox}>
-        <input
-          style={{ ...styles.input, flex: 1 }}
-          placeholder="🔍 Buscar por CNPJ, Razão Social ou Nome Fantasia..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && loadCompanies()}
-        />
-        <button style={styles.button} onClick={() => { setPage(1); loadCompanies(); }}>
-          Buscar
-        </button>
+      <div className="companies-content">
+        {/* Stats */}
+        <div className="companies-stats">
+          <div className="stat-card">
+            <div className="stat-icon total">📊</div>
+            <div className="stat-info">
+              <h3>{totalItems}</h3>
+              <p>Total de Empresas</p>
+            </div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-icon active">✓</div>
+            <div className="stat-info">
+              <h3>{activeCompanies}</h3>
+              <p>Cadastros Completos</p>
+            </div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-icon pending">⏳</div>
+            <div className="stat-info">
+              <h3>{pendingCompanies}</h3>
+              <p>Pendentes</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Search */}
+        <div className="companies-search-card">
+          <div className="search-input-wrapper">
+            {Icons.search}
+            <input
+              className="search-input"
+              placeholder="Buscar por CNPJ, Razão Social ou Nome Fantasia..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && loadCompanies()}
+            />
+          </div>
+          <button className="btn-search" onClick={() => { setPage(1); loadCompanies(); }}>
+            {Icons.search}
+            Buscar
+          </button>
+        </div>
+
+        {/* Table */}
+        <div className="companies-table-card">
+          <div className="table-header">
+            <h2>{Icons.building} Lista de Empresas <span className="table-header-badge">{companies.length} registros</span></h2>
+          </div>
+
+          {loading ? (
+            <div className="loading-state">
+              <div className="loading-spinner"></div>
+              <p>Carregando empresas...</p>
+            </div>
+          ) : companies.length === 0 ? (
+            <div className="empty-state">
+              <div className="empty-icon">📭</div>
+              <h3>Nenhuma empresa encontrada</h3>
+              <p>Clique em "Nova Empresa" para adicionar</p>
+            </div>
+          ) : (
+            <>
+              <table className="companies-table">
+                <thead>
+                  <tr>
+                    <th>Empresa</th>
+                    <th>CNPJ</th>
+                    <th>CNAE</th>
+                    <th>Localização</th>
+                    <th>Status</th>
+                    <th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {companies.map((company) => (
+                    <tr key={company.id}>
+                      <td>
+                        <div className="company-cell">
+                          <div className="company-avatar">
+                            {getInitials(company.nome || company.razao_social)}
+                          </div>
+                          <div className="company-info">
+                            <h4>{company.nome || 'Sem nome'}</h4>
+                            <p>{company.razao_social || '—'}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <span className="cnpj-cell">{formatCNPJ(company.cnpj)}</span>
+                      </td>
+                      <td>{company.cod_cnae || '—'}</td>
+                      <td>{company.cidade ? `${company.cidade}/${company.uf}` : '—'}</td>
+                      <td>
+                        {company.nome ? (
+                          <span className="status-badge active">✓ Completo</span>
+                        ) : (
+                          <span className="status-badge pending">⏳ Pendente</span>
+                        )}
+                      </td>
+                      <td>
+                        <div className="action-buttons">
+                          <button className="btn-action edit" onClick={() => handleEdit(company)} title="Editar">
+                            {Icons.edit}
+                          </button>
+                          <button className="btn-action delete" onClick={() => handleDelete(company)} title="Excluir">
+                            {Icons.trash}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <div className="pagination">
+                <button 
+                  className="pagination-btn" 
+                  disabled={page <= 1} 
+                  onClick={() => setPage(p => p - 1)}
+                >
+                  {Icons.chevronLeft}
+                </button>
+                
+                {[...Array(Math.min(5, totalPages))].map((_, i) => {
+                  const pageNum = i + 1;
+                  return (
+                    <button
+                      key={pageNum}
+                      className={`pagination-btn ${page === pageNum ? 'active' : ''}`}
+                      onClick={() => setPage(pageNum)}
+                    >
+                      {pageNum}
+                    </button>
+                  );
+                })}
+                
+                <span className="pagination-info">de {totalPages}</span>
+                
+                <button 
+                  className="pagination-btn" 
+                  disabled={page >= totalPages} 
+                  onClick={() => setPage(p => p + 1)}
+                >
+                  {Icons.chevronRight}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
       </div>
 
-      {loading ? (
-        <p style={{ textAlign: 'center', padding: '40px', color: '#666' }}>⏳ Carregando...</p>
-      ) : (
-        <>
-          <table style={styles.table}>
-            <thead>
-              <tr>
-                <th style={styles.th}>CNPJ</th>
-                <th style={styles.th}>Empresa</th>
-                <th style={styles.th}>CNAE</th>
-                <th style={styles.th}>Nat. Jurídica</th>
-                <th style={styles.th}>Cidade/UF</th>
-                <th style={styles.th}>Status</th>
-                <th style={styles.th}>Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {companies.map((company, idx) => (
-                <tr key={company.id} style={{ backgroundColor: idx % 2 === 0 ? '#fff' : '#f8f9fa' }}>
-                  <td style={styles.td}>
-                    <span style={{ fontFamily: 'monospace', fontWeight: '500' }}>{formatCNPJ(company.cnpj)}</span>
-                  </td>
-                  <td style={styles.td}>
-                    <div style={styles.companyName}>
-                      {company.nome || `Empresa CNPJ ${formatCNPJ(company.cnpj)}`}
-                    </div>
-                  </td>
-                  <td style={styles.td}>{company.cod_cnae || '—'}</td>
-                  <td style={styles.td}>{company.nat_jur || '—'}</td>
-                  <td style={styles.td}>{company.cidade ? `${company.cidade}/${company.uf}` : '—'}</td>
-                  <td style={styles.td}>
-                    {company.nome ? (
-                      <span style={styles.badge}>✓ OK</span>
-                    ) : (
-                      <span style={{ ...styles.badge, background: '#ffc107', color: '#000' }}>PENDENTE</span>
-                    )}
-                  </td>
-                  <td style={styles.td}>
-                    <button style={styles.buttonSmall} onClick={() => handleEdit(company)}>✏️ Editar</button>
-                    <button style={styles.buttonDanger} onClick={() => handleDelete(company)}>🗑️</button>
-                  </td>
-                </tr>
-              ))}
-              {companies.length === 0 && (
-                <tr>
-                  <td colSpan={7} style={{ ...styles.td, textAlign: 'center', padding: '40px', color: '#666' }}>
-                    📭 Nenhuma empresa encontrada
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-
-          <div style={styles.pagination}>
-            <button style={styles.buttonSmall} disabled={page <= 1} onClick={() => setPage(p => p - 1)}>
-              ← Anterior
-            </button>
-            <span style={{ fontWeight: '500', color: '#495057' }}>Página {page} de {totalPages}</span>
-            <button style={styles.buttonSmall} disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>
-              Próxima →
-            </button>
-          </div>
-        </>
-      )}
-
-      {/* Modal de Formulário */}
+      {/* Form Modal */}
       {showForm && (
-        <div style={styles.modal} onClick={(e) => { if (e.target === e.currentTarget) resetForm(); }}>
-          <div style={styles.modalContent}>
-            <h2>{editingCompany ? 'Editar Empresa' : 'Nova Empresa'}</h2>
-            
+        <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && resetForm()}>
+          <div className="modal-content">
+            <div className="modal-header">
+              <h2>
+                {Icons.building}
+                {editingCompany ? 'Editar Empresa' : 'Nova Empresa'}
+              </h2>
+              <button className="modal-close" onClick={resetForm}>
+                {Icons.close}
+              </button>
+            </div>
+
             <form onSubmit={handleSubmit}>
-              <div style={styles.formGrid}>
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>CNPJ *</label>
-                  <div style={{ display: 'flex', gap: '10px' }}>
-                    <input
-                      style={{ ...styles.input, flex: 1 }}
-                      name="cnpj"
-                      value={formData.cnpj}
-                      onChange={handleInputChange}
-                      placeholder="00.000.000/0000-00"
-                      disabled={!!editingCompany}
-                      required
-                    />
+              <div className="modal-body">
+                {/* CNPJ + SERPRO */}
+                <div className="form-section">
+                  <div className="form-section-title">
+                    {Icons.api} Dados do CNPJ
+                  </div>
+                  <div className="serpro-row">
+                    <div className="form-group">
+                      <label className="form-label">CNPJ *</label>
+                      <input
+                        className="form-input"
+                        name="cnpj"
+                        value={formData.cnpj}
+                        onChange={handleInputChange}
+                        placeholder="00.000.000/0000-00"
+                        disabled={!!editingCompany}
+                        required
+                      />
+                    </div>
                     {!editingCompany && (
-                      <button 
-                        type="button" 
-                        style={styles.serproBtn} 
-                        onClick={consultarSerpro}
-                        disabled={serproLoading}
-                      >
-                        {serproLoading ? '...' : 'SERPRO'}
-                      </button>
+                      <>
+                        <button type="button" className="btn-serpro" onClick={consultarSerpro} disabled={serproLoading}>
+                          {serproLoading ? '...' : '🔍 Consultar SERPRO'}
+                        </button>
+                        <button type="button" className="btn-serpro btn-serpro-create" onClick={criarViaSerpro} disabled={serproLoading}>
+                          {serproLoading ? '...' : '⚡ Criar via SERPRO'}
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
-                
-                <div style={{ ...styles.formGroup, gridColumn: 'span 2' }}>
-                  <label style={styles.label}>Nome da Empresa (para exibição) *</label>
-                  <input 
-                    style={styles.inputFull} 
-                    name="nome" 
-                    value={formData.nome} 
-                    onChange={handleInputChange} 
-                    placeholder="Ex: Construtora ABC Ltda"
-                    required 
-                  />
+
+                {/* Dados da Empresa */}
+                <div className="form-section">
+                  <div className="form-section-title">🏢 Dados da Empresa</div>
+                  <div className="form-grid">
+                    <div className="form-group full-width">
+                      <label className="form-label">Nome da Empresa *</label>
+                      <input className="form-input" name="nome" value={formData.nome} onChange={handleInputChange} placeholder="Nome para exibição" required />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Razão Social</label>
+                      <input className="form-input" name="razao_social" value={formData.razao_social} onChange={handleInputChange} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Nome Fantasia</label>
+                      <input className="form-input" name="nome_fantasia" value={formData.nome_fantasia} onChange={handleInputChange} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">CNAE</label>
+                      <input className="form-input" name="cod_cnae" value={formData.cod_cnae} onChange={handleInputChange} maxLength={7} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Natureza Jurídica</label>
+                      <input className="form-input" name="nat_jur" value={formData.nat_jur} onChange={handleInputChange} maxLength={4} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Ind. Cooperativa</label>
+                      <select className="form-select" name="ind_coop" value={formData.ind_coop} onChange={handleInputChange}>
+                        <option value="">Selecione...</option>
+                        <option value="0">0 - Não é cooperativa</option>
+                        <option value="1">1 - Cooperativa central</option>
+                        <option value="2">2 - Cooperativa singular</option>
+                        <option value="3">3 - Cooperativa de produção</option>
+                      </select>
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Ind. Construtora</label>
+                      <select className="form-select" name="ind_constr" value={formData.ind_constr} onChange={handleInputChange}>
+                        <option value="">Selecione...</option>
+                        <option value="0">0 - Não é construtora</option>
+                        <option value="1">1 - Empresa construtora</option>
+                      </select>
+                    </div>
+                  </div>
                 </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Razão Social</label>
-                  <input style={styles.inputFull} name="razao_social" value={formData.razao_social} onChange={handleInputChange} />
+
+                {/* Endereço */}
+                <div className="form-section">
+                  <div className="form-section-title">📍 Endereço</div>
+                  <div className="form-grid">
+                    <div className="form-group" style={{gridColumn: 'span 2'}}>
+                      <label className="form-label">Logradouro</label>
+                      <input className="form-input" name="logradouro" value={formData.logradouro} onChange={handleInputChange} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Número</label>
+                      <input className="form-input" name="numero" value={formData.numero} onChange={handleInputChange} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Complemento</label>
+                      <input className="form-input" name="complemento" value={formData.complemento} onChange={handleInputChange} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Bairro</label>
+                      <input className="form-input" name="bairro" value={formData.bairro} onChange={handleInputChange} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Cidade</label>
+                      <input className="form-input" name="cidade" value={formData.cidade} onChange={handleInputChange} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">UF</label>
+                      <input className="form-input" name="uf" value={formData.uf} onChange={handleInputChange} maxLength={2} style={{textTransform: 'uppercase'}} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">CEP</label>
+                      <input className="form-input" name="cep" value={formData.cep} onChange={handleInputChange} maxLength={8} />
+                    </div>
+                  </div>
                 </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Nome Fantasia</label>
-                  <input style={styles.inputFull} name="nome_fantasia" value={formData.nome_fantasia} onChange={handleInputChange} />
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>CNAE</label>
-                  <input style={styles.inputFull} name="cod_cnae" value={formData.cod_cnae} onChange={handleInputChange} maxLength={7} />
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Natureza Jurídica</label>
-                  <input style={styles.inputFull} name="nat_jur" value={formData.nat_jur} onChange={handleInputChange} maxLength={4} />
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Indicador Cooperativa</label>
-                  <select style={styles.inputFull} name="ind_coop" value={formData.ind_coop} onChange={handleInputChange}>
-                    <option value="">Selecione...</option>
-                    <option value="0">0 - Não é cooperativa</option>
-                    <option value="1">1 - Cooperativa central</option>
-                    <option value="2">2 - Cooperativa singular</option>
-                    <option value="3">3 - Cooperativa de produção</option>
-                  </select>
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Indicador Construtora</label>
-                  <select style={styles.inputFull} name="ind_constr" value={formData.ind_constr} onChange={handleInputChange}>
-                    <option value="">Selecione...</option>
-                    <option value="0">0 - Não é construtora</option>
-                    <option value="1">1 - Empresa construtora</option>
-                  </select>
+
+                {/* Contato */}
+                <div className="form-section">
+                  <div className="form-section-title">📞 Contato</div>
+                  <div className="form-grid form-grid-2">
+                    <div className="form-group">
+                      <label className="form-label">Telefone</label>
+                      <input className="form-input" name="telefone" value={formData.telefone} onChange={handleInputChange} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Email</label>
+                      <input className="form-input" name="email" type="email" value={formData.email} onChange={handleInputChange} />
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <h3 style={{ marginTop: '20px', marginBottom: '15px' }}>Endereço</h3>
-              <div style={styles.formGrid}>
-                <div style={{ ...styles.formGroup, gridColumn: 'span 2' }}>
-                  <label style={styles.label}>Logradouro</label>
-                  <input style={styles.inputFull} name="logradouro" value={formData.logradouro} onChange={handleInputChange} />
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Número</label>
-                  <input style={styles.inputFull} name="numero" value={formData.numero} onChange={handleInputChange} />
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Complemento</label>
-                  <input style={styles.inputFull} name="complemento" value={formData.complemento} onChange={handleInputChange} />
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Bairro</label>
-                  <input style={styles.inputFull} name="bairro" value={formData.bairro} onChange={handleInputChange} />
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Cidade</label>
-                  <input style={styles.inputFull} name="cidade" value={formData.cidade} onChange={handleInputChange} />
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>UF</label>
-                  <input style={styles.inputFull} name="uf" value={formData.uf} onChange={handleInputChange} maxLength={2} />
-                </div>
-                
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>CEP</label>
-                  <input style={styles.inputFull} name="cep" value={formData.cep} onChange={handleInputChange} maxLength={8} />
-                </div>
-              </div>
-
-              <h3 style={{ marginTop: '20px', marginBottom: '15px' }}>Contato</h3>
-              <div style={styles.formGrid}>
-                <div style={styles.formGroup}>
-                  <label style={styles.label}>Telefone</label>
-                  <input style={styles.inputFull} name="telefone" value={formData.telefone} onChange={handleInputChange} />
-                </div>
-                
-                <div style={{ ...styles.formGroup, gridColumn: 'span 2' }}>
-                  <label style={styles.label}>Email</label>
-                  <input style={styles.inputFull} name="email" type="email" value={formData.email} onChange={handleInputChange} />
-                </div>
-              </div>
-
-              <div style={{ marginTop: '30px', display: 'flex', gap: '10px' }}>
-                <button type="submit" style={styles.buttonSuccess}>
+              <div className="modal-footer">
+                <button type="button" className="btn-cancel" onClick={resetForm}>Cancelar</button>
+                <button type="submit" className="btn-save">
+                  {Icons.save}
                   {editingCompany ? 'Atualizar' : 'Salvar'}
-                </button>
-                {!editingCompany && (
-                  <button type="button" style={styles.serproBtn} onClick={criarViaSerpro} disabled={serproLoading}>
-                    {serproLoading ? 'Criando...' : 'Criar via SERPRO'}
-                  </button>
-                )}
-                <button type="button" style={styles.buttonSecondary} onClick={resetForm}>
-                  Cancelar
                 </button>
               </div>
             </form>
@@ -720,106 +573,36 @@ export default function Companies() {
         </div>
       )}
 
-      {/* Modal de confirmação de exclusão */}
+      {/* Delete Modal */}
       {showDeleteModal && (
-        <div 
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: 'rgba(0,0,0,0.6)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 9999
-          }} 
-          onClick={cancelDelete}
-        >
-          <div 
-            style={{
-              background: '#fff',
-              borderRadius: '12px',
-              padding: '30px',
-              width: '90%',
-              maxWidth: '450px',
-              boxShadow: '0 10px 40px rgba(0,0,0,0.3)'
-            }} 
-            onClick={e => e.stopPropagation()}
-          >
-            <h2 style={{ color: '#dc3545', marginBottom: '20px', fontSize: '20px' }}>
-              ⚠️ Excluir Empresa
-            </h2>
-            
-            <p style={{ marginBottom: '15px', color: '#333' }}>
-              Você está prestes a excluir a empresa:
-            </p>
-            <div style={{ 
-              fontWeight: 'bold', 
-              background: '#f8f9fa', 
-              padding: '15px', 
-              borderRadius: '8px',
-              marginBottom: '20px',
-              border: '1px solid #dee2e6',
-              textAlign: 'center'
-            }}>
-              {companyToDelete?.nome || `CNPJ ${formatCNPJ(companyToDelete?.cnpj || '')}`}
-            </div>
-            
-            <p style={{ marginBottom: '15px', color: '#666' }}>
-              Esta ação é <strong style={{ color: '#dc3545' }}>irreversível</strong>. 
-              Para confirmar, digite <strong>"delete"</strong> abaixo:
-            </p>
-            
-            <input
-              type="text"
-              value={deleteConfirmText}
-              onChange={(e) => setDeleteConfirmText(e.target.value)}
-              placeholder='Digite "delete" para confirmar'
-              style={{
-                width: '100%',
-                padding: '12px',
-                border: '2px solid #ddd',
-                borderRadius: '8px',
-                marginBottom: '25px',
-                textAlign: 'center',
-                fontSize: '16px',
-                boxSizing: 'border-box'
-              }}
-              autoFocus
-            />
-            
-            <div style={{ display: 'flex', gap: '15px', justifyContent: 'flex-end' }}>
-              <button 
-                style={{
-                  padding: '12px 24px',
-                  border: 'none',
-                  borderRadius: '8px',
-                  cursor: 'pointer',
-                  background: '#6c757d',
-                  color: '#fff',
-                  fontSize: '14px'
-                }} 
-                onClick={cancelDelete}
-              >
-                Cancelar
-              </button>
-              <button 
-                style={{
-                  padding: '12px 24px',
-                  border: 'none',
-                  borderRadius: '8px',
-                  cursor: deleteConfirmText.toLowerCase() === 'delete' ? 'pointer' : 'not-allowed',
-                  background: deleteConfirmText.toLowerCase() === 'delete' ? '#dc3545' : '#ccc',
-                  color: '#fff',
-                  fontSize: '14px'
-                }}
-                onClick={confirmDelete}
-                disabled={deleteConfirmText.toLowerCase() !== 'delete'}
-              >
-                🗑️ Excluir
-              </button>
+        <div className="modal-overlay" onClick={() => setShowDeleteModal(false)}>
+          <div className="modal-content delete-modal-content" onClick={e => e.stopPropagation()}>
+            <div className="modal-body">
+              <div className="delete-icon">⚠️</div>
+              <h3>Excluir Empresa</h3>
+              <p>
+                Você está prestes a excluir <strong>{companyToDelete?.nome || `CNPJ ${formatCNPJ(companyToDelete?.cnpj)}`}</strong>.
+                Esta ação é <strong style={{color: '#ef4444'}}>irreversível</strong>.
+              </p>
+              <input
+                type="text"
+                className="delete-confirm-input"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder='Digite "delete" para confirmar'
+                autoFocus
+              />
+              <div className="delete-modal-footer">
+                <button className="btn-cancel" onClick={() => setShowDeleteModal(false)}>Cancelar</button>
+                <button 
+                  className="btn-delete-confirm" 
+                  onClick={confirmDelete}
+                  disabled={deleteConfirmText.toLowerCase() !== 'delete'}
+                  style={{ opacity: deleteConfirmText.toLowerCase() === 'delete' ? 1 : 0.5 }}
+                >
+                  🗑️ Excluir
+                </button>
+              </div>
             </div>
           </div>
         </div>
