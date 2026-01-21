@@ -704,3 +704,115 @@ test.describe('Responsividade', () => {
     await expect(page.locator('text=S2501')).toBeVisible();
   });
 });
+// ==============================================================================
+// TESTES DO STEP 7 - VALIDAÇÃO S-2500
+// ==============================================================================
+
+test.describe('Wizard S-2500 - Step 7 Validação', () => {
+  test.beforeEach(async ({ page }) => {
+    await login(page);
+    await page.goto('/wizard-s2500');
+  });
+
+  test('Step 7 - Exibe erros de validação quando campos obrigatórios faltam', async ({ page }) => {
+    // Navegar diretamente para Step 7 (Validação)
+    const step7 = page.locator('text=Validação').first();
+    await step7.click();
+    await page.waitForTimeout(500);
+    
+    // Deve mostrar erros de campos obrigatórios
+    await expect(page.locator('text=obrigatório')).toBeVisible({ timeout: 5000 });
+    
+    // Verificar que status é inválido
+    await expect(page.locator('text=Formulário com pendências')).toBeVisible();
+  });
+
+  test('Step 7 - Validação de tpContr vs indContr', async ({ page }) => {
+    // Ir para Step 5 e selecionar tpContr = 1
+    const step5 = page.locator('text=Contrato').first();
+    await step5.click();
+    await page.waitForTimeout(300);
+    
+    // Selecionar tipo de contrato 1 (vínculo sem alteração)
+    const tpContrSelect = page.locator('select[name="tpContr"], select').filter({ 
+      has: page.locator('option:has-text("Trabalhador com vínculo formalizado")') 
+    }).first();
+    
+    if (await tpContrSelect.isVisible()) {
+      await tpContrSelect.selectOption('1');
+      
+      // Selecionar indContr = N (incorreto para tpContr=1)
+      const indContrSelect = page.locator('select').filter({ 
+        has: page.locator('option:has-text("Não - Contrato NÃO cadastrado")') 
+      });
+      if (await indContrSelect.isVisible()) {
+        await indContrSelect.selectOption('N');
+      }
+      
+      // Ir para Step 7
+      const step7 = page.locator('text=Validação').first();
+      await step7.click();
+      await page.waitForTimeout(500);
+      
+      // Deve mostrar erro sobre tpContr/indContr
+      await expect(page.locator('text=exige')).toBeVisible({ timeout: 5000 });
+    }
+  });
+
+  test('Step 7 - Validação de dtAdmOrig para tpContr 2 ou 4', async ({ page }) => {
+    // Ir para Step 5
+    const step5 = page.locator('text=Contrato').first();
+    await step5.click();
+    await page.waitForTimeout(300);
+    
+    // Selecionar tipo de contrato 2 (alteração data admissão)
+    const tpContrSelect = page.locator('select').filter({ 
+      has: page.locator('option:has-text("alteração na data de admissão")') 
+    });
+    
+    if (await tpContrSelect.isVisible()) {
+      await tpContrSelect.selectOption('2');
+      await page.waitForTimeout(300);
+      
+      // Verificar que campo dtAdmOrig aparece com asterisco (obrigatório)
+      await expect(page.locator('text=Data de Admissão Original')).toBeVisible();
+      
+      // Ir para Step 7 sem preencher dtAdmOrig
+      const step7 = page.locator('text=Validação').first();
+      await step7.click();
+      await page.waitForTimeout(500);
+      
+      // Deve mostrar erro sobre dtAdmOrig
+      await expect(page.locator('text=Data de admissão original é obrigatória')).toBeVisible({ timeout: 5000 });
+    }
+  });
+
+  test('Step 7 - Warning para produção', async ({ page }) => {
+    // Step 1 - Selecionar ambiente de produção
+    const tpAmbSelect = page.locator('select').filter({ 
+      has: page.locator('option:has-text("Produção")') 
+    });
+    
+    if (await tpAmbSelect.isVisible()) {
+      await tpAmbSelect.selectOption('1'); // Produção
+      
+      // Ir para Step 7
+      const step7 = page.locator('text=Validação').first();
+      await step7.click();
+      await page.waitForTimeout(500);
+      
+      // Deve mostrar warning sobre produção
+      await expect(page.locator('text=PRODUÇÃO')).toBeVisible({ timeout: 5000 });
+    }
+  });
+
+  test('Step 7 - Resumo dos dados preenchidos', async ({ page }) => {
+    // Navegar para Step 7
+    const step7 = page.locator('text=Validação').first();
+    await step7.click();
+    await page.waitForTimeout(500);
+    
+    // Deve exibir seções de revisão
+    await expect(page.locator('text=Resumo')).toBeVisible({ timeout: 3000 });
+  });
+});

@@ -367,18 +367,38 @@ export default function Step5ContractInfo() {
             </select>
           </div>
 
-          <div style={styles.formGroup}>
-            <label style={styles.label}>
-              Data de Admissão Original
-            </label>
-            <input
-              type="date"
-              style={styles.input}
-              value={data.dtAdmOrig || ''}
-              onChange={(e) => handleChange('dtAdmOrig', e.target.value)}
-            />
-            <span style={styles.hint}>Data de admissão original no empregador</span>
-          </div>
+          {/* dtAdmOrig - Obrigatório para tpContr 2 ou 4 */}
+          {['2', '4'].includes(data.tpContr) && (
+            <div style={styles.formGroup}>
+              <label style={styles.label}>
+                Data de Admissão Original <span style={styles.required}>*</span>
+              </label>
+              <input
+                type="date"
+                style={styles.input}
+                value={data.dtAdmOrig || ''}
+                onChange={(e) => handleChange('dtAdmOrig', e.target.value)}
+                required
+              />
+              <span style={styles.hint}>Data de admissão ANTES da alteração judicial</span>
+            </div>
+          )}
+
+          {/* dtAdmOrig opcional para outros tpContr */}
+          {!['2', '4'].includes(data.tpContr) && (
+            <div style={styles.formGroup}>
+              <label style={styles.label}>
+                Data de Admissão Original
+              </label>
+              <input
+                type="date"
+                style={styles.input}
+                value={data.dtAdmOrig || ''}
+                onChange={(e) => handleChange('dtAdmOrig', e.target.value)}
+              />
+              <span style={styles.hint}>Data de admissão original no empregador</span>
+            </div>
+          )}
 
           {showMatricula && (
             <div style={styles.formGroup}>
