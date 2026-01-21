@@ -1,18 +1,26 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useWizard } from './WizardContext';
+import { requiresIdeResp } from '../../utils/s2500Options';
 import axios from 'axios';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
 
 /**
  * Step 2: Informações do Empregador S-2500
+ * 
+ * REGRA XSD: ideResp é OBRIGATÓRIO quando tpContr = 8 (Responsabilidade Indireta)
+ * O campo aparece automaticamente baseado na seleção de tpContr no Step 5
  */
 export default function Step2EmployerInfo() {
   const { formData, updateFormData, companyId } = useWizard();
   const data = formData.ideEmpregador || {};
+  const tpContr = formData.infoContr?.tpContr || '';
+  
   const [companies, setCompanies] = useState([]);
   const [selectedCompany, setSelectedCompany] = useState(null);
-  const [showResponsavel, setShowResponsavel] = useState(!!data.ideResp);
+  
+  // ideResp é obrigatório quando tpContr=8
+  const showResponsavel = useMemo(() => requiresIdeResp(tpContr), [tpContr]);
   
   const token = localStorage.getItem('access_token');
   const headers = { Authorization: `Bearer ${token}` };
@@ -65,13 +73,13 @@ export default function Step2EmployerInfo() {
     });
   };
 
-  const toggleResponsavel = (checked) => {
-    setShowResponsavel(checked);
-    if (!checked) {
+  // Limpar ideResp se tpContr mudar e não for mais 8
+  useEffect(() => {
+    if (!showResponsavel && data.ideResp) {
       const { ideResp, ...rest } = data;
       updateFormData('ideEmpregador', rest);
     }
-  };
+  }, [showResponsavel]);
 
   const styles = {
     section: {
@@ -227,28 +235,36 @@ export default function Step2EmployerInfo() {
         </div>
       </div>
 
-      {/* Responsável Indireto */}
-      <div style={styles.section}>
-        <div style={styles.checkbox} onClick={() => toggleResponsavel(!showResponsavel)}>
-          <input
-            type="checkbox"
-            checked={showResponsavel}
-            onChange={(e) => toggleResponsavel(e.target.checked)}
-            style={{ width: '18px', height: '18px' }}
-          />
-          <span style={styles.checkboxLabel}>
-            Informar responsável indireto pelas verbas
-          </span>
-        </div>
+      {/* Responsável Indireto - OBRIGATÓRIO quando tpContr=8 */}
+      {showResponsavel && (
+        <div style={styles.section}>
+          <h3 style={styles.sectionTitle}>
+            🔗 Responsável Indireto <span style={styles.required}>*</span>
+            <span style={{ fontSize: '12px', fontWeight: 'normal', color: '#666', marginLeft: '10px' }}>
+              (Obrigatório para tpContr = 8)
+            </span>
+          </h3>
+          
+          <div style={{
+            backgroundColor: '#fff3e0',
+            borderRadius: '8px',
+            padding: '16px',
+            marginBottom: '20px',
+            border: '1px solid #ffcc80'
+          }}>
+            <span style={{ fontSize: '14px', color: '#e65100' }}>
+              ⚠️ Como o tipo de contrato é "Responsabilidade Indireta", você deve informar os dados do responsável direto pelas verbas.
+            </span>
+          </div>
 
-        {showResponsavel && (
           <div style={styles.grid}>
             <div style={styles.formGroup}>
-              <label style={styles.label}>Tipo de Inscrição do Responsável</label>
+              <label style={styles.label}>Tipo de Inscrição do Responsável <span style={styles.required}>*</span></label>
               <select
                 style={styles.select}
                 value={data.ideResp?.tpInsc || ''}
                 onChange={(e) => handleResponsavelChange('tpInsc', e.target.value)}
+                required
               >
                 <option value="">Selecione...</option>
                 <option value="1">1 - CNPJ</option>
@@ -257,7 +273,7 @@ export default function Step2EmployerInfo() {
             </div>
 
             <div style={styles.formGroup}>
-              <label style={styles.label}>Número de Inscrição</label>
+              <label style={styles.label}>Número de Inscrição <span style={styles.required}>*</span></label>
               <input
                 type="text"
                 style={styles.input}
@@ -265,11 +281,12 @@ export default function Step2EmployerInfo() {
                 onChange={(e) => handleResponsavelChange('nrInsc', e.target.value.replace(/\D/g, ''))}
                 placeholder="Número do documento"
                 maxLength={14}
+                required
               />
             </div>
 
             <div style={styles.formGroup}>
-              <label style={styles.label}>Data de Admissão do Responsável Direto</label>
+              <label style={styles.label}>Data de Admissão no Responsável Direto</label>
               <input
                 type="date"
                 style={styles.input}
@@ -291,8 +308,23 @@ export default function Step2EmployerInfo() {
               </select>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
+      
+      {/* Alerta se tpContr não foi definido ainda */}
+      {!tpContr && (
+        <div style={{
+          backgroundColor: '#e3f2fd',
+          borderRadius: '8px',
+          padding: '16px',
+          marginTop: '20px',
+          border: '1px solid #90caf9'
+        }}>
+          <span style={{ fontSize: '14px', color: '#1565c0' }}>
+            ℹ️ Campos adicionais podem aparecer aqui após você definir o Tipo de Contrato (tpContr) no Step 5.
+          </span>
+        </div>
+      )}
     </div>
   );
 }

@@ -185,6 +185,97 @@ export default function Step7Validation() {
       });
     }
 
+    // ============================================
+    // VALIDAÇÕES ADICIONAIS DO XSD
+    // ============================================
+
+    // Regra: tpContr 9 (unicidade contratual) exige unicContr
+    const unicContr = formData.infoContr?.unicContr || [];
+    if (tpContr === '9') {
+      if (unicContr.length === 0) {
+        errors.push({ 
+          step: 5, 
+          field: 'unicContr', 
+          message: 'Unicidade contratual (tpContr=9) exige informar os contratos unificados' 
+        });
+      }
+      // Cada unicContr precisa de matUnic, codCateg, dtInicio
+      unicContr.forEach((uc, idx) => {
+        if (!uc.matUnic) {
+          errors.push({ step: 5, field: 'unicContr', message: `Contrato unificado #${idx+1}: matrícula é obrigatória` });
+        }
+        if (!uc.codCateg) {
+          errors.push({ step: 5, field: 'unicContr', message: `Contrato unificado #${idx+1}: categoria é obrigatória` });
+        }
+        if (!uc.dtInicio) {
+          errors.push({ step: 5, field: 'unicContr', message: `Contrato unificado #${idx+1}: data início é obrigatória` });
+        }
+      });
+    }
+
+    // Regra: indCateg=S ou indNatAtiv=S exige mudCategAtiv
+    const indCateg = formData.infoContr?.indCateg;
+    const indNatAtiv = formData.infoContr?.indNatAtiv;
+    const mudCategAtiv = formData.infoContr?.mudCategAtiv || [];
+    
+    if (indCateg === 'S' || indNatAtiv === 'S') {
+      if (mudCategAtiv.length === 0) {
+        errors.push({ 
+          step: 5, 
+          field: 'mudCategAtiv', 
+          message: 'Mudança de categoria/atividade exige informar ao menos uma alteração' 
+        });
+      }
+      // Cada mudCategAtiv precisa de codCateg, natAtividade, dtMudCategAtiv
+      mudCategAtiv.forEach((mc, idx) => {
+        if (!mc.codCateg) {
+          errors.push({ step: 5, field: 'mudCategAtiv', message: `Mudança #${idx+1}: categoria é obrigatória` });
+        }
+        if (!mc.natAtividade) {
+          errors.push({ step: 5, field: 'mudCategAtiv', message: `Mudança #${idx+1}: natureza da atividade é obrigatória` });
+        }
+        if (!mc.dtMudCategAtiv) {
+          errors.push({ step: 5, field: 'mudCategAtiv', message: `Mudança #${idx+1}: data da mudança é obrigatória` });
+        }
+      });
+    }
+
+    // Regra: ideResp obrigatório quando tpContr=8
+    if (tpContr === '8') {
+      if (!ideResp || !ideResp.tpInsc || !ideResp.nrInsc) {
+        errors.push({ 
+          step: 2, 
+          field: 'ideResp', 
+          message: 'Responsabilidade indireta (tpContr=8) exige informar o responsável direto completo (tpInsc e nrInsc)' 
+        });
+      }
+    }
+
+    // Regra: tpContr 6 não precisa de infoVinc
+    if (tpContr === '6' && indContr === 'N') {
+      // OK - não precisa de infoVinc para TSVE sem vínculo
+    } else if (indContr === 'N' && tpContr !== '6') {
+      // Verificar se infoCompl tem os campos obrigatórios
+      const infoCompl = formData.infoContr?.infoCompl || {};
+      if (!infoCompl.codCBO) {
+        errors.push({ step: 5, field: 'codCBO', message: 'CBO é obrigatório quando contrato não está no eSocial' });
+      }
+      if (!infoCompl.natAtividade) {
+        errors.push({ step: 5, field: 'natAtividade', message: 'Natureza da atividade é obrigatória quando contrato não está no eSocial' });
+      }
+      
+      const infoVinc = infoCompl.infoVinc || {};
+      if (!infoVinc.tpRegTrab) {
+        errors.push({ step: 5, field: 'tpRegTrab', message: 'Regime trabalhista é obrigatório' });
+      }
+      if (!infoVinc.tpRegPrev) {
+        errors.push({ step: 5, field: 'tpRegPrev', message: 'Regime previdenciário é obrigatório' });
+      }
+      if (!infoVinc.dtAdm) {
+        errors.push({ step: 5, field: 'dtAdm', message: 'Data de admissão é obrigatória' });
+      }
+    }
+
     // Validar Step 6 - Períodos
     if (!formData.infoBaseTrib?.periodos || formData.infoBaseTrib.periodos.length === 0) {
       // Só é erro se indReperc exigir

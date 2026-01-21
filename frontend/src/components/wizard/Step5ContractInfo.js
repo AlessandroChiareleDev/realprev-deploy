@@ -15,6 +15,11 @@ import {
   UND_SAL_FIXO_OPTIONS,
   CBO_OPTIONS,
   requiresMatricula,
+  requiresUnicContr,
+  requiresMudCategAtiv,
+  requiresIndContrSim,
+  requiresIndContrNao,
+  requiresInfoVinc,
   isIntermitente
 } from '../../utils/s2500Options';
 
@@ -39,8 +44,30 @@ export default function Step5ContractInfo() {
     dscSalVar: ''
   });
 
+  // Modal de unicContr (tpContr=9)
+  const [showUnicContrModal, setShowUnicContrModal] = useState(false);
+  const [unicContrForm, setUnicContrForm] = useState({
+    matUnic: '',
+    codCateg: '',
+    dtInicio: ''
+  });
+
+  // Modal de mudCategAtiv (indCateg=S ou indNatAtiv=S)
+  const [showMudCategModal, setShowMudCategModal] = useState(false);
+  const [mudCategForm, setMudCategForm] = useState({
+    codCateg: '',
+    natAtividade: '',
+    dtMudCategAtiv: ''
+  });
+
   // Lista de remunerações
   const remuneracoes = infoCompl.remuneracao || [];
+  
+  // Lista de unicContr (tpContr=9)
+  const unicContrs = data.unicContr || [];
+  
+  // Lista de mudCategAtiv
+  const mudCategAtivs = data.mudCategAtiv || [];
 
   // Handlers
   const handleChange = (field, value) => {
@@ -103,10 +130,43 @@ export default function Step5ContractInfo() {
     handleInfoComplChange('remuneracao', remuneracoes.filter(r => r.id !== id));
   };
 
+  // Adicionar unicContr (tpContr=9)
+  const addUnicContr = () => {
+    const newUnic = [...unicContrs, { ...unicContrForm, id: Date.now() }];
+    updateFormData('infoContr', { ...data, unicContr: newUnic });
+    setUnicContrForm({ matUnic: '', codCateg: '', dtInicio: '' });
+    setShowUnicContrModal(false);
+  };
+
+  // Remover unicContr
+  const removeUnicContr = (id) => {
+    updateFormData('infoContr', { ...data, unicContr: unicContrs.filter(u => u.id !== id) });
+  };
+
+  // Adicionar mudCategAtiv
+  const addMudCategAtiv = () => {
+    const newMud = [...mudCategAtivs, { ...mudCategForm, id: Date.now() }];
+    updateFormData('infoContr', { ...data, mudCategAtiv: newMud });
+    setMudCategForm({ codCateg: '', natAtividade: '', dtMudCategAtiv: '' });
+    setShowMudCategModal(false);
+  };
+
+  // Remover mudCategAtiv
+  const removeMudCategAtiv = (id) => {
+    updateFormData('infoContr', { ...data, mudCategAtiv: mudCategAtivs.filter(m => m.id !== id) });
+  };
+
   // Verificações condicionais
   const showInfoCompl = useMemo(() => data.indContr === 'N', [data.indContr]);
-  const showMatricula = useMemo(() => requiresMatricula(data.tpContr), [data.tpContr]);
+  const showMatricula = useMemo(() => requiresMatricula(data.tpContr, data.indContr), [data.tpContr, data.indContr]);
   const showDesligamento = useMemo(() => data.indMotDeslig === 'S', [data.indMotDeslig]);
+  const showUnicContr = useMemo(() => requiresUnicContr(data.tpContr), [data.tpContr]);
+  const showMudCategAtiv = useMemo(() => requiresMudCategAtiv(data.indCateg, data.indNatAtiv), [data.indCateg, data.indNatAtiv]);
+  const showInfoVinc = useMemo(() => requiresInfoVinc(data.tpContr), [data.tpContr]);
+  
+  // Alertas de consistência
+  const needsIndContrSim = useMemo(() => requiresIndContrSim(data.tpContr), [data.tpContr]);
+  const needsIndContrNao = useMemo(() => requiresIndContrNao(data.tpContr), [data.tpContr]);
 
   const styles = {
     section: {
@@ -341,6 +401,36 @@ export default function Step5ContractInfo() {
             </div>
           </div>
         )}
+
+        {/* Alerta de consistência: tpContr 1,2,3,4 requer indContr=S */}
+        {needsIndContrSim && data.indContr === 'N' && (
+          <div style={{
+            backgroundColor: '#ffebee',
+            borderRadius: '8px',
+            padding: '16px',
+            marginBottom: '20px',
+            border: '1px solid #ef9a9a'
+          }}>
+            <span style={{ fontSize: '14px', color: '#c62828' }}>
+              ❌ <strong>Inconsistência:</strong> O tipo de contrato {data.tpContr} (vínculo formalizado) requer que o contrato esteja cadastrado no eSocial (indContr = S).
+            </span>
+          </div>
+        )}
+
+        {/* Alerta de consistência: tpContr 8 requer indContr=N */}
+        {needsIndContrNao && data.indContr === 'S' && (
+          <div style={{
+            backgroundColor: '#ffebee',
+            borderRadius: '8px',
+            padding: '16px',
+            marginBottom: '20px',
+            border: '1px solid #ef9a9a'
+          }}>
+            <span style={{ fontSize: '14px', color: '#c62828' }}>
+              ❌ <strong>Inconsistência:</strong> O tipo de contrato 8 (responsabilidade indireta) requer que o contrato NÃO esteja cadastrado no eSocial (indContr = N).
+            </span>
+          </div>
+        )}
       </div>
 
       {/* SEÇÃO 2: DADOS BÁSICOS DO VÍNCULO */}
@@ -505,6 +595,138 @@ export default function Step5ContractInfo() {
           </div>
         </div>
       </div>
+
+      {/* SEÇÃO 3.1: UNICIDADE CONTRATUAL (tpContr = 9) */}
+      {showUnicContr && (
+        <div style={styles.section}>
+          <h3 style={styles.sectionTitle}>
+            🔗 Unicidade Contratual (unicContr) <span style={styles.required}>*</span>
+          </h3>
+          
+          <div style={styles.warningBox}>
+            <span style={{ fontSize: '20px' }}>⚠️</span>
+            <div>
+              <p style={{ fontSize: '14px', fontWeight: '500', color: '#e65100', margin: 0 }}>
+                Unicidade Contratual Selecionada (tpContr=9)
+              </p>
+              <p style={{ fontSize: '13px', color: '#555', margin: '4px 0 0 0' }}>
+                Informe os contratos que serão unificados. É necessário pelo menos 1 registro.
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
+            <button
+              type="button"
+              style={styles.addButton}
+              onClick={() => setShowUnicContrModal(true)}
+            >
+              + Adicionar Contrato Unificado
+            </button>
+          </div>
+
+          {unicContrs.length > 0 ? (
+            <table style={styles.table}>
+              <thead>
+                <tr>
+                  <th style={styles.th}>Matrícula</th>
+                  <th style={styles.th}>Categoria</th>
+                  <th style={styles.th}>Data Início</th>
+                  <th style={styles.th}>Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {unicContrs.map((unic) => (
+                  <tr key={unic.id}>
+                    <td style={styles.td}>{unic.matUnic}</td>
+                    <td style={styles.td}>{COD_CATEG_OPTIONS.find(c => c.value === unic.codCateg)?.label || unic.codCateg}</td>
+                    <td style={styles.td}>{unic.dtInicio}</td>
+                    <td style={styles.td}>
+                      <button
+                        type="button"
+                        style={styles.removeButton}
+                        onClick={() => removeUnicContr(unic.id)}
+                      >
+                        Remover
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p style={{ color: '#d32f2f', fontSize: '13px', fontStyle: 'italic' }}>
+              ⚠️ Nenhum contrato informado. Adicione pelo menos 1 contrato para unicidade.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* SEÇÃO 3.2: MUDANÇA CATEGORIA/ATIVIDADE (indCateg=S ou indNatAtiv=S) */}
+      {showMudCategAtiv && (
+        <div style={styles.section}>
+          <h3 style={styles.sectionTitle}>
+            📋 Mudança de Categoria/Atividade (mudCategAtiv) <span style={styles.required}>*</span>
+          </h3>
+          
+          <div style={styles.infoBox}>
+            <span style={{ fontSize: '20px' }}>ℹ️</span>
+            <div>
+              <p style={{ fontSize: '14px', fontWeight: '500', color: '#1565c0', margin: 0 }}>
+                Reconhecimento de Mudança de Categoria ou Natureza da Atividade
+              </p>
+              <p style={{ fontSize: '13px', color: '#555', margin: '4px 0 0 0' }}>
+                Informe as alterações reconhecidas. É necessário pelo menos 1 registro.
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
+            <button
+              type="button"
+              style={styles.addButton}
+              onClick={() => setShowMudCategModal(true)}
+            >
+              + Adicionar Mudança
+            </button>
+          </div>
+
+          {mudCategAtivs.length > 0 ? (
+            <table style={styles.table}>
+              <thead>
+                <tr>
+                  <th style={styles.th}>Categoria</th>
+                  <th style={styles.th}>Natureza Atividade</th>
+                  <th style={styles.th}>Data Mudança</th>
+                  <th style={styles.th}>Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {mudCategAtivs.map((mud) => (
+                  <tr key={mud.id}>
+                    <td style={styles.td}>{COD_CATEG_OPTIONS.find(c => c.value === mud.codCateg)?.label || mud.codCateg}</td>
+                    <td style={styles.td}>{NAT_ATIVIDADE_OPTIONS.find(n => n.value === mud.natAtividade)?.label || mud.natAtividade}</td>
+                    <td style={styles.td}>{mud.dtMudCategAtiv}</td>
+                    <td style={styles.td}>
+                      <button
+                        type="button"
+                        style={styles.removeButton}
+                        onClick={() => removeMudCategAtiv(mud.id)}
+                      >
+                        Remover
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p style={{ color: '#d32f2f', fontSize: '13px', fontStyle: 'italic' }}>
+              ⚠️ Nenhuma mudança informada. Adicione pelo menos 1 registro.
+            </p>
+          )}
+        </div>
+      )}
 
       {/* SEÇÃO 4: INFORMAÇÕES COMPLEMENTARES (se indContr = N) */}
       {showInfoCompl && (
@@ -923,6 +1145,154 @@ export default function Step5ContractInfo() {
                 style={styles.addButton}
                 onClick={addRemuneracao}
                 disabled={!salarioForm.dtRemun || !salarioForm.vrSalFx}
+              >
+                Adicionar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE UNICIDADE CONTRATUAL (tpContr=9) */}
+      {showUnicContrModal && (
+        <div style={styles.modal}>
+          <div style={styles.modalContent}>
+            <h4 style={styles.modalTitle}>🔗 Adicionar Contrato Unificado</h4>
+            
+            <div style={styles.grid}>
+              <div style={styles.formGroup}>
+                <label style={styles.label}>
+                  Matrícula <span style={styles.required}>*</span>
+                </label>
+                <input
+                  type="text"
+                  style={styles.input}
+                  value={unicContrForm.matUnic}
+                  onChange={(e) => setUnicContrForm({ ...unicContrForm, matUnic: e.target.value })}
+                  placeholder="Matrícula do contrato"
+                  maxLength={30}
+                />
+              </div>
+
+              <div style={styles.formGroup}>
+                <label style={styles.label}>
+                  Categoria <span style={styles.required}>*</span>
+                </label>
+                <select
+                  style={styles.select}
+                  value={unicContrForm.codCateg}
+                  onChange={(e) => setUnicContrForm({ ...unicContrForm, codCateg: e.target.value })}
+                >
+                  <option value="">Selecione...</option>
+                  {COD_CATEG_OPTIONS.map(cat => (
+                    <option key={cat.value} value={cat.value}>{cat.label}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div style={{ marginTop: '16px' }}>
+              <div style={styles.formGroup}>
+                <label style={styles.label}>
+                  Data de Início <span style={styles.required}>*</span>
+                </label>
+                <input
+                  type="date"
+                  style={styles.input}
+                  value={unicContrForm.dtInicio}
+                  onChange={(e) => setUnicContrForm({ ...unicContrForm, dtInicio: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div style={styles.modalButtons}>
+              <button
+                type="button"
+                style={styles.cancelButton}
+                onClick={() => setShowUnicContrModal(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                style={styles.addButton}
+                onClick={addUnicContr}
+                disabled={!unicContrForm.matUnic || !unicContrForm.codCateg || !unicContrForm.dtInicio}
+              >
+                Adicionar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE MUDANÇA CATEGORIA/ATIVIDADE */}
+      {showMudCategModal && (
+        <div style={styles.modal}>
+          <div style={styles.modalContent}>
+            <h4 style={styles.modalTitle}>📋 Adicionar Mudança de Categoria/Atividade</h4>
+            
+            <div style={styles.grid}>
+              <div style={styles.formGroup}>
+                <label style={styles.label}>
+                  Nova Categoria <span style={styles.required}>*</span>
+                </label>
+                <select
+                  style={styles.select}
+                  value={mudCategForm.codCateg}
+                  onChange={(e) => setMudCategForm({ ...mudCategForm, codCateg: e.target.value })}
+                >
+                  <option value="">Selecione...</option>
+                  {COD_CATEG_OPTIONS.map(cat => (
+                    <option key={cat.value} value={cat.value}>{cat.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={styles.formGroup}>
+                <label style={styles.label}>
+                  Nova Natureza da Atividade <span style={styles.required}>*</span>
+                </label>
+                <select
+                  style={styles.select}
+                  value={mudCategForm.natAtividade}
+                  onChange={(e) => setMudCategForm({ ...mudCategForm, natAtividade: e.target.value })}
+                >
+                  <option value="">Selecione...</option>
+                  {NAT_ATIVIDADE_OPTIONS.map(nat => (
+                    <option key={nat.value} value={nat.value}>{nat.label}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div style={{ marginTop: '16px' }}>
+              <div style={styles.formGroup}>
+                <label style={styles.label}>
+                  Data da Mudança <span style={styles.required}>*</span>
+                </label>
+                <input
+                  type="date"
+                  style={styles.input}
+                  value={mudCategForm.dtMudCategAtiv}
+                  onChange={(e) => setMudCategForm({ ...mudCategForm, dtMudCategAtiv: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div style={styles.modalButtons}>
+              <button
+                type="button"
+                style={styles.cancelButton}
+                onClick={() => setShowMudCategModal(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                style={styles.addButton}
+                onClick={addMudCategAtiv}
+                disabled={!mudCategForm.codCateg || !mudCategForm.natAtividade || !mudCategForm.dtMudCategAtiv}
               >
                 Adicionar
               </button>

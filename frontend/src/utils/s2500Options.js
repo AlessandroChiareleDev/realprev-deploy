@@ -321,7 +321,7 @@ export const TP_INSC_OPTIONS = [
 ];
 
 // ============================================
-// HELPERS
+// HELPERS - REGRAS CONDICIONAIS XSD S-2500
 // ============================================
 
 /**
@@ -333,22 +333,25 @@ export function getOptionLabel(options, value) {
 }
 
 /**
- * Verifica se tipo de contrato requer matricula
+ * Verifica se tipo de contrato requer matricula (OBRIGATÓRIO quando indContr=S e tpContr != 5,6)
+ * XSD: matricula O se indContr=S e tpContr diferente de 5 e 6
  */
-export function requiresMatricula(tpContr) {
-  // tpContr 5 e 6 não exigem matrícula
+export function requiresMatricula(tpContr, indContr = 'S') {
+  if (indContr !== 'S') return false;
   return !['5', '6'].includes(tpContr);
 }
 
 /**
- * Verifica se tipo de contrato requer ideResp
+ * Verifica se tipo de contrato requer ideResp (OBRIGATÓRIO quando tpContr=8)
+ * XSD: ideResp O se tpContr=8 (Responsabilidade indireta)
  */
 export function requiresIdeResp(tpContr) {
   return tpContr === '8';
 }
 
 /**
- * Verifica se tipo de contrato requer unicContr
+ * Verifica se tipo de contrato requer unicContr (OBRIGATÓRIO quando tpContr=9)
+ * XSD: unicContr O se tpContr=9 (Unicidade contratual)
  */
 export function requiresUnicContr(tpContr) {
   return tpContr === '9';
@@ -356,16 +359,91 @@ export function requiresUnicContr(tpContr) {
 
 /**
  * Verifica se indContr = N requer infoCompl completo
+ * XSD: infoCompl O se indContr=N
  */
 export function requiresInfoCompl(indContr) {
   return indContr === 'N';
 }
 
 /**
+ * Verifica se indReperc requer idePeriodo (discriminação de períodos)
+ * XSD: idePeriodo O se indReperc in [1, 5]
+ */
+export function requiresIdePeriodo(indReperc) {
+  return ['1', '5'].includes(indReperc);
+}
+
+/**
  * Verifica se categoria é intermitente (requer infoInterm)
+ * XSD: infoInterm O se codCateg=111
  */
 export function isIntermitente(codCateg) {
   return codCateg === '111';
+}
+
+/**
+ * Verifica se dtAdmOrig é obrigatório
+ * XSD: dtAdmOrig O se tpContr in [2, 4]
+ */
+export function requiresDtAdmOrig(tpContr) {
+  return ['2', '4'].includes(tpContr);
+}
+
+/**
+ * Verifica se infoVinc é obrigatório
+ * XSD: infoVinc O se tpContr != 6
+ */
+export function requiresInfoVinc(tpContr) {
+  return tpContr !== '6';
+}
+
+/**
+ * Verifica se mudCategAtiv é obrigatório
+ * XSD: mudCategAtiv O se indCateg=S ou indNatAtiv=S
+ */
+export function requiresMudCategAtiv(indCateg, indNatAtiv) {
+  return indCateg === 'S' || indNatAtiv === 'S';
+}
+
+/**
+ * Verifica se tpContr requer indContr=S (contrato já no eSocial)
+ * XSD: indContr=S obrigatório para tpContr 1,2,3,4 (vínculos formalizados)
+ */
+export function requiresIndContrSim(tpContr) {
+  return ['1', '2', '3', '4'].includes(tpContr);
+}
+
+/**
+ * Verifica se tpContr requer indContr=N (contrato NÃO no eSocial)
+ * XSD: indContr=N obrigatório para tpContr 8 (responsabilidade indireta)
+ */
+export function requiresIndContrNao(tpContr) {
+  return tpContr === '8';
+}
+
+/**
+ * Retorna descrição curta do tpContr
+ */
+export function getTpContrShort(tpContr) {
+  return TP_CONTR_SHORT[tpContr] || tpContr;
+}
+
+/**
+ * Retorna campos obrigatórios baseado no tpContr
+ * Útil para validações dinâmicas
+ */
+export function getRequiredFieldsByTpContr(tpContr, indContr, indCateg, indNatAtiv, indReperc) {
+  const fields = {
+    ideResp: requiresIdeResp(tpContr),
+    unicContr: requiresUnicContr(tpContr),
+    dtAdmOrig: requiresDtAdmOrig(tpContr),
+    infoCompl: requiresInfoCompl(indContr),
+    matricula: requiresMatricula(tpContr, indContr),
+    infoVinc: requiresInfoVinc(tpContr),
+    mudCategAtiv: requiresMudCategAtiv(indCateg, indNatAtiv),
+    idePeriodo: requiresIdePeriodo(indReperc)
+  };
+  return fields;
 }
 
 export default {
@@ -392,5 +470,13 @@ export default {
   requiresIdeResp,
   requiresUnicContr,
   requiresInfoCompl,
+  requiresIdePeriodo,
+  requiresDtAdmOrig,
+  requiresInfoVinc,
+  requiresMudCategAtiv,
+  requiresIndContrSim,
+  requiresIndContrNao,
+  getTpContrShort,
+  getRequiredFieldsByTpContr,
   isIntermitente
 };
