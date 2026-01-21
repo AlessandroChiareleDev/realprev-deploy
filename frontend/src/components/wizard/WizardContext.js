@@ -106,14 +106,15 @@ const INITIAL_FORM_DATA = {
         indReperc: '',    // 1-5
         indenSD: '',      // S/N
         indenAbono: '',   // S/N
-        abono: [],        // Array { anoBase, nrRecCRPS }
+        abono: [],        // Array { anoBase }
         idePeriodo: []    // Array - até 999 períodos!
+        // Cada idePeriodo: { perRef, baseCalculo: { vrBcCpMensal, vrBcCp13, infoAgNocivo }, infoFGTS, baseMudCateg, infoInterm }
       }
     }
   },
-  // Step 6: Bases e Tributos (calculados)
+  // Step 6: Bases e Tributos - LEGADO (agora usa infoContr.ideEstab.infoVlr)
   infoBaseTrib: {
-    periodos: []  // Array { perRef, vrBcCpMensal, vrBcCp13, grauExp, infoFGTS, baseMudCateg, infoInterm }
+    periodos: []  // Mantido para compatibilidade
   },
   // Step 7: Validação
   validacao: {
