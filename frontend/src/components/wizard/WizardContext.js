@@ -28,13 +28,18 @@ const INITIAL_FORM_DATA = {
   ideEmpregador: {
     tpInsc: '1',
     nrInsc: '',
-    ideResp: null
+    // ideResp - responsabilidade indireta (quando tpContr = 8)
+    ideResp: null // { tpInsc, nrInsc, dtAdmRespDir, matRespDir }
   },
   // Step 3: Processo
   infoProcesso: {
     origem: '',
     nrProcTrab: '',
-    dadosCompl: {}
+    obsProcTrab: '', // NOVO
+    dadosCompl: {
+      infoProcJud: { dtSent: '', ufVara: '', codMunic: '', idVara: '' },
+      infoCCP: { dtCCP: '', tpCCP: '', cnpjCCP: '' }
+    }
   },
   // Step 4: Trabalhador
   ideTrab: {
@@ -43,24 +48,72 @@ const INITIAL_FORM_DATA = {
     dtNascto: '',
     ideSeqTrab: '1'
   },
-  // Step 5: Contrato de Trabalho
+  // Step 5: Contrato de Trabalho (EXPANDIDO para XSD completo)
   infoContr: {
-    tpContr: '',
-    indContr: '',
+    tpContr: '',          // 1-9 (9 tipos!)
+    indContr: '',         // S/N
     dtAdmOrig: '',
-    indReint: '',
-    indCateg: '',
-    indNatAtiv: '',
-    indMotDeslig: '',
-    indUnic: '',
+    indReint: '',         // S/N
+    indCateg: '',         // S/N - mudança categoria
+    indNatAtiv: '',       // S/N - mudança natureza
+    indMotDeslig: '',     // S/N - alteração desligamento
     matricula: '',
     codCateg: '',
     dtInicio: '',
-    ideEstab: {}
+    
+    // infoCompl - obrigatório se indContr = N
+    infoCompl: {
+      codCBO: '',
+      natAtividade: '',   // 1=urbano, 2=rural
+      remuneracao: [],    // Array { dtRemun, vrSalFx, undSalFixo, dscSalVar }
+      infoVinc: {
+        tpRegTrab: '',    // 1=CLT, 2=Estatutário
+        tpRegPrev: '',    // 1=RGPS, 2=RPPS, 3=Exterior
+        dtAdm: '',
+        tmpParc: '',      // 0=Não, 1=25h, 2=30h, 3=26h
+        duracao: {
+          tpContr: '',    // 1=Indeterminado, 2=Determinado dias, 3=Determinado fato
+          dtTerm: '',     // se tpContr=2
+          clauAssec: ''   // S/N
+        },
+        observacoes: [],  // Array { observacao }
+        sucessaoVinc: null, // { tpInsc, nrInsc, matricAnt, dtAdm }
+        infoDeslig: {
+          dtDeslig: '',
+          mtvDeslig: '',  // Tabela 19
+          dtProjFimAPI: '',
+          pensAlim: '',   // 0-3
+          percAliment: '',
+          vrAlim: ''
+        }
+      },
+      infoTerm: null      // { dtTerm } - se encerrado por termo
+    },
+    
+    // mudCategAtiv - se indCateg=S ou indNatAtiv=S
+    mudCategAtiv: [],     // Array { codCateg, natAtividade, dtMudCategAtiv }
+    
+    // unicContr - se tpContr=9
+    unicContr: [],        // Array { matUnic, codCateg, dtInicio }
+    
+    // ideEstab - estabelecimento (OBRIGATÓRIO)
+    ideEstab: {
+      tpInsc: '1',
+      nrInsc: '',
+      infoVlr: {
+        compIni: '',      // YYYY-MM
+        compFim: '',      // YYYY-MM
+        indReperc: '',    // 1-5
+        indenSD: '',      // S/N
+        indenAbono: '',   // S/N
+        abono: [],        // Array { anoBase, nrRecCRPS }
+        idePeriodo: []    // Array - até 999 períodos!
+      }
+    }
   },
   // Step 6: Bases e Tributos (calculados)
   infoBaseTrib: {
-    periodos: []
+    periodos: []  // Array { perRef, vrBcCpMensal, vrBcCp13, grauExp, infoFGTS, baseMudCateg, infoInterm }
   },
   // Step 7: Validação
   validacao: {

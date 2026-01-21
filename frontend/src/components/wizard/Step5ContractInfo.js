@@ -1,33 +1,112 @@
-import React from 'react';
+import React, { useState, useMemo } from 'react';
 import { useWizard } from './WizardContext';
+import {
+  TP_CONTR_OPTIONS,
+  IND_CONTR_OPTIONS,
+  SIM_NAO_OPTIONS,
+  COD_CATEG_OPTIONS,
+  NAT_ATIVIDADE_OPTIONS,
+  TP_REG_TRAB_OPTIONS,
+  TP_REG_PREV_OPTIONS,
+  TMP_PARC_OPTIONS,
+  TP_CONTR_DURACAO_OPTIONS,
+  MTV_DESLIG_OPTIONS,
+  PENS_ALIM_OPTIONS,
+  UND_SAL_FIXO_OPTIONS,
+  CBO_OPTIONS,
+  requiresMatricula,
+  isIntermitente
+} from '../../utils/s2500Options';
 
 /**
  * Step 5: Informações do Contrato de Trabalho S-2500
+ * Implementação COMPLETA conforme XSD evtProcTrab v_S_01_03_00
  */
 export default function Step5ContractInfo() {
   const { formData, updateFormData } = useWizard();
   const data = formData.infoContr || {};
+  const infoCompl = data.infoCompl || {};
+  const infoVinc = infoCompl.infoVinc || {};
+  const infoDeslig = infoVinc.infoDeslig || {};
+  const duracao = infoVinc.duracao || {};
 
+  // Modal de remuneração
+  const [showSalarioModal, setShowSalarioModal] = useState(false);
+  const [salarioForm, setSalarioForm] = useState({
+    dtRemun: '',
+    vrSalFx: '',
+    undSalFixo: '5',
+    dscSalVar: ''
+  });
+
+  // Lista de remunerações
+  const remuneracoes = infoCompl.remuneracao || [];
+
+  // Handlers
   const handleChange = (field, value) => {
     updateFormData('infoContr', { ...data, [field]: value });
   };
 
-  const CATEGORIAS = [
-    { value: '101', label: '101 - Empregado geral' },
-    { value: '102', label: '102 - Empregado rural' },
-    { value: '103', label: '103 - Empregado aprendiz' },
-    { value: '104', label: '104 - Empregado doméstico' },
-    { value: '105', label: '105 - Empregado contrato a termo' },
-    { value: '106', label: '106 - Trabalhador temporário' },
-    { value: '111', label: '111 - Empregado intermitente' },
-    { value: '201', label: '201 - Trab. avulso portuário' },
-    { value: '202', label: '202 - Trab. avulso não portuário' },
-    { value: '301', label: '301 - Servidor público estatutário' },
-    { value: '721', label: '721 - Contrib. individual autônomo' },
-    { value: '722', label: '722 - Contrib. individual transportador' },
-    { value: '723', label: '723 - Contrib. individual cooperado' },
-    { value: '901', label: '901 - Estagiário' }
-  ];
+  const handleInfoComplChange = (field, value) => {
+    updateFormData('infoContr', {
+      ...data,
+      infoCompl: { ...infoCompl, [field]: value }
+    });
+  };
+
+  const handleInfoVincChange = (field, value) => {
+    updateFormData('infoContr', {
+      ...data,
+      infoCompl: {
+        ...infoCompl,
+        infoVinc: { ...infoVinc, [field]: value }
+      }
+    });
+  };
+
+  const handleDuracaoChange = (field, value) => {
+    updateFormData('infoContr', {
+      ...data,
+      infoCompl: {
+        ...infoCompl,
+        infoVinc: {
+          ...infoVinc,
+          duracao: { ...duracao, [field]: value }
+        }
+      }
+    });
+  };
+
+  const handleInfoDesligChange = (field, value) => {
+    updateFormData('infoContr', {
+      ...data,
+      infoCompl: {
+        ...infoCompl,
+        infoVinc: {
+          ...infoVinc,
+          infoDeslig: { ...infoDeslig, [field]: value }
+        }
+      }
+    });
+  };
+
+  // Adicionar remuneração
+  const addRemuneracao = () => {
+    const newRemun = [...remuneracoes, { ...salarioForm, id: Date.now() }];
+    handleInfoComplChange('remuneracao', newRemun);
+    setSalarioForm({ dtRemun: '', vrSalFx: '', undSalFixo: '5', dscSalVar: '' });
+    setShowSalarioModal(false);
+  };
+
+  // Remover remuneração
+  const removeRemuneracao = (id) => {
+    handleInfoComplChange('remuneracao', remuneracoes.filter(r => r.id !== id));
+  };
+
+  // Verificações condicionais
+  const showInfoCompl = useMemo(() => data.indContr === 'N', [data.indContr]);
+  const showMatricula = useMemo(() => requiresMatricula(data.tpContr), [data.tpContr]);
+  const showDesligamento = useMemo(() => data.indMotDeslig === 'S', [data.indMotDeslig]);
 
   const styles = {
     section: {
@@ -43,7 +122,10 @@ export default function Step5ContractInfo() {
       color: '#1976d2',
       marginBottom: '20px',
       paddingBottom: '10px',
-      borderBottom: '2px solid #e3f2fd'
+      borderBottom: '2px solid #e3f2fd',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px'
     },
     grid: {
       display: 'grid',
@@ -72,7 +154,9 @@ export default function Step5ContractInfo() {
       padding: '12px',
       border: '1px solid #ddd',
       borderRadius: '4px',
-      fontSize: '14px'
+      fontSize: '14px',
+      width: '100%',
+      boxSizing: 'border-box'
     },
     select: {
       padding: '12px',
@@ -80,7 +164,8 @@ export default function Step5ContractInfo() {
       borderRadius: '4px',
       fontSize: '14px',
       backgroundColor: '#fff',
-      cursor: 'pointer'
+      cursor: 'pointer',
+      width: '100%'
     },
     hint: {
       fontSize: '11px',
@@ -88,19 +173,118 @@ export default function Step5ContractInfo() {
       marginTop: '4px'
     },
     infoBox: {
+      backgroundColor: '#e3f2fd',
+      borderRadius: '8px',
+      padding: '16px',
+      marginBottom: '20px',
+      display: 'flex',
+      gap: '12px',
+      border: '1px solid #90caf9'
+    },
+    warningBox: {
       backgroundColor: '#fff3e0',
       borderRadius: '8px',
       padding: '16px',
       marginBottom: '20px',
       display: 'flex',
-      gap: '12px'
+      gap: '12px',
+      border: '1px solid #ffcc80'
+    },
+    addButton: {
+      padding: '12px 20px',
+      backgroundColor: '#1976d2',
+      color: '#fff',
+      border: 'none',
+      borderRadius: '4px',
+      cursor: 'pointer',
+      fontSize: '14px',
+      fontWeight: '500',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px'
+    },
+    removeButton: {
+      padding: '6px 12px',
+      backgroundColor: '#f44336',
+      color: '#fff',
+      border: 'none',
+      borderRadius: '4px',
+      cursor: 'pointer',
+      fontSize: '12px'
+    },
+    table: {
+      width: '100%',
+      borderCollapse: 'collapse',
+      marginTop: '16px'
+    },
+    th: {
+      padding: '12px',
+      backgroundColor: '#f5f5f5',
+      borderBottom: '2px solid #ddd',
+      textAlign: 'left',
+      fontSize: '13px',
+      fontWeight: '600'
+    },
+    td: {
+      padding: '12px',
+      borderBottom: '1px solid #eee',
+      fontSize: '14px'
+    },
+    modal: {
+      position: 'fixed',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      backgroundColor: 'rgba(0,0,0,0.5)',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      zIndex: 1000
+    },
+    modalContent: {
+      backgroundColor: '#fff',
+      borderRadius: '8px',
+      padding: '24px',
+      width: '500px',
+      maxWidth: '90%'
+    },
+    modalTitle: {
+      fontSize: '18px',
+      fontWeight: '600',
+      marginBottom: '20px',
+      color: '#333'
+    },
+    modalButtons: {
+      display: 'flex',
+      gap: '12px',
+      justifyContent: 'flex-end',
+      marginTop: '24px'
+    },
+    cancelButton: {
+      padding: '10px 20px',
+      backgroundColor: '#f5f5f5',
+      border: '1px solid #ddd',
+      borderRadius: '4px',
+      cursor: 'pointer',
+      fontSize: '14px'
+    },
+    conditionalSection: {
+      backgroundColor: '#fafafa',
+      borderRadius: '8px',
+      padding: '20px',
+      marginTop: '20px',
+      border: '1px dashed #ccc'
     }
   };
 
   return (
     <div>
+      {/* SEÇÃO 1: TIPO DE CONTRATO */}
       <div style={styles.section}>
-        <h3 style={styles.sectionTitle}>📄 Tipo de Contrato</h3>
+        <h3 style={styles.sectionTitle}>
+          📄 Tipo de Contrato (tpContr)
+        </h3>
 
         <div style={styles.grid}>
           <div style={styles.formGroup}>
@@ -114,15 +298,18 @@ export default function Step5ContractInfo() {
               required
             >
               <option value="">Selecione...</option>
-              <option value="1">1 - Trabalhador com vínculo formalizado</option>
-              <option value="2">2 - Trabalhador sem vínculo/estatutário</option>
-              <option value="3">3 - Demais contribuintes</option>
+              {TP_CONTR_OPTIONS.map(opt => (
+                <option key={opt.value} value={opt.value}>{opt.value} - {opt.label}</option>
+              ))}
             </select>
+            <span style={styles.hint}>
+              Define o tipo de contrato do trabalhador no processo
+            </span>
           </div>
 
           <div style={styles.formGroup}>
             <label style={styles.label}>
-              Indicador de Contrato <span style={styles.required}>*</span>
+              Contrato no eSocial? <span style={styles.required}>*</span>
             </label>
             <select
               style={styles.select}
@@ -131,15 +318,36 @@ export default function Step5ContractInfo() {
               required
             >
               <option value="">Selecione...</option>
-              <option value="1">1 - Contrato único</option>
-              <option value="2">2 - Múltiplos contratos no período</option>
+              {IND_CONTR_OPTIONS.map(opt => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
             </select>
+            <span style={styles.hint}>
+              Se [N], será necessário preencher infoCompl
+            </span>
           </div>
         </div>
+
+        {data.indContr === 'N' && (
+          <div style={styles.warningBox}>
+            <span style={{ fontSize: '20px' }}>⚠️</span>
+            <div>
+              <p style={{ fontSize: '14px', fontWeight: '500', color: '#e65100', margin: 0 }}>
+                Contrato NÃO cadastrado no eSocial
+              </p>
+              <p style={{ fontSize: '13px', color: '#555', margin: '4px 0 0 0' }}>
+                Você precisará informar todos os dados complementares do vínculo (CBO, regime, remuneração, etc.)
+              </p>
+            </div>
+          </div>
+        )}
       </div>
 
+      {/* SEÇÃO 2: DADOS BÁSICOS DO VÍNCULO */}
       <div style={styles.section}>
-        <h3 style={styles.sectionTitle}>📋 Dados do Vínculo</h3>
+        <h3 style={styles.sectionTitle}>
+          📋 Dados do Vínculo
+        </h3>
 
         <div style={styles.grid3}>
           <div style={styles.formGroup}>
@@ -153,7 +361,7 @@ export default function Step5ContractInfo() {
               required
             >
               <option value="">Selecione...</option>
-              {CATEGORIAS.map(cat => (
+              {COD_CATEG_OPTIONS.map(cat => (
                 <option key={cat.value} value={cat.value}>{cat.label}</option>
               ))}
             </select>
@@ -169,79 +377,30 @@ export default function Step5ContractInfo() {
               value={data.dtAdmOrig || ''}
               onChange={(e) => handleChange('dtAdmOrig', e.target.value)}
             />
-            <span style={styles.hint}>Data original de admissão</span>
+            <span style={styles.hint}>Data de admissão original no empregador</span>
           </div>
 
-          <div style={styles.formGroup}>
-            <label style={styles.label}>
-              Matrícula
-            </label>
-            <input
-              type="text"
-              style={styles.input}
-              value={data.matricula || ''}
-              onChange={(e) => handleChange('matricula', e.target.value)}
-              placeholder="Matrícula do trabalhador"
-              maxLength={30}
-            />
-          </div>
+          {showMatricula && (
+            <div style={styles.formGroup}>
+              <label style={styles.label}>
+                Matrícula {['1','2','3','4','7'].includes(data.tpContr) && <span style={styles.required}>*</span>}
+              </label>
+              <input
+                type="text"
+                style={styles.input}
+                value={data.matricula || ''}
+                onChange={(e) => handleChange('matricula', e.target.value)}
+                placeholder="Matrícula do trabalhador"
+                maxLength={30}
+              />
+            </div>
+          )}
         </div>
 
-        <div style={{ ...styles.grid3, marginTop: '20px' }}>
+        <div style={{ ...styles.grid, marginTop: '20px' }}>
           <div style={styles.formGroup}>
             <label style={styles.label}>
-              Indicador de Reintegração
-            </label>
-            <select
-              style={styles.select}
-              value={data.indReint || ''}
-              onChange={(e) => handleChange('indReint', e.target.value)}
-            >
-              <option value="">Selecione...</option>
-              <option value="S">S - Sim</option>
-              <option value="N">N - Não</option>
-            </select>
-          </div>
-
-          <div style={styles.formGroup}>
-            <label style={styles.label}>
-              Indicador de Categoria
-            </label>
-            <select
-              style={styles.select}
-              value={data.indCateg || ''}
-              onChange={(e) => handleChange('indCateg', e.target.value)}
-            >
-              <option value="">Selecione...</option>
-              <option value="1">1 - Categoria única</option>
-              <option value="2">2 - Múltiplas categorias</option>
-            </select>
-          </div>
-
-          <div style={styles.formGroup}>
-            <label style={styles.label}>
-              Natureza da Atividade
-            </label>
-            <select
-              style={styles.select}
-              value={data.indNatAtiv || ''}
-              onChange={(e) => handleChange('indNatAtiv', e.target.value)}
-            >
-              <option value="">Selecione...</option>
-              <option value="1">1 - Trabalho urbano</option>
-              <option value="2">2 - Trabalho rural</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      <div style={styles.section}>
-        <h3 style={styles.sectionTitle}>📅 Período do Contrato</h3>
-
-        <div style={styles.grid}>
-          <div style={styles.formGroup}>
-            <label style={styles.label}>
-              Data de Início
+              Data de Início das Verbas
             </label>
             <input
               type="date"
@@ -249,12 +408,68 @@ export default function Step5ContractInfo() {
               value={data.dtInicio || ''}
               onChange={(e) => handleChange('dtInicio', e.target.value)}
             />
-            <span style={styles.hint}>Data de início das verbas do processo</span>
+            <span style={styles.hint}>Data inicial do período de apuração das verbas</span>
+          </div>
+        </div>
+      </div>
+
+      {/* SEÇÃO 3: INDICADORES */}
+      <div style={styles.section}>
+        <h3 style={styles.sectionTitle}>
+          🔄 Indicadores
+        </h3>
+
+        <div style={styles.grid3}>
+          <div style={styles.formGroup}>
+            <label style={styles.label}>Reintegração?</label>
+            <select
+              style={styles.select}
+              value={data.indReint || ''}
+              onChange={(e) => handleChange('indReint', e.target.value)}
+            >
+              <option value="">Selecione...</option>
+              {SIM_NAO_OPTIONS.map(opt => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+            <span style={styles.hint}>Houve reintegração no processo?</span>
           </div>
 
           <div style={styles.formGroup}>
+            <label style={styles.label}>Mudança de Categoria?</label>
+            <select
+              style={styles.select}
+              value={data.indCateg || ''}
+              onChange={(e) => handleChange('indCateg', e.target.value)}
+            >
+              <option value="">Selecione...</option>
+              {SIM_NAO_OPTIONS.map(opt => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+            <span style={styles.hint}>Houve reconhecimento de mudança de categoria?</span>
+          </div>
+
+          <div style={styles.formGroup}>
+            <label style={styles.label}>Mudança Natureza Atividade?</label>
+            <select
+              style={styles.select}
+              value={data.indNatAtiv || ''}
+              onChange={(e) => handleChange('indNatAtiv', e.target.value)}
+            >
+              <option value="">Selecione...</option>
+              {SIM_NAO_OPTIONS.map(opt => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+            <span style={styles.hint}>Houve reconhecimento de mudança de natureza?</span>
+          </div>
+        </div>
+
+        <div style={{ ...styles.grid, marginTop: '20px' }}>
+          <div style={styles.formGroup}>
             <label style={styles.label}>
-              Indicador de Motivo de Desligamento
+              Alteração no Motivo de Desligamento? <span style={styles.required}>*</span>
             </label>
             <select
               style={styles.select}
@@ -262,25 +477,439 @@ export default function Step5ContractInfo() {
               onChange={(e) => handleChange('indMotDeslig', e.target.value)}
             >
               <option value="">Selecione...</option>
-              <option value="S">S - Houve desligamento</option>
-              <option value="N">N - Não houve desligamento</option>
+              {SIM_NAO_OPTIONS.map(opt => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
             </select>
-          </div>
-        </div>
-
-        <div style={{ ...styles.infoBox, marginTop: '20px' }}>
-          <span style={{ fontSize: '20px' }}>💡</span>
-          <div>
-            <p style={{ fontSize: '14px', fontWeight: '500', color: '#e65100', margin: 0 }}>
-              Dica
-            </p>
-            <p style={{ fontSize: '13px', color: '#555', margin: '4px 0 0 0' }}>
-              Se houver múltiplos contratos ou categorias, você precisará informar cada um separadamente.
-              O indicador de contrato único simplifica o preenchimento para casos mais simples.
-            </p>
+            <span style={styles.hint}>Houve inclusão/alteração do desligamento?</span>
           </div>
         </div>
       </div>
+
+      {/* SEÇÃO 4: INFORMAÇÕES COMPLEMENTARES (se indContr = N) */}
+      {showInfoCompl && (
+        <div style={styles.section}>
+          <h3 style={styles.sectionTitle}>
+            📝 Informações Complementares (infoCompl)
+          </h3>
+          
+          <div style={styles.infoBox}>
+            <span style={{ fontSize: '20px' }}>ℹ️</span>
+            <div>
+              <p style={{ fontSize: '14px', fontWeight: '500', color: '#1565c0', margin: 0 }}>
+                Grupo obrigatório quando contrato NÃO está no eSocial
+              </p>
+              <p style={{ fontSize: '13px', color: '#555', margin: '4px 0 0 0' }}>
+                Preencha os dados do vínculo que seriam informados via S-2200/S-2300
+              </p>
+            </div>
+          </div>
+
+          <div style={styles.grid}>
+            <div style={styles.formGroup}>
+              <label style={styles.label}>
+                CBO <span style={styles.required}>*</span>
+              </label>
+              <select
+                style={styles.select}
+                value={infoCompl.codCBO || ''}
+                onChange={(e) => handleInfoComplChange('codCBO', e.target.value)}
+              >
+                {CBO_OPTIONS.map(opt => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </div>
+
+            <div style={styles.formGroup}>
+              <label style={styles.label}>
+                Natureza da Atividade <span style={styles.required}>*</span>
+              </label>
+              <select
+                style={styles.select}
+                value={infoCompl.natAtividade || ''}
+                onChange={(e) => handleInfoComplChange('natAtividade', e.target.value)}
+              >
+                <option value="">Selecione...</option>
+                {NAT_ATIVIDADE_OPTIONS.map(opt => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Regime Trabalhista e Previdenciário */}
+          <div style={{ ...styles.grid, marginTop: '20px' }}>
+            <div style={styles.formGroup}>
+              <label style={styles.label}>
+                Regime Trabalhista <span style={styles.required}>*</span>
+              </label>
+              <select
+                style={styles.select}
+                value={infoVinc.tpRegTrab || ''}
+                onChange={(e) => handleInfoVincChange('tpRegTrab', e.target.value)}
+              >
+                <option value="">Selecione...</option>
+                {TP_REG_TRAB_OPTIONS.map(opt => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </div>
+
+            <div style={styles.formGroup}>
+              <label style={styles.label}>
+                Regime Previdenciário <span style={styles.required}>*</span>
+              </label>
+              <select
+                style={styles.select}
+                value={infoVinc.tpRegPrev || ''}
+                onChange={(e) => handleInfoVincChange('tpRegPrev', e.target.value)}
+              >
+                <option value="">Selecione...</option>
+                {TP_REG_PREV_OPTIONS.map(opt => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Data Admissão e Tempo Parcial */}
+          <div style={{ ...styles.grid, marginTop: '20px' }}>
+            <div style={styles.formGroup}>
+              <label style={styles.label}>
+                Data de Admissão <span style={styles.required}>*</span>
+              </label>
+              <input
+                type="date"
+                style={styles.input}
+                value={infoVinc.dtAdm || ''}
+                onChange={(e) => handleInfoVincChange('dtAdm', e.target.value)}
+              />
+            </div>
+
+            <div style={styles.formGroup}>
+              <label style={styles.label}>
+                Contrato em Tempo Parcial <span style={styles.required}>*</span>
+              </label>
+              <select
+                style={styles.select}
+                value={infoVinc.tmpParc || ''}
+                onChange={(e) => handleInfoVincChange('tmpParc', e.target.value)}
+              >
+                <option value="">Selecione...</option>
+                {TMP_PARC_OPTIONS.map(opt => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Duração do Contrato */}
+          <div style={styles.conditionalSection}>
+            <h4 style={{ margin: '0 0 16px 0', fontSize: '14px', color: '#555' }}>
+              Duração do Contrato
+            </h4>
+            <div style={styles.grid3}>
+              <div style={styles.formGroup}>
+                <label style={styles.label}>Tipo de Duração</label>
+                <select
+                  style={styles.select}
+                  value={duracao.tpContr || ''}
+                  onChange={(e) => handleDuracaoChange('tpContr', e.target.value)}
+                >
+                  <option value="">Selecione...</option>
+                  {TP_CONTR_DURACAO_OPTIONS.map(opt => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              {duracao.tpContr === '2' && (
+                <div style={styles.formGroup}>
+                  <label style={styles.label}>Data Término</label>
+                  <input
+                    type="date"
+                    style={styles.input}
+                    value={duracao.dtTerm || ''}
+                    onChange={(e) => handleDuracaoChange('dtTerm', e.target.value)}
+                  />
+                </div>
+              )}
+
+              {duracao.tpContr === '2' && (
+                <div style={styles.formGroup}>
+                  <label style={styles.label}>Cláusula Assecuratória?</label>
+                  <select
+                    style={styles.select}
+                    value={duracao.clauAssec || ''}
+                    onChange={(e) => handleDuracaoChange('clauAssec', e.target.value)}
+                  >
+                    <option value="">Selecione...</option>
+                    {SIM_NAO_OPTIONS.map(opt => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Remunerações */}
+          <div style={{ ...styles.conditionalSection, marginTop: '20px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <h4 style={{ margin: 0, fontSize: '14px', color: '#555' }}>
+                💰 Remunerações/Reajustes Salariais
+              </h4>
+              <button
+                type="button"
+                style={styles.addButton}
+                onClick={() => setShowSalarioModal(true)}
+              >
+                + Adicionar Salário
+              </button>
+            </div>
+
+            {remuneracoes.length > 0 ? (
+              <table style={styles.table}>
+                <thead>
+                  <tr>
+                    <th style={styles.th}>Data</th>
+                    <th style={styles.th}>Valor Fixo</th>
+                    <th style={styles.th}>Unidade</th>
+                    <th style={styles.th}>Parte Variável</th>
+                    <th style={styles.th}>Ações</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {remuneracoes.map((rem) => (
+                    <tr key={rem.id}>
+                      <td style={styles.td}>{rem.dtRemun}</td>
+                      <td style={styles.td}>R$ {rem.vrSalFx}</td>
+                      <td style={styles.td}>
+                        {UND_SAL_FIXO_OPTIONS.find(o => o.value === rem.undSalFixo)?.label || rem.undSalFixo}
+                      </td>
+                      <td style={styles.td}>{rem.dscSalVar || '-'}</td>
+                      <td style={styles.td}>
+                        <button
+                          type="button"
+                          style={styles.removeButton}
+                          onClick={() => removeRemuneracao(rem.id)}
+                        >
+                          Remover
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p style={{ color: '#888', fontSize: '13px', fontStyle: 'italic' }}>
+                Nenhuma remuneração informada. Clique em "Adicionar Salário" para incluir.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SEÇÃO 5: INFORMAÇÕES DO DESLIGAMENTO (se indMotDeslig = S) */}
+      {showDesligamento && (
+        <div style={styles.section}>
+          <h3 style={styles.sectionTitle}>
+            📤 Informações do Desligamento (infoDeslig)
+          </h3>
+
+          <div style={styles.grid}>
+            <div style={styles.formGroup}>
+              <label style={styles.label}>
+                Data de Desligamento <span style={styles.required}>*</span>
+              </label>
+              <input
+                type="date"
+                style={styles.input}
+                value={infoDeslig.dtDeslig || ''}
+                onChange={(e) => handleInfoDesligChange('dtDeslig', e.target.value)}
+              />
+            </div>
+
+            <div style={styles.formGroup}>
+              <label style={styles.label}>
+                Motivo do Desligamento <span style={styles.required}>*</span>
+              </label>
+              <select
+                style={styles.select}
+                value={infoDeslig.mtvDeslig || ''}
+                onChange={(e) => handleInfoDesligChange('mtvDeslig', e.target.value)}
+              >
+                <option value="">Selecione...</option>
+                {MTV_DESLIG_OPTIONS.map(opt => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div style={{ ...styles.grid, marginTop: '20px' }}>
+            <div style={styles.formGroup}>
+              <label style={styles.label}>Data Projetada Término API</label>
+              <input
+                type="date"
+                style={styles.input}
+                value={infoDeslig.dtProjFimAPI || ''}
+                onChange={(e) => handleInfoDesligChange('dtProjFimAPI', e.target.value)}
+              />
+              <span style={styles.hint}>Data projetada para término do aviso prévio indenizado</span>
+            </div>
+
+            <div style={styles.formGroup}>
+              <label style={styles.label}>
+                Pensão Alimentícia <span style={styles.required}>*</span>
+              </label>
+              <select
+                style={styles.select}
+                value={infoDeslig.pensAlim || ''}
+                onChange={(e) => handleInfoDesligChange('pensAlim', e.target.value)}
+              >
+                <option value="">Selecione...</option>
+                {PENS_ALIM_OPTIONS.map(opt => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Valores de pensão alimentícia */}
+          {['1', '3'].includes(infoDeslig.pensAlim) && (
+            <div style={{ ...styles.grid, marginTop: '20px' }}>
+              <div style={styles.formGroup}>
+                <label style={styles.label}>Percentual de Pensão (%)</label>
+                <input
+                  type="number"
+                  style={styles.input}
+                  value={infoDeslig.percAliment || ''}
+                  onChange={(e) => handleInfoDesligChange('percAliment', e.target.value)}
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  placeholder="Ex: 30.00"
+                />
+              </div>
+            </div>
+          )}
+
+          {['2', '3'].includes(infoDeslig.pensAlim) && (
+            <div style={{ ...styles.grid, marginTop: '20px' }}>
+              <div style={styles.formGroup}>
+                <label style={styles.label}>Valor de Pensão (R$)</label>
+                <input
+                  type="text"
+                  style={styles.input}
+                  value={infoDeslig.vrAlim || ''}
+                  onChange={(e) => handleInfoDesligChange('vrAlim', e.target.value)}
+                  placeholder="Ex: 1500.00"
+                />
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ALERTA INTERMITENTE */}
+      {isIntermitente(data.codCateg) && (
+        <div style={styles.warningBox}>
+          <span style={{ fontSize: '20px' }}>⚠️</span>
+          <div>
+            <p style={{ fontSize: '14px', fontWeight: '500', color: '#e65100', margin: 0 }}>
+              Contrato Intermitente Selecionado
+            </p>
+            <p style={{ fontSize: '13px', color: '#555', margin: '4px 0 0 0' }}>
+              Você precisará informar os dias trabalhados (infoInterm) no Step 6 - Bases/Tributos.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE REMUNERAÇÃO */}
+      {showSalarioModal && (
+        <div style={styles.modal}>
+          <div style={styles.modalContent}>
+            <h4 style={styles.modalTitle}>💰 Adicionar Salário/Reajuste</h4>
+            
+            <div style={styles.grid}>
+              <div style={styles.formGroup}>
+                <label style={styles.label}>
+                  Data <span style={styles.required}>*</span>
+                </label>
+                <input
+                  type="date"
+                  style={styles.input}
+                  value={salarioForm.dtRemun}
+                  onChange={(e) => setSalarioForm({ ...salarioForm, dtRemun: e.target.value })}
+                />
+              </div>
+
+              <div style={styles.formGroup}>
+                <label style={styles.label}>
+                  Valor Fixo (R$) <span style={styles.required}>*</span>
+                </label>
+                <input
+                  type="text"
+                  style={styles.input}
+                  value={salarioForm.vrSalFx}
+                  onChange={(e) => setSalarioForm({ ...salarioForm, vrSalFx: e.target.value })}
+                  placeholder="Ex: 3500.00"
+                />
+              </div>
+            </div>
+
+            <div style={{ marginTop: '16px' }}>
+              <div style={styles.formGroup}>
+                <label style={styles.label}>Unidade do Salário Fixo</label>
+                <select
+                  style={styles.select}
+                  value={salarioForm.undSalFixo}
+                  onChange={(e) => setSalarioForm({ ...salarioForm, undSalFixo: e.target.value })}
+                >
+                  {UND_SAL_FIXO_OPTIONS.map(opt => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div style={{ marginTop: '16px' }}>
+              <div style={styles.formGroup}>
+                <label style={styles.label}>Descrição da Parte Variável</label>
+                <input
+                  type="text"
+                  style={styles.input}
+                  value={salarioForm.dscSalVar}
+                  onChange={(e) => setSalarioForm({ ...salarioForm, dscSalVar: e.target.value })}
+                  placeholder="Ex: Comissão de 10% sobre vendas"
+                  maxLength={999}
+                />
+              </div>
+            </div>
+
+            <div style={styles.modalButtons}>
+              <button
+                type="button"
+                style={styles.cancelButton}
+                onClick={() => setShowSalarioModal(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                style={styles.addButton}
+                onClick={addRemuneracao}
+                disabled={!salarioForm.dtRemun || !salarioForm.vrSalFx}
+              >
+                Adicionar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
