@@ -12,9 +12,14 @@ module.exports = defineConfig({
   use: {
     baseURL: 'http://localhost:3000',
     trace: 'on-first-retry',
-    screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    screenshot: 'on', // Sempre tirar screenshots
+    video: 'on', // Gravar vídeo sempre
+    actionTimeout: 10000, // 10s para cada ação
+    navigationTimeout: 30000, // 30s para navegação
   },
+  
+  // Timeout global por teste
+  timeout: 60000, // 60 segundos por teste
 
   projects: [
     {
