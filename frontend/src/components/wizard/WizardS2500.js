@@ -1,0 +1,365 @@
+import React, { useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import axios from 'axios';
+import { WizardProvider, useWizard } from './WizardContext';
+import WizardStepper from './WizardStepper';
+import Step1EventInfo from './Step1EventInfo';
+import Step2EmployerInfo from './Step2EmployerInfo';
+import Step3ProcessInfo from './Step3ProcessInfo';
+import Step4WorkerInfo from './Step4WorkerInfo';
+import Step5ContractInfo from './Step5ContractInfo';
+import Step6BaseTributos from './Step6BaseTributos';
+import Step7Validation from './Step7Validation';
+import Step8XMLGeneration from './Step8XMLGeneration';
+
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
+
+/**
+ * Main Wizard S-2500 Component
+ */
+function WizardContent({ company, employee, existingDraft }) {
+  const { currentStep, nextStep, prevStep, steps: STEPS, updateFormData, setFormDataFull } = useWizard();
+
+  // Carregar dados do rascunho existente
+  useEffect(() => {
+    if (existingDraft && existingDraft.formData) {
+      setFormDataFull(existingDraft.formData);
+      return; // Não sobrescrever com dados da empresa/funcionário se já tem rascunho
+    }
+    
+    // Preencher dados automaticamente se empresa/funcionário vierem da URL (novo rascunho)
+    if (company) {
+      updateFormData('ideEmpregador', {
+        tpInsc: '1',
+        nrInsc: company.cnpj?.replace(/\D/g, '') || ''
+      });
+    }
+    if (employee) {
+      updateFormData('ideTrab', {
+        cpfTrab: employee.cpf?.replace(/\D/g, '') || '',
+        nmTrab: employee.nome || '',
+        dtNascto: employee.data_nascimento || ''
+      });
+    }
+  }, [company, employee, existingDraft, updateFormData, setFormDataFull]);
+
+  const renderStep = () => {
+    switch (currentStep) {
+      case 0:
+        return <Step1EventInfo />;
+      case 1:
+        return <Step2EmployerInfo />;
+      case 2:
+        return <Step3ProcessInfo />;
+      case 3:
+        return <Step4WorkerInfo />;
+      case 4:
+        return <Step5ContractInfo />;
+      case 5:
+        return <Step6BaseTributos />;
+      case 6:
+        return <Step7Validation />;
+      case 7:
+        return <Step8XMLGeneration />;
+      default:
+        return <Step1EventInfo />;
+    }
+  };
+
+  const styles = {
+    container: {
+      maxWidth: '1200px',
+      margin: '0 auto',
+      padding: '20px'
+    },
+    header: {
+      backgroundColor: '#1976d2',
+      color: 'white',
+      padding: '24px 32px',
+      borderRadius: '12px 12px 0 0',
+      marginBottom: '0'
+    },
+    title: {
+      margin: 0,
+      fontSize: '24px',
+      fontWeight: '600',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '12px'
+    },
+    subtitle: {
+      margin: '8px 0 0 0',
+      fontSize: '14px',
+      opacity: 0.9
+    },
+    content: {
+      backgroundColor: '#f5f5f5',
+      padding: '24px',
+      borderRadius: '0 0 12px 12px',
+      minHeight: '500px'
+    },
+    stepContent: {
+      backgroundColor: '#fff',
+      borderRadius: '8px',
+      padding: '24px',
+      marginTop: '20px',
+      boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
+    },
+    stepTitle: {
+      fontSize: '18px',
+      fontWeight: '600',
+      color: '#333',
+      marginBottom: '20px',
+      paddingBottom: '12px',
+      borderBottom: '2px solid #e3f2fd',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '10px'
+    },
+    navigation: {
+      display: 'flex',
+      justifyContent: 'space-between',
+      marginTop: '24px',
+      paddingTop: '20px',
+      borderTop: '1px solid #e0e0e0'
+    },
+    navButton: {
+      padding: '12px 32px',
+      border: 'none',
+      borderRadius: '8px',
+      cursor: 'pointer',
+      fontSize: '14px',
+      fontWeight: '600',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px',
+      transition: 'all 0.2s ease'
+    },
+    prevButton: {
+      backgroundColor: '#f5f5f5',
+      color: '#666',
+      border: '1px solid #ddd'
+    },
+    nextButton: {
+      backgroundColor: '#1976d2',
+      color: 'white'
+    },
+    disabledButton: {
+      opacity: 0.5,
+      cursor: 'not-allowed'
+    },
+    invisibleButton: {
+      visibility: 'hidden'
+    },
+    contextBanner: {
+      backgroundColor: '#e3f2fd',
+      padding: '12px 20px',
+      borderRadius: '8px',
+      marginBottom: '20px',
+      display: 'flex',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: '15px'
+    },
+    contextItem: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px',
+      fontSize: '14px'
+    },
+    contextLabel: {
+      fontWeight: '600',
+      color: '#1565c0'
+    },
+    contextValue: {
+      color: '#333'
+    }
+  };
+
+  const currentStepInfo = STEPS[currentStep];
+
+  // Formatação de CPF/CNPJ para exibição
+  const formatCPF = (value) => {
+    if (!value) return '';
+    const digits = value.replace(/\D/g, '').slice(0, 11);
+    return digits
+      .replace(/(\d{3})(\d)/, '$1.$2')
+      .replace(/(\d{3})(\d)/, '$1.$2')
+      .replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+  };
+
+  const formatCNPJ = (value) => {
+    if (!value) return '';
+    const digits = value.replace(/\D/g, '').slice(0, 14);
+    return digits
+      .replace(/^(\d{2})(\d)/, '$1.$2')
+      .replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3')
+      .replace(/\.(\d{3})(\d)/, '.$1/$2')
+      .replace(/(\d{4})(\d)/, '$1-$2');
+  };
+
+  return (
+    <div style={styles.container}>
+      {/* Banner de contexto - empresa e funcionário */}
+      {(company || employee) && (
+        <div style={styles.contextBanner}>
+          {company && (
+            <div style={styles.contextItem}>
+              <span>🏢</span>
+              <span style={styles.contextLabel}>Empresa:</span>
+              <span style={styles.contextValue}>
+                {company.razao_social || company.nome_fantasia} ({formatCNPJ(company.cnpj)})
+              </span>
+            </div>
+          )}
+          {employee && (
+            <div style={styles.contextItem}>
+              <span>👤</span>
+              <span style={styles.contextLabel}>Funcionário:</span>
+              <span style={styles.contextValue}>
+                {employee.nome} ({formatCPF(employee.cpf)})
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Header */}
+      <div style={styles.header}>
+        <h1 style={styles.title}>
+          <span>⚖️</span>
+          Wizard S-2500 - Processo Trabalhista
+        </h1>
+        <p style={styles.subtitle}>
+          Geração de evento S-2500 do eSocial para processos trabalhistas
+        </p>
+      </div>
+
+      {/* Content */}
+      <div style={styles.content}>
+        {/* Stepper */}
+        <WizardStepper />
+
+        {/* Step Content */}
+        <div style={styles.stepContent}>
+          <h2 style={styles.stepTitle}>
+            <span>{currentStepInfo.icon}</span>
+            {currentStepInfo.title}
+          </h2>
+          
+          {renderStep()}
+
+          {/* Navigation */}
+          <div style={styles.navigation}>
+            <button
+              onClick={prevStep}
+              disabled={currentStep === 0}
+              style={{
+                ...styles.navButton,
+                ...styles.prevButton,
+                ...(currentStep === 0 ? styles.invisibleButton : {})
+              }}
+            >
+              ← Anterior
+            </button>
+
+            {currentStep < STEPS.length - 1 ? (
+              <button
+                onClick={nextStep}
+                style={{
+                  ...styles.navButton,
+                  ...styles.nextButton
+                }}
+              >
+                Próximo →
+              </button>
+            ) : (
+              <div style={{ width: '120px' }} /> // Placeholder for last step
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * WizardS2500 - Wrapper with Provider
+ */
+export default function WizardS2500() {
+  const { companyId, employeeId, draftId } = useParams();
+  const [company, setCompany] = useState(null);
+  const [employee, setEmployee] = useState(null);
+  const [existingDraft, setExistingDraft] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const getHeaders = () => {
+    const token = localStorage.getItem('access_token');
+    return { Authorization: `Bearer ${token}` };
+  };
+
+  // Carregar dados da empresa, funcionário e rascunho existente
+  useEffect(() => {
+    const loadData = async () => {
+      if (!companyId || !employeeId) {
+        setLoading(false);
+        return;
+      }
+
+      try {
+        setLoading(true);
+        
+        const requests = [
+          axios.get(`${API_URL}/api/companies/${companyId}`, { headers: getHeaders() }),
+          axios.get(`${API_URL}/api/employees/${employeeId}`, { headers: getHeaders() })
+        ];
+        
+        // Se tem draftId, carregar também o rascunho existente
+        if (draftId) {
+          requests.push(
+            axios.get(`${API_URL}/api/s2500/draft/${draftId}`, { headers: getHeaders() })
+          );
+        }
+        
+        const responses = await Promise.all(requests);
+        setCompany(responses[0].data);
+        setEmployee(responses[1].data);
+        
+        if (draftId && responses[2]) {
+          setExistingDraft(responses[2].data);
+        }
+      } catch (err) {
+        console.error('Erro ao carregar dados:', err);
+        setError('Erro ao carregar dados da empresa, funcionário ou rascunho');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadData();
+  }, [companyId, employeeId, draftId]);
+
+  if (loading) {
+    return (
+      <div style={{ padding: '40px', textAlign: 'center' }}>
+        <p>⏳ Carregando dados...</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div style={{ padding: '40px', textAlign: 'center', color: '#dc3545' }}>
+        <p>❌ {error}</p>
+      </div>
+    );
+  }
+
+  return (
+    <WizardProvider companyId={companyId} employeeId={employeeId} existingDraft={existingDraft}>
+      <WizardContent company={company} employee={employee} existingDraft={existingDraft} />
+    </WizardProvider>
+  );
+}

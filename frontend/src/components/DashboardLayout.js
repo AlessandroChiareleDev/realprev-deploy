@@ -81,6 +81,18 @@ const DashboardLayout = ({ children }) => {
         </div>
 
         <nav className="sidebar-nav">
+          <Link to="/companies" className={`nav-item ${isActive('/companies')}`}>
+            <span className="nav-icon">🏢</span>
+            <span className="nav-label">Empresas</span>
+          </Link>
+          <Link to="/employees" className={`nav-item ${isActive('/employees')}`}>
+            <span className="nav-icon">👥</span>
+            <span className="nav-label">Funcionários</span>
+          </Link>
+          <Link to="/wizard-s2500" className={`nav-item ${isActive('/wizard-s2500')}`}>
+            <span className="nav-icon">⚖️</span>
+            <span className="nav-label">S-2500</span>
+          </Link>
           <Link to="/" className={`nav-item ${isActive('/')}`}>
             <span className="nav-icon">📋</span>
             <span className="nav-label">Formulário S2501</span>

@@ -15,7 +15,6 @@ import Settings from './components/Settings';
 import AdminUsers from './components/AdminUsers';
 import ChangePassword from './components/ChangePassword';
 import AuditLogs from './components/AuditLogs';
-import Tabelas from './components/Tabelas';
 
 // A component to handle protected routes
 const PrivateRoute = ({ children }) => {
@@ -166,6 +165,108 @@ function App() {
                     }}
                   />
                 </DashboardLayout>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/companies" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canEdit">
+                  <DashboardLayout>
+                    <Companies />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/employees" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canEdit">
+                  <DashboardLayout>
+                    <Employees />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/employees/company/:companyId" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canEdit">
+                  <DashboardLayout>
+                    <Employees />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/wizard-s2500" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canEdit">
+                  <DashboardLayout>
+                    <WizardS2500 />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/wizard-s2500/company/:companyId/employee/:employeeId" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canEdit">
+                  <DashboardLayout>
+                    <WizardS2500 />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/wizard-s2500/company/:companyId/employee/:employeeId/draft/:draftId" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canEdit">
+                  <DashboardLayout>
+                    <WizardS2500 />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/s2501/company/:companyId/employee/:employeeId" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canEdit">
+                  <DashboardLayout>
+                    <div style={{ padding: '20px' }}>
+                      <h2>📋 S-2501 - Informações de Contribuição Decorrentes de Processos Trabalhistas</h2>
+                      <p>Em desenvolvimento...</p>
+                    </div>
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/s2501/company/:companyId/employee/:employeeId/from-s2500/:draftId" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canEdit">
+                  <DashboardLayout>
+                    <div style={{ padding: '20px' }}>
+                      <h2>📋 S-2501 - Conversão de S-2500</h2>
+                      <p>Convertendo dados do processo S-2500...</p>
+                    </div>
+                  </DashboardLayout>
+                </PolicyRoute>
               </PrivateRoute>
             }
           />

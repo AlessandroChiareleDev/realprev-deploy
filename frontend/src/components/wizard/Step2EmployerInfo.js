@@ -1,0 +1,298 @@
+import React, { useState, useEffect } from 'react';
+import { useWizard } from './WizardContext';
+import axios from 'axios';
+
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
+
+/**
+ * Step 2: Informações do Empregador S-2500
+ */
+export default function Step2EmployerInfo() {
+  const { formData, updateFormData, companyId } = useWizard();
+  const data = formData.ideEmpregador || {};
+  const [companies, setCompanies] = useState([]);
+  const [selectedCompany, setSelectedCompany] = useState(null);
+  const [showResponsavel, setShowResponsavel] = useState(!!data.ideResp);
+  
+  const token = localStorage.getItem('access_token');
+  const headers = { Authorization: `Bearer ${token}` };
+
+  useEffect(() => {
+    loadCompanies();
+  }, []);
+
+  useEffect(() => {
+    if (companyId && companies.length > 0) {
+      const company = companies.find(c => c.id === companyId);
+      if (company) {
+        setSelectedCompany(company);
+        updateFormData('ideEmpregador', {
+          ...data,
+          tpInsc: '1',
+          nrInsc: company.cnpj
+        });
+      }
+    }
+  }, [companyId, companies]);
+
+  const loadCompanies = async () => {
+    try {
+      const resp = await axios.get(`${API_URL}/api/companies`, { headers, params: { per_page: 100 } });
+      setCompanies(resp.data.items);
+    } catch (err) {
+      console.error('Erro ao carregar empresas:', err);
+    }
+  };
+
+  const handleCompanySelect = (e) => {
+    const id = parseInt(e.target.value);
+    const company = companies.find(c => c.id === id);
+    setSelectedCompany(company);
+    if (company) {
+      updateFormData('ideEmpregador', {
+        ...data,
+        tpInsc: '1',
+        nrInsc: company.cnpj
+      });
+    }
+  };
+
+  const handleResponsavelChange = (field, value) => {
+    const ideResp = data.ideResp || {};
+    updateFormData('ideEmpregador', {
+      ...data,
+      ideResp: { ...ideResp, [field]: value }
+    });
+  };
+
+  const toggleResponsavel = (checked) => {
+    setShowResponsavel(checked);
+    if (!checked) {
+      const { ideResp, ...rest } = data;
+      updateFormData('ideEmpregador', rest);
+    }
+  };
+
+  const styles = {
+    section: {
+      backgroundColor: '#fff',
+      borderRadius: '8px',
+      padding: '24px',
+      marginBottom: '20px',
+      border: '1px solid #e0e0e0'
+    },
+    sectionTitle: {
+      fontSize: '16px',
+      fontWeight: '600',
+      color: '#1976d2',
+      marginBottom: '20px',
+      paddingBottom: '10px',
+      borderBottom: '2px solid #e3f2fd'
+    },
+    grid: {
+      display: 'grid',
+      gridTemplateColumns: 'repeat(2, 1fr)',
+      gap: '20px'
+    },
+    formGroup: {
+      display: 'flex',
+      flexDirection: 'column'
+    },
+    label: {
+      fontSize: '13px',
+      fontWeight: '500',
+      color: '#555',
+      marginBottom: '6px'
+    },
+    required: {
+      color: '#d32f2f'
+    },
+    input: {
+      padding: '12px',
+      border: '1px solid #ddd',
+      borderRadius: '4px',
+      fontSize: '14px'
+    },
+    select: {
+      padding: '12px',
+      border: '1px solid #ddd',
+      borderRadius: '4px',
+      fontSize: '14px',
+      backgroundColor: '#fff',
+      cursor: 'pointer'
+    },
+    hint: {
+      fontSize: '11px',
+      color: '#888',
+      marginTop: '4px'
+    },
+    companyCard: {
+      backgroundColor: '#e3f2fd',
+      borderRadius: '8px',
+      padding: '16px',
+      marginBottom: '20px'
+    },
+    companyName: {
+      fontSize: '16px',
+      fontWeight: '600',
+      color: '#1565c0',
+      marginBottom: '8px'
+    },
+    companyInfo: {
+      fontSize: '13px',
+      color: '#555'
+    },
+    checkbox: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '10px',
+      padding: '12px',
+      backgroundColor: '#f5f5f5',
+      borderRadius: '8px',
+      cursor: 'pointer',
+      marginBottom: '20px'
+    },
+    checkboxLabel: {
+      fontSize: '14px',
+      fontWeight: '500',
+      color: '#333'
+    }
+  };
+
+  return (
+    <div>
+      <div style={styles.section}>
+        <h3 style={styles.sectionTitle}>🏢 Dados do Empregador</h3>
+
+        {/* Seleção de Empresa Cadastrada */}
+        <div style={{ ...styles.formGroup, marginBottom: '20px' }}>
+          <label style={styles.label}>
+            Selecionar Empresa Cadastrada
+          </label>
+          <select
+            style={styles.select}
+            value={selectedCompany?.id || ''}
+            onChange={handleCompanySelect}
+          >
+            <option value="">-- Selecione uma empresa --</option>
+            {companies.map(c => (
+              <option key={c.id} value={c.id}>
+                {c.razao_social} ({c.cnpj})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {selectedCompany && (
+          <div style={styles.companyCard}>
+            <div style={styles.companyName}>{selectedCompany.razao_social}</div>
+            <div style={styles.companyInfo}>
+              CNPJ: {selectedCompany.cnpj} | CNAE: {selectedCompany.cod_cnae || 'N/I'} | 
+              Nat.Jur: {selectedCompany.nat_jur || 'N/I'}
+            </div>
+          </div>
+        )}
+
+        <div style={styles.grid}>
+          <div style={styles.formGroup}>
+            <label style={styles.label}>
+              Tipo de Inscrição <span style={styles.required}>*</span>
+            </label>
+            <select
+              style={styles.select}
+              value={data.tpInsc || ''}
+              onChange={(e) => updateFormData('ideEmpregador', { ...data, tpInsc: e.target.value })}
+              required
+            >
+              <option value="">Selecione...</option>
+              <option value="1">1 - CNPJ</option>
+              <option value="2">2 - CPF</option>
+            </select>
+          </div>
+
+          <div style={styles.formGroup}>
+            <label style={styles.label}>
+              {data.tpInsc === '2' ? 'CPF' : 'CNPJ'} do Empregador <span style={styles.required}>*</span>
+            </label>
+            <input
+              type="text"
+              style={styles.input}
+              value={data.nrInsc || ''}
+              onChange={(e) => updateFormData('ideEmpregador', { ...data, nrInsc: e.target.value.replace(/\D/g, '') })}
+              placeholder={data.tpInsc === '2' ? '11 dígitos' : '14 dígitos'}
+              maxLength={data.tpInsc === '2' ? 11 : 14}
+              required
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Responsável Indireto */}
+      <div style={styles.section}>
+        <div style={styles.checkbox} onClick={() => toggleResponsavel(!showResponsavel)}>
+          <input
+            type="checkbox"
+            checked={showResponsavel}
+            onChange={(e) => toggleResponsavel(e.target.checked)}
+            style={{ width: '18px', height: '18px' }}
+          />
+          <span style={styles.checkboxLabel}>
+            Informar responsável indireto pelas verbas
+          </span>
+        </div>
+
+        {showResponsavel && (
+          <div style={styles.grid}>
+            <div style={styles.formGroup}>
+              <label style={styles.label}>Tipo de Inscrição do Responsável</label>
+              <select
+                style={styles.select}
+                value={data.ideResp?.tpInsc || ''}
+                onChange={(e) => handleResponsavelChange('tpInsc', e.target.value)}
+              >
+                <option value="">Selecione...</option>
+                <option value="1">1 - CNPJ</option>
+                <option value="2">2 - CPF</option>
+              </select>
+            </div>
+
+            <div style={styles.formGroup}>
+              <label style={styles.label}>Número de Inscrição</label>
+              <input
+                type="text"
+                style={styles.input}
+                value={data.ideResp?.nrInsc || ''}
+                onChange={(e) => handleResponsavelChange('nrInsc', e.target.value.replace(/\D/g, ''))}
+                placeholder="Número do documento"
+                maxLength={14}
+              />
+            </div>
+
+            <div style={styles.formGroup}>
+              <label style={styles.label}>Data de Admissão do Responsável Direto</label>
+              <input
+                type="date"
+                style={styles.input}
+                value={data.ideResp?.dtAdmResp || ''}
+                onChange={(e) => handleResponsavelChange('dtAdmResp', e.target.value)}
+              />
+            </div>
+
+            <div style={styles.formGroup}>
+              <label style={styles.label}>Ação Judicial?</label>
+              <select
+                style={styles.select}
+                value={data.ideResp?.indAcJud || ''}
+                onChange={(e) => handleResponsavelChange('indAcJud', e.target.value)}
+              >
+                <option value="">Selecione...</option>
+                <option value="S">S - Sim</option>
+                <option value="N">N - Não</option>
+              </select>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

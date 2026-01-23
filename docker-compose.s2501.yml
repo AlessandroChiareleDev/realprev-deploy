@@ -1,0 +1,117 @@
+# Docker Compose - Sistema S-2501 RealizandoPrev
+# Portas: Backend 8002, Frontend 3001, MongoDB 27020
+# Separado do S-2500 para rodar em paralelo
+
+version: '3.8'
+
+services:
+  # ===========================================
+  # MongoDB S-2501
+  # ===========================================
+  mongodb-s2501:
+    image: mongo:7.0
+    container_name: s2501-mongodb
+    restart: unless-stopped
+    ports:
+      - "27020:27017"
+    environment:
+      - MONGO_INITDB_DATABASE=s2501_system
+    volumes:
+      - s2501_mongodb_data:/data/db
+      - s2501_mongodb_config:/data/configdb
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - s2501-network
+
+  # ===========================================
+  # Backend S-2501 (FastAPI)
+  # ===========================================
+  backend-s2501:
+    build:
+      context: ./python-backend
+      dockerfile: Dockerfile.s2501
+    container_name: s2501-backend
+    restart: unless-stopped
+    ports:
+      - "8002:8001"
+    environment:
+      # Database
+      - DATABASE_URL=sqlite:///./esocial.db
+      - MONGODB_URL=mongodb://mongodb-s2501:27017
+      - MONGODB_DATABASE=s2501_system
+      
+      # JWT Config
+      - SECRET_KEY=sua-chave-secreta-super-segura-para-jwt-2501
+      - ALGORITHM=HS256
+      - ACCESS_TOKEN_EXPIRE_MINUTES=1440
+      
+      # SERPRO API - Produção
+      - SERPRO_CONSUMER_KEY=PlqKufWLzrn6l6IfC81LrzXrJM8a
+      - SERPRO_CONSUMER_SECRET=hEbPx07VkjyNcsk8MBewUOsPPv4a
+      - SERPRO_TOKEN_URL=https://gateway.apiserpro.serpro.gov.br/token
+      - SERPRO_CNPJ_BASE_URL=https://gateway.apiserpro.serpro.gov.br/consulta-cnpj-df/v2
+      
+      # CORS
+      - CORS_ORIGINS=http://localhost:3001,http://127.0.0.1:3001,http://frontend-s2501:80
+      
+      # Environment
+      - ENVIRONMENT=development
+      - DEBUG=true
+      
+    volumes:
+      - s2501_backend_data:/app/data
+      - ./python-backend:/app
+    depends_on:
+      mongodb-s2501:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - s2501-network
+
+  # ===========================================
+  # Frontend S-2501 (React)
+  # ===========================================
+  frontend-s2501:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.s2501
+    container_name: s2501-frontend
+    restart: unless-stopped
+    ports:
+      - "3001:80"
+    environment:
+      - REACT_APP_API_URL=http://localhost:8002
+      - REACT_APP_SYSTEM_NAME=RealizandoPrev S-2501
+      - REACT_APP_VERSION=1.0.0
+    depends_on:
+      backend-s2501:
+        condition: service_healthy
+    networks:
+      - s2501-network
+
+# ===========================================
+# Networks
+# ===========================================
+networks:
+  s2501-network:
+    name: s2501-network
+    driver: bridge
+
+# ===========================================
+# Volumes
+# ===========================================
+volumes:
+  s2501_mongodb_data:
+    name: s2501_mongodb_data
+  s2501_mongodb_config:
+    name: s2501_mongodb_config
+  s2501_backend_data:
+    name: s2501_backend_data
