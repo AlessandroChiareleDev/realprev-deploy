@@ -538,117 +538,65 @@ const Tabelas = () => {
             <div className="card">
               <h3 className="card-title">Registros CNAE ({cnaeTotal} encontrados)</h3>
               <div style={{ overflow: 'auto', maxHeight: '500px' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85em' }}>
-                  <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}>
-                    <tr style={{ backgroundColor: '#f5f5f5' }}>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'left', backgroundColor: '#f5f5f5' }}>CNAE</th>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'left', backgroundColor: '#f5f5f5' }}>FPAS</th>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'left', backgroundColor: '#f5f5f5' }}>RAT</th>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'left', backgroundColor: '#f5f5f5' }}>Cód.Terc</th>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'left', backgroundColor: '#f5f5f5' }}>Op.Simples</th>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'left', backgroundColor: '#f5f5f5' }}>MEI</th>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'left', backgroundColor: '#f5f5f5' }}>Tipo</th>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'left', backgroundColor: '#f5f5f5' }}>Descrição</th>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'center', backgroundColor: '#f5f5f5' }}>Início</th>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'center', backgroundColor: '#f5f5f5' }}>Fim</th>
-                      {isAdmin && <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'center', backgroundColor: '#f5f5f5' }}>Ações</th>}
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>CNAE</th>
+                      <th>FPAS</th>
+                      <th>RAT</th>
+                      <th>Cód.Terc</th>
+                      <th>Tipo</th>
+                      <th>Descrição</th>
+                      {isAdmin && <th style={{ textAlign: 'center' }}>Ações</th>}
                     </tr>
                   </thead>
                   <tbody>
-                    {cnaeRegistros.map((reg, idx) => {
-                      const isInativo = reg.dtfim && new Date(reg.dtfim) < new Date();
-                      return (
-                        <tr key={idx} style={{ 
-                          backgroundColor: isInativo ? '#f8d7da' : (idx % 2 === 0 ? 'white' : '#fafafa'),
-                          opacity: isInativo ? 0.7 : 1
-                        }}>
-                          <td style={{ padding: '6px', border: '1px solid #ddd' }}>{reg.codcnae}</td>
-                          <td style={{ padding: '6px', border: '1px solid #ddd' }}>{reg.codfpas}</td>
-                          <td style={{ padding: '6px', border: '1px solid #ddd' }}>{reg.rat}</td>
-                          <td style={{ padding: '6px', border: '1px solid #ddd' }}>{reg.cod_terc}</td>
-                          <td style={{ padding: '6px', border: '1px solid #ddd' }}>{reg.op_simples || '-'}</td>
-                          <td style={{ padding: '6px', border: '1px solid #ddd' }}>{reg.mei || '-'}</td>
-                          <td style={{ padding: '6px', border: '1px solid #ddd' }}>{reg.tipo || '-'}</td>
-                          <td style={{ padding: '6px', border: '1px solid #ddd', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={reg.descr_ativ}>
-                            {reg.descr_ativ || '-'}
+                    {cnaeRegistros.map((reg, idx) => (
+                      <tr key={`${reg.codcnae}-${reg.codfpas}-${reg.cod_terc}`}>
+                        <td>{reg.codcnae}</td>
+                        <td>{reg.codfpas}</td>
+                        <td>{reg.rat}</td>
+                        <td>{reg.cod_terc || '-'}</td>
+                        <td>{reg.tipo || '-'}</td>
+                        <td style={{ maxWidth: '250px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={reg.descr_ativ}>
+                          {reg.descr_ativ || '-'}
+                        </td>
+                        {isAdmin && (
+                          <td style={{ textAlign: 'center' }}>
+                            <button 
+                              className="table-action-btn"
+                              onClick={() => iniciarEdicaoCnae(reg)}
+                            >
+                              ✏️
+                            </button>
                           </td>
-                          <td style={{ padding: '6px', border: '1px solid #ddd', textAlign: 'center' }}>{formatDate(reg.dtinicio)}</td>
-                          <td style={{ padding: '6px', border: '1px solid #ddd', textAlign: 'center' }}>{formatDate(reg.dtfim)}</td>
-                          {isAdmin && (
-                            <td style={{ padding: '6px', border: '1px solid #ddd', textAlign: 'center' }}>
-                              {!isInativo ? (
-                                <button 
-                                  onClick={() => iniciarEdicaoCnae(reg)}
-                                  style={{ 
-                                    padding: '4px 8px', 
-                                    cursor: 'pointer',
-                                    backgroundColor: '#007bff',
-                                    color: 'white',
-                                    border: 'none',
-                                    borderRadius: '4px'
-                                  }}
-                                >
-                                  ✏️
-                                </button>
-                              ) : (
-                                <span style={{ color: '#999', fontSize: '0.8em' }}>Histórico</span>
-                              )}
-                            </td>
-                          )}
-                        </tr>
-                      );
-                    })}
+                        )}
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
               
               {/* Controles de Paginação CNAE */}
               {cnaeTotal > REGISTROS_POR_PAGINA && (
-                <div style={{ 
-                  display: 'flex', 
-                  justifyContent: 'space-between', 
-                  alignItems: 'center', 
-                  marginTop: '15px',
-                  padding: '10px',
-                  backgroundColor: '#f5f5f5',
-                  borderRadius: '4px'
-                }}>
-                  <span style={{ fontSize: '0.9em', color: '#666' }}>
-                    Mostrando {cnaePagina * REGISTROS_POR_PAGINA + 1} - {Math.min((cnaePagina + 1) * REGISTROS_POR_PAGINA, cnaeTotal)} de {cnaeTotal}
+                <div className="pagination-container">
+                  <button
+                    className="pagination-btn"
+                    onClick={cnaeAnteriorPagina}
+                    disabled={cnaePagina === 0 || loading}
+                  >
+                    ◀ Anterior
+                  </button>
+                  <span className="pagination-info">
+                    Página {cnaePagina + 1} de {Math.ceil(cnaeTotal / REGISTROS_POR_PAGINA)}
                   </span>
-                  <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                    <button
-                      onClick={cnaeAnteriorPagina}
-                      disabled={cnaePagina === 0 || loading}
-                      style={{
-                        padding: '6px 12px',
-                        cursor: cnaePagina === 0 ? 'not-allowed' : 'pointer',
-                        backgroundColor: cnaePagina === 0 ? '#ccc' : '#007bff',
-                        color: 'white',
-                        border: 'none',
-                        borderRadius: '4px'
-                      }}
-                    >
-                      ◀ Anterior
-                    </button>
-                    <span style={{ fontSize: '0.9em', fontWeight: 'bold' }}>
-                      Página {cnaePagina + 1} de {Math.ceil(cnaeTotal / REGISTROS_POR_PAGINA)}
-                    </span>
-                    <button
-                      onClick={cnaeProximaPagina}
-                      disabled={cnaePagina >= Math.ceil(cnaeTotal / REGISTROS_POR_PAGINA) - 1 || loading}
-                      style={{
-                        padding: '6px 12px',
-                        cursor: cnaePagina >= Math.ceil(cnaeTotal / REGISTROS_POR_PAGINA) - 1 ? 'not-allowed' : 'pointer',
-                        backgroundColor: cnaePagina >= Math.ceil(cnaeTotal / REGISTROS_POR_PAGINA) - 1 ? '#ccc' : '#007bff',
-                        color: 'white',
-                        border: 'none',
-                        borderRadius: '4px'
-                      }}
-                    >
-                      Próxima ▶
-                    </button>
-                  </div>
+                  <button
+                    className="pagination-btn"
+                    onClick={cnaeProximaPagina}
+                    disabled={cnaePagina >= Math.ceil(cnaeTotal / REGISTROS_POR_PAGINA) - 1 || loading}
+                  >
+                    Próxima ▶
+                  </button>
                 </div>
               )}
             </div>
@@ -855,117 +803,67 @@ const Tabelas = () => {
             <div className="card">
               <h3 className="card-title">Registros FPAS ({fpasTotal} encontrados)</h3>
               <div style={{ overflow: 'auto', maxHeight: '500px' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85em' }}>
-                  <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}>
-                    <tr style={{ backgroundColor: '#f5f5f5' }}>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'left', backgroundColor: '#f5f5f5' }}>ID</th>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'left', backgroundColor: '#f5f5f5' }}>FPAS</th>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'left', backgroundColor: '#f5f5f5' }}>Tipo Contribuição</th>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'right', backgroundColor: '#f5f5f5' }}>Percentual</th>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'left', backgroundColor: '#f5f5f5' }}>Cód.Receita</th>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'center', backgroundColor: '#f5f5f5' }}>Coop</th>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'center', backgroundColor: '#f5f5f5' }}>CCP</th>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'center', backgroundColor: '#f5f5f5' }}>Agro</th>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'center', backgroundColor: '#f5f5f5' }}>Início</th>
-                      <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'center', backgroundColor: '#f5f5f5' }}>Fim</th>
-                      {isAdmin && <th style={{ padding: '8px', border: '1px solid #ddd', textAlign: 'center', backgroundColor: '#f5f5f5' }}>Ações</th>}
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>FPAS</th>
+                      <th>Tipo Contribuição</th>
+                      <th style={{ textAlign: 'right' }}>Percentual</th>
+                      <th>Cód.Receita</th>
+                      <th style={{ textAlign: 'center' }}>Coop</th>
+                      <th style={{ textAlign: 'center' }}>Agro</th>
+                      {isAdmin && <th style={{ textAlign: 'center' }}>Ações</th>}
                     </tr>
                   </thead>
                   <tbody>
-                    {fpasRegistros.map((reg, idx) => {
-                      const isInativo = reg.dtfim && new Date(reg.dtfim) < new Date();
-                      return (
-                        <tr key={reg.id} style={{ 
-                          backgroundColor: isInativo ? '#f8d7da' : (idx % 2 === 0 ? 'white' : '#fafafa'),
-                          opacity: isInativo ? 0.7 : 1
-                        }}>
-                          <td style={{ padding: '6px', border: '1px solid #ddd' }}>{reg.id}</td>
-                          <td style={{ padding: '6px', border: '1px solid #ddd' }}>{reg.codfpas}</td>
-                          <td style={{ padding: '6px', border: '1px solid #ddd', maxWidth: '150px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={reg.tipo_contribuicao}>
-                            {reg.tipo_contribuicao}
+                    {fpasRegistros.map((reg, idx) => (
+                      <tr key={reg.id}>
+                        <td>{reg.id}</td>
+                        <td>{reg.codfpas}</td>
+                        <td style={{ maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={reg.tipo_contribuicao}>
+                          {reg.tipo_contribuicao}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>{reg.percentual}</td>
+                        <td>{reg.cod_receita}</td>
+                        <td style={{ textAlign: 'center' }}>{reg.coop || '-'}</td>
+                        <td style={{ textAlign: 'center' }}>{reg.agro || '-'}</td>
+                        {isAdmin && (
+                          <td style={{ textAlign: 'center' }}>
+                            <button 
+                              className="table-action-btn"
+                              onClick={() => iniciarEdicaoFpas(reg)}
+                            >
+                              ✏️
+                            </button>
                           </td>
-                          <td style={{ padding: '6px', border: '1px solid #ddd', textAlign: 'right' }}>{reg.percentual}</td>
-                          <td style={{ padding: '6px', border: '1px solid #ddd' }}>{reg.cod_receita}</td>
-                          <td style={{ padding: '6px', border: '1px solid #ddd', textAlign: 'center' }}>{reg.coop}</td>
-                          <td style={{ padding: '6px', border: '1px solid #ddd', textAlign: 'center' }}>{reg.ccp}</td>
-                          <td style={{ padding: '6px', border: '1px solid #ddd', textAlign: 'center' }}>{reg.agro}</td>
-                          <td style={{ padding: '6px', border: '1px solid #ddd', textAlign: 'center' }}>{formatDate(reg.dtinicio)}</td>
-                          <td style={{ padding: '6px', border: '1px solid #ddd', textAlign: 'center' }}>{formatDate(reg.dtfim)}</td>
-                          {isAdmin && (
-                            <td style={{ padding: '6px', border: '1px solid #ddd', textAlign: 'center' }}>
-                              {!isInativo ? (
-                                <button 
-                                  onClick={() => iniciarEdicaoFpas(reg)}
-                                  style={{ 
-                                    padding: '4px 8px', 
-                                    cursor: 'pointer',
-                                    backgroundColor: '#007bff',
-                                    color: 'white',
-                                    border: 'none',
-                                    borderRadius: '4px'
-                                  }}
-                                >
-                                  ✏️
-                                </button>
-                              ) : (
-                                <span style={{ color: '#999', fontSize: '0.8em' }}>Histórico</span>
-                              )}
-                            </td>
-                          )}
-                        </tr>
-                      );
-                    })}
+                        )}
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
               
               {/* Controles de Paginação FPAS */}
               {fpasTotal > REGISTROS_POR_PAGINA && (
-                <div style={{ 
-                  display: 'flex', 
-                  justifyContent: 'space-between', 
-                  alignItems: 'center', 
-                  marginTop: '15px',
-                  padding: '10px',
-                  backgroundColor: '#f5f5f5',
-                  borderRadius: '4px'
-                }}>
-                  <span style={{ fontSize: '0.9em', color: '#666' }}>
-                    Mostrando {fpasPagina * REGISTROS_POR_PAGINA + 1} - {Math.min((fpasPagina + 1) * REGISTROS_POR_PAGINA, fpasTotal)} de {fpasTotal}
+                <div className="pagination-container">
+                  <button
+                    className="pagination-btn"
+                    onClick={fpasAnteriorPagina}
+                    disabled={fpasPagina === 0 || loading}
+                  >
+                    ◀ Anterior
+                  </button>
+                  <span className="pagination-info">
+                    Página {fpasPagina + 1} de {Math.ceil(fpasTotal / REGISTROS_POR_PAGINA)}
                   </span>
-                  <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                    <button
-                      onClick={fpasAnteriorPagina}
-                      disabled={fpasPagina === 0 || loading}
-                      style={{
-                        padding: '6px 12px',
-                        cursor: fpasPagina === 0 ? 'not-allowed' : 'pointer',
-                        backgroundColor: fpasPagina === 0 ? '#ccc' : '#007bff',
-                        color: 'white',
-                        border: 'none',
-                        borderRadius: '4px'
-                      }}
-                    >
-                      ◀ Anterior
-                    </button>
-                    <span style={{ fontSize: '0.9em', fontWeight: 'bold' }}>
-                      Página {fpasPagina + 1} de {Math.ceil(fpasTotal / REGISTROS_POR_PAGINA)}
-                    </span>
-                    <button
-                      onClick={fpasProximaPagina}
-                      disabled={fpasPagina >= Math.ceil(fpasTotal / REGISTROS_POR_PAGINA) - 1 || loading}
-                      style={{
-                        padding: '6px 12px',
-                        cursor: fpasPagina >= Math.ceil(fpasTotal / REGISTROS_POR_PAGINA) - 1 ? 'not-allowed' : 'pointer',
-                        backgroundColor: fpasPagina >= Math.ceil(fpasTotal / REGISTROS_POR_PAGINA) - 1 ? '#ccc' : '#007bff',
-                        color: 'white',
-                        border: 'none',
-                        borderRadius: '4px'
-                      }}
-                    >
-                      Próxima ▶
-                    </button>
-                  </div>
+                  <button
+                    className="pagination-btn"
+                    onClick={fpasProximaPagina}
+                    disabled={fpasPagina >= Math.ceil(fpasTotal / REGISTROS_POR_PAGINA) - 1 || loading}
+                  >
+                    Próxima ▶
+                  </button>
                 </div>
               )}
             </div>

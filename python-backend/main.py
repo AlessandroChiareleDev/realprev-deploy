@@ -4247,7 +4247,7 @@ def listar_cnae(
         query = query.filter(models.Cnae.codfpas == codfpas)
     
     total = query.count()
-    registros = query.order_by(models.Cnae.codcnae, models.Cnae.dtinicio.desc()).offset(skip).limit(limit).all()
+    registros = query.order_by(models.Cnae.codcnae, models.Cnae.cod_terc).offset(skip).limit(limit).all()
     
     return {
         "total": total,
@@ -4261,32 +4261,28 @@ def listar_cnae(
                 "cod_terc": r.cod_terc,
                 "op_simples": r.op_simples,
                 "mei": r.mei,
-                "tipo": r.tipo,
-                "dtinicio": r.dtinicio.isoformat() if r.dtinicio else None,
-                "dtfim": r.dtfim.isoformat() if r.dtfim else None
+                "tipo": r.tipo
             }
             for r in registros
         ]
     }
 
 
-@app.get("/tabelas/cnae/historico/{codcnae}/{codfpas}/{cod_terc}")
+@app.get("/tabelas/cnae/historico/{codcnae}")
 def historico_cnae(
     codcnae: str,
-    codfpas: str,
-    cod_terc: str,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Consultar histórico de alterações de um CNAE específico.
-    Retorna todos os registros (ativos e inativos).
+    Consultar detalhes de um CNAE específico.
     """
     registros = db.query(models.Cnae).filter(
-        models.Cnae.codcnae == codcnae,
-        models.Cnae.codfpas == codfpas,
-        models.Cnae.cod_terc == cod_terc
-    ).order_by(models.Cnae.dtinicio.desc()).all()
+        models.Cnae.codcnae == codcnae
+    ).all()
+    
+    if not registros:
+        raise HTTPException(status_code=404, detail="CNAE não encontrado")
     
     return {
         "total": len(registros),
@@ -4300,9 +4296,7 @@ def historico_cnae(
                 "cod_terc": r.cod_terc,
                 "op_simples": r.op_simples,
                 "mei": r.mei,
-                "tipo": r.tipo,
-                "dtinicio": r.dtinicio.isoformat() if r.dtinicio else None,
-                "dtfim": r.dtfim.isoformat() if r.dtfim else None
+                "tipo": r.tipo
             }
             for r in registros
         ]
@@ -4320,49 +4314,35 @@ def criar_cnae(
     Registra log permanente da operação.
     """
     # Verificar campos obrigatórios
-    required_fields = ['codcnae', 'codfpas', 'cod_terc', 'rat', 'dtinicio']
+    required_fields = ['codcnae', 'codfpas', 'cod_terc']
     for field in required_fields:
         if field not in data or not data[field]:
             raise HTTPException(status_code=400, detail=f"Campo '{field}' é obrigatório")
     
-    # Verificar se já existe registro ativo com mesma chave
+    # Verificar se já existe registro com mesma chave
     existing = db.query(models.Cnae).filter(
         models.Cnae.codcnae == data['codcnae'],
         models.Cnae.codfpas == data['codfpas'],
-        models.Cnae.cod_terc == data['cod_terc'],
-        (models.Cnae.dtfim.is_(None)) | (models.Cnae.dtfim >= date.today())
+        models.Cnae.cod_terc == data['cod_terc']
     ).first()
     
     if existing:
         raise HTTPException(
             status_code=400, 
-            detail=f"Já existe registro CNAE ativo com chave {data['codcnae']}/{data['codfpas']}/{data['cod_terc']}"
+            detail=f"Já existe registro CNAE com chave {data['codcnae']}/{data['codfpas']}/{data['cod_terc']}"
         )
     
-    # Converter dtinicio para date
-    try:
-        dtinicio = datetime.strptime(data['dtinicio'], "%Y-%m-%d").date()
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Formato de data inválido. Use YYYY-MM-DD")
-    
     # Criar novo registro
-    # Para o campo 'tipo': se for string vazia ou 'Outros', salvar como NULL
-    tipo_value = data.get('tipo')
-    if tipo_value == '' or tipo_value == 'Outros':
-        tipo_value = None
-    
     novo_cnae = models.Cnae(
         codcnae=data['codcnae'],
         cnae_org=data.get('cnae_org'),
         codfpas=data['codfpas'],
-        rat=data['rat'],
+        rat=data.get('rat'),
         descr_ativ=data.get('descr_ativ'),
         cod_terc=data['cod_terc'],
         op_simples=data.get('op_simples'),
         mei=data.get('mei'),
-        tipo=tipo_value,
-        dtinicio=dtinicio,
-        dtfim=None
+        tipo=data.get('tipo')
     )
     db.add(novo_cnae)
     
@@ -4370,7 +4350,7 @@ def criar_cnae(
     log_entry = models.UserLog(
         username=current_user.username,
         action="cnae_create",
-        description=f"CNAE criado: {data['codcnae']}/{data['codfpas']}/{data['cod_terc']} - RAT: {data['rat']} - Início: {data['dtinicio']}",
+        description=f"CNAE criado: {data['codcnae']}/{data['codfpas']}/{data['cod_terc']} - RAT: {data.get('rat')}",
         is_permanent=True
     )
     db.add(log_entry)
@@ -4391,30 +4371,17 @@ def alterar_cnae(
 ):
     """
     Alterar registro CNAE existente.
-    - Define dtfim do registro atual como dia anterior à nova dtinicio
-    - Cria novo registro com os novos dados
-    - Registra log permanente da operação
+    Registra log permanente da operação.
     """
-    # Verificar campos obrigatórios
-    if 'dtinicio' not in data or not data['dtinicio']:
-        raise HTTPException(status_code=400, detail="Campo 'dtinicio' é obrigatório para alteração")
-    
-    # Converter dtinicio para date
-    try:
-        nova_dtinicio = datetime.strptime(data['dtinicio'], "%Y-%m-%d").date()
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Formato de data inválido. Use YYYY-MM-DD")
-    
-    # Buscar registro atual ativo
+    # Buscar registro atual
     registro_atual = db.query(models.Cnae).filter(
         models.Cnae.codcnae == codcnae,
         models.Cnae.codfpas == codfpas,
-        models.Cnae.cod_terc == cod_terc,
-        (models.Cnae.dtfim.is_(None)) | (models.Cnae.dtfim >= date.today())
+        models.Cnae.cod_terc == cod_terc
     ).first()
     
     if not registro_atual:
-        raise HTTPException(status_code=404, detail="Registro CNAE não encontrado ou já inativo")
+        raise HTTPException(status_code=404, detail="Registro CNAE não encontrado")
     
     # Guardar valores antigos para log
     valores_antigos = {
@@ -4425,29 +4392,19 @@ def alterar_cnae(
         "tipo": registro_atual.tipo
     }
     
-    # Definir dtfim do registro atual como dia anterior à nova dtinicio
-    registro_atual.dtfim = nova_dtinicio - timedelta(days=1)
-    
-    # Para o campo 'tipo': se for string vazia ou 'Outros', salvar como NULL
-    tipo_value = data.get('tipo', registro_atual.tipo)
-    if tipo_value == '' or tipo_value == 'Outros':
-        tipo_value = None
-    
-    # Criar novo registro com os novos dados
-    novo_cnae = models.Cnae(
-        codcnae=codcnae,
-        cnae_org=data.get('cnae_org', registro_atual.cnae_org),
-        codfpas=codfpas,
-        rat=data.get('rat', registro_atual.rat),
-        descr_ativ=data.get('descr_ativ', registro_atual.descr_ativ),
-        cod_terc=cod_terc,
-        op_simples=data.get('op_simples', registro_atual.op_simples),
-        mei=data.get('mei', registro_atual.mei),
-        tipo=tipo_value,
-        dtinicio=nova_dtinicio,
-        dtfim=None
-    )
-    db.add(novo_cnae)
+    # Atualizar registro
+    if 'cnae_org' in data:
+        registro_atual.cnae_org = data['cnae_org']
+    if 'rat' in data:
+        registro_atual.rat = data['rat']
+    if 'descr_ativ' in data:
+        registro_atual.descr_ativ = data['descr_ativ']
+    if 'op_simples' in data:
+        registro_atual.op_simples = data['op_simples']
+    if 'mei' in data:
+        registro_atual.mei = data['mei']
+    if 'tipo' in data:
+        registro_atual.tipo = data['tipo']
     
     # Preparar descrição das mudanças
     mudancas = []
@@ -4459,7 +4416,7 @@ def alterar_cnae(
     log_entry = models.UserLog(
         username=current_user.username,
         action="cnae_update",
-        description=f"CNAE alterado: {codcnae}/{codfpas}/{cod_terc} - Nova vigência: {data['dtinicio']} - Alterações: {'; '.join(mudancas) if mudancas else 'nenhuma'}",
+        description=f"CNAE alterado: {codcnae}/{codfpas}/{cod_terc} - Alterações: {'; '.join(mudancas) if mudancas else 'nenhuma'}",
         is_permanent=True
     )
     db.add(log_entry)
@@ -4482,7 +4439,6 @@ def listar_fpas(
 ):
     """
     Listar registros da tabela FPAS com filtros opcionais.
-    Retorna todos os registros (ativos e histórico).
     """
     query = db.query(models.Fpas)
     
@@ -4493,12 +4449,10 @@ def listar_fpas(
         query = query.filter(models.Fpas.tipo_contribuicao.ilike(f"%{tipo_contribuicao}%"))
     
     total = query.count()
-    # Ordenar por: FPAS, Coop (N antes de S), CCP (N antes de S), Agro (N antes de S), Cód.Receita
     registros = query.order_by(
         models.Fpas.codfpas,
-        models.Fpas.coop.asc(),   # N vem antes de S alfabeticamente
-        models.Fpas.ccp.asc(),    # N vem antes de S alfabeticamente
-        models.Fpas.agro.asc(),   # N vem antes de S alfabeticamente
+        models.Fpas.coop.asc(),
+        models.Fpas.agro.asc(),
         models.Fpas.cod_receita
     ).offset(skip).limit(limit).all()
     
@@ -4515,10 +4469,10 @@ def listar_fpas(
                 "ini_per": r.ini_per.isoformat() if r.ini_per else None,
                 "fim_per": r.fim_per.isoformat() if r.fim_per else None,
                 "coop": r.coop,
-                "ccp": r.ccp,
-                "agro": r.agro,
-                "dtinicio": r.dtinicio.isoformat() if r.dtinicio else None,
-                "dtfim": r.dtfim.isoformat() if r.dtfim else None
+                "op_port": r.op_port,
+                "se_pf": r.se_pf,
+                "pj": r.pj,
+                "agro": r.agro
             }
             for r in registros
         ]
@@ -4532,8 +4486,7 @@ def historico_fpas(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Consultar histórico de um registro FPAS específico.
-    Como FPAS usa id autoincrement, retorna apenas o registro solicitado.
+    Consultar detalhes de um registro FPAS específico.
     """
     registro = db.query(models.Fpas).filter(models.Fpas.id == id).first()
     
@@ -4550,10 +4503,10 @@ def historico_fpas(
         "ini_per": registro.ini_per.isoformat() if registro.ini_per else None,
         "fim_per": registro.fim_per.isoformat() if registro.fim_per else None,
         "coop": registro.coop,
-        "ccp": registro.ccp,
-        "agro": registro.agro,
-        "dtinicio": registro.dtinicio.isoformat() if registro.dtinicio else None,
-        "dtfim": registro.dtfim.isoformat() if registro.dtfim else None
+        "op_port": registro.op_port,
+        "se_pf": registro.se_pf,
+        "pj": registro.pj,
+        "agro": registro.agro
     }
 
 
@@ -4568,14 +4521,13 @@ def criar_fpas(
     Registra log permanente da operação.
     """
     # Verificar campos obrigatórios
-    required_fields = ['codfpas', 'tipo_contribuicao', 'percentual', 'cod_receita', 'coop', 'ccp', 'agro', 'dtinicio']
+    required_fields = ['codfpas', 'tipo_contribuicao', 'percentual', 'cod_receita']
     for field in required_fields:
         if field not in data or data[field] is None:
             raise HTTPException(status_code=400, detail=f"Campo '{field}' é obrigatório")
     
     # Converter datas
     try:
-        dtinicio = datetime.strptime(data['dtinicio'], "%Y-%m-%d").date()
         ini_per = datetime.strptime(data['ini_per'], "%Y-%m-%d").date() if data.get('ini_per') else None
         fim_per = datetime.strptime(data['fim_per'], "%Y-%m-%d").date() if data.get('fim_per') else None
     except ValueError:
@@ -4590,11 +4542,11 @@ def criar_fpas(
         cod_terc=data.get('cod_terc'),
         ini_per=ini_per,
         fim_per=fim_per,
-        coop=data['coop'],
-        ccp=data['ccp'],
-        agro=data['agro'],
-        dtinicio=dtinicio,
-        dtfim=None
+        coop=data.get('coop'),
+        op_port=data.get('op_port'),
+        se_pf=data.get('se_pf'),
+        pj=data.get('pj'),
+        agro=data.get('agro')
     )
     db.add(novo_fpas)
     
@@ -4602,7 +4554,7 @@ def criar_fpas(
     log_entry = models.UserLog(
         username=current_user.username,
         action="fpas_create",
-        description=f"FPAS criado: {data['codfpas']} - {data['tipo_contribuicao']} - Percentual: {data['percentual']} - Início: {data['dtinicio']}",
+        description=f"FPAS criado: {data['codfpas']} - {data['tipo_contribuicao']} - Percentual: {data['percentual']}",
         is_permanent=True
     )
     db.add(log_entry)
@@ -4622,17 +4574,10 @@ def alterar_fpas(
 ):
     """
     Alterar registro FPAS existente.
-    - Define dtfim do registro atual como dia anterior à nova dtinicio
-    - Cria novo registro com os novos dados
-    - Registra log permanente da operação
+    Registra log permanente da operação.
     """
-    # Verificar campo obrigatório
-    if 'dtinicio' not in data or not data['dtinicio']:
-        raise HTTPException(status_code=400, detail="Campo 'dtinicio' é obrigatório para alteração")
-    
-    # Converter dtinicio para date
+    # Converter datas
     try:
-        nova_dtinicio = datetime.strptime(data['dtinicio'], "%Y-%m-%d").date()
         ini_per = datetime.strptime(data['ini_per'], "%Y-%m-%d").date() if data.get('ini_per') else None
         fim_per = datetime.strptime(data['fim_per'], "%Y-%m-%d").date() if data.get('fim_per') else None
     except ValueError:
@@ -4640,12 +4585,11 @@ def alterar_fpas(
     
     # Buscar registro atual
     registro_atual = db.query(models.Fpas).filter(
-        models.Fpas.id == id,
-        (models.Fpas.dtfim.is_(None)) | (models.Fpas.dtfim >= date.today())
+        models.Fpas.id == id
     ).first()
     
     if not registro_atual:
-        raise HTTPException(status_code=404, detail="Registro FPAS não encontrado ou já inativo")
+        raise HTTPException(status_code=404, detail="Registro FPAS não encontrado")
     
     # Guardar valores antigos para log
     valores_antigos = {
@@ -4655,25 +4599,31 @@ def alterar_fpas(
         "tipo_contribuicao": registro_atual.tipo_contribuicao
     }
     
-    # Definir dtfim do registro atual como dia anterior à nova dtinicio
-    registro_atual.dtfim = nova_dtinicio - timedelta(days=1)
-    
-    # Criar novo registro com os novos dados
-    novo_fpas = models.Fpas(
-        codfpas=data.get('codfpas', registro_atual.codfpas),
-        tipo_contribuicao=data.get('tipo_contribuicao', registro_atual.tipo_contribuicao),
-        percentual=data.get('percentual', registro_atual.percentual),
-        cod_receita=data.get('cod_receita', registro_atual.cod_receita),
-        cod_terc=data.get('cod_terc', registro_atual.cod_terc),
-        ini_per=ini_per if 'ini_per' in data else registro_atual.ini_per,
-        fim_per=fim_per if 'fim_per' in data else registro_atual.fim_per,
-        coop=data.get('coop', registro_atual.coop),
-        ccp=data.get('ccp', registro_atual.ccp),
-        agro=data.get('agro', registro_atual.agro),
-        dtinicio=nova_dtinicio,
-        dtfim=None
-    )
-    db.add(novo_fpas)
+    # Atualizar registro
+    if 'codfpas' in data:
+        registro_atual.codfpas = data['codfpas']
+    if 'tipo_contribuicao' in data:
+        registro_atual.tipo_contribuicao = data['tipo_contribuicao']
+    if 'percentual' in data:
+        registro_atual.percentual = data['percentual']
+    if 'cod_receita' in data:
+        registro_atual.cod_receita = data['cod_receita']
+    if 'cod_terc' in data:
+        registro_atual.cod_terc = data['cod_terc']
+    if 'ini_per' in data:
+        registro_atual.ini_per = ini_per
+    if 'fim_per' in data:
+        registro_atual.fim_per = fim_per
+    if 'coop' in data:
+        registro_atual.coop = data['coop']
+    if 'op_port' in data:
+        registro_atual.op_port = data['op_port']
+    if 'se_pf' in data:
+        registro_atual.se_pf = data['se_pf']
+    if 'pj' in data:
+        registro_atual.pj = data['pj']
+    if 'agro' in data:
+        registro_atual.agro = data['agro']
     
     # Preparar descrição das mudanças
     mudancas = []
@@ -4685,15 +4635,14 @@ def alterar_fpas(
     log_entry = models.UserLog(
         username=current_user.username,
         action="fpas_update",
-        description=f"FPAS alterado: ID {id} ({registro_atual.codfpas}/{registro_atual.tipo_contribuicao}) - Nova vigência: {data['dtinicio']} - Alterações: {'; '.join(mudancas) if mudancas else 'nenhuma'}",
+        description=f"FPAS alterado: ID {id} ({registro_atual.codfpas}/{registro_atual.tipo_contribuicao}) - Alterações: {'; '.join(mudancas) if mudancas else 'nenhuma'}",
         is_permanent=True
     )
     db.add(log_entry)
     
     db.commit()
-    db.refresh(novo_fpas)
     
-    return {"message": "FPAS alterado com sucesso", "success": True, "new_id": novo_fpas.id}
+    return {"message": "FPAS alterado com sucesso", "success": True}
 
 
 # =====================================================

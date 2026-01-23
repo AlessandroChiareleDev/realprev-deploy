@@ -368,20 +368,18 @@ class Cnae(database.Base):
     codfpas = Column(String(3), nullable=False)
     rat = Column(DECIMAL(5, 4), nullable=False)
     descr_ativ = Column(String(200))
-    cod_terc = Column(String(4), nullable=False)  # Parte da PK
-    op_simples = Column(String(3))
-    mei = Column(String(3))
+    cod_terc = Column(String(4), nullable=False)
+    op_simples = Column(String(10))
+    mei = Column(String(10))
     tipo = Column(String(40))
-    dtinicio = Column(Date, nullable=False)  # Parte da PK
-    dtfim = Column(Date)
     
     __table_args__ = (
-        PrimaryKeyConstraint('codcnae', 'codfpas', 'cod_terc', 'dtinicio', name='pk_cnae_fpas_terc_dtini'),
+        PrimaryKeyConstraint('codcnae', 'codfpas', 'cod_terc', name='pk_cnae'),
     )
 
 class Fpas(database.Base):
     __tablename__ = 'fpas'
-    id = Column(Integer, primary_key=True, autoincrement=True) # Adicionado id como PK
+    id = Column(Integer, primary_key=True, autoincrement=True)
     codfpas = Column(String(3), nullable=False)
     tipo_contribuicao = Column(String(70), nullable=False)
     percentual = Column(DECIMAL(5, 4), nullable=False)
@@ -390,15 +388,10 @@ class Fpas(database.Base):
     ini_per = Column(Date)
     fim_per = Column(Date)
     coop = Column(String(1), nullable=False)
-    ccp = Column(String(1), nullable=False)
+    op_port = Column(String(1), nullable=False)
+    se_pf = Column(String(1), nullable=False)
+    pj = Column(String(1), nullable=False)
     agro = Column(String(1), nullable=False)
-    dtinicio = Column(Date)  # Início padrão 01/01/2013
-    dtfim = Column(Date)
-
-    __table_args__ = (
-        UniqueConstraint('codfpas', 'tipo_contribuicao', 'percentual', 'cod_receita', 'cod_terc', 'coop',
-                         'ccp', 'agro', name='uq_fpas_comp'),
-    )
 
 class Gilrat(database.Base):
     __tablename__ = 'gilrat'

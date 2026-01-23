@@ -1083,3 +1083,111 @@
 		display: none;
 	}
 }
+
+/* ========================================
+   📊 ESTILOS DE TABELAS - CONTRASTE CORRIGIDO
+   ======================================== */
+.data-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 0.85em;
+	background: white;
+	border-radius: 8px;
+	overflow: hidden;
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.data-table thead {
+	background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+}
+
+.data-table thead th {
+	padding: 12px 8px;
+	text-align: left;
+	font-weight: 600;
+	color: #ffffff !important;
+	border: none;
+	border-bottom: 2px solid rgba(255, 255, 255, 0.2);
+}
+
+.data-table tbody tr {
+	background-color: #ffffff;
+	transition: background-color 0.2s ease;
+}
+
+.data-table tbody tr:nth-child(even) {
+	background-color: #f8f9fa;
+}
+
+.data-table tbody tr:hover {
+	background-color: #e8f4fd;
+}
+
+.data-table tbody td {
+	padding: 10px 8px;
+	border-bottom: 1px solid #e9ecef;
+	color: #1f2937 !important;
+	font-weight: 400;
+}
+
+.data-table tbody tr.row-inactive {
+	background-color: #fee2e2 !important;
+	opacity: 0.8;
+}
+
+.data-table tbody tr.row-inactive td {
+	color: #991b1b !important;
+}
+
+/* Botões de ação na tabela */
+.table-action-btn {
+	padding: 6px 10px;
+	cursor: pointer;
+	background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+	color: white !important;
+	border: none;
+	border-radius: 6px;
+	font-size: 0.9em;
+	transition: all 0.2s ease;
+}
+
+.table-action-btn:hover {
+	transform: scale(1.05);
+	box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+}
+
+/* Paginação */
+.pagination-container {
+	display: flex;
+	justify-content: center;
+	align-items: center;
+	gap: 15px;
+	margin-top: 20px;
+	padding: 15px;
+	background: rgba(255, 255, 255, 0.1);
+	border-radius: 8px;
+}
+
+.pagination-btn {
+	padding: 8px 16px;
+	background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+	color: white;
+	border: none;
+	border-radius: 6px;
+	cursor: pointer;
+	transition: all 0.2s ease;
+}
+
+.pagination-btn:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.pagination-btn:not(:disabled):hover {
+	transform: scale(1.05);
+}
+
+.pagination-info {
+	color: #ffffff;
+	font-weight: 500;
+}
