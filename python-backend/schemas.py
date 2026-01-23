@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field, model_serializer, computed_field, field_serializer, field_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, computed_field, field_serializer, field_validator, model_validator
 from typing import Optional, List, Any, Union
 from datetime import date, datetime
 from models import RoleEnum
@@ -16,10 +16,29 @@ class IdeEmpregadorCreate(BaseModel):
     codCNAE: str
     natJur: str
     fae_id: Optional[str] = None
+    coop: Optional[str] = 'N'
+    ccp: Optional[str] = 'N'
+    agro: Optional[str] = 'N'
+    setor: Optional[str] = 'industria'  # 'industria' = FPAS 507, 'comercio' = FPAS 515
+    
+    @field_validator('tplnsc')
+    @classmethod
+    def validate_tplnsc_required(cls, v):
+        """Valida que tplnsc é obrigatório (O)"""
+        if not v or v.strip() == '':
+            raise ValueError("Tipo de Inscrição (tplnsc) é obrigatório")
+        return v
     
     @field_validator('nrinsc')
     @classmethod
     def validate_nrinsc(cls, v, info):
+        """Valida que nrinsc é obrigatório (O) e formato válido"""
+        # Validação de obrigatoriedade
+        cleaned = ''.join(filter(str.isdigit, v or ''))
+        if not cleaned:
+            raise ValueError("Número de Inscrição (nrinsc) é obrigatório")
+        
+        # Validação de formato
         if v and 'tplnsc' in info.data:
             if info.data['tplnsc'] == '1':  # CNPJ
                 is_valid, error_msg = doc_validators.validate_cnpj(v)
@@ -39,6 +58,47 @@ class EvtContProcCreate(BaseModel):
     obs: str
     perprocini: str
     perprocfim: str
+    
+    @field_validator('nrProcTrab')
+    @classmethod
+    def validate_nrproc_required(cls, v):
+        """Valida que nrProcTrab é obrigatório (O) - ide_procs.nrproc"""
+        cleaned = ''.join(filter(str.isdigit, v or ''))
+        if not cleaned:
+            raise ValueError("Número do Processo (nrProcTrab) é obrigatório")
+        return v
+    
+    @field_validator('perApurPgto')
+    @classmethod
+    def validate_perapurpgto_required(cls, v):
+        """Valida que perApurPgto é obrigatório (O)"""
+        if not v or v.strip() == '':
+            raise ValueError("Período de Apuração/Pagamento (perApurPgto) é obrigatório")
+        return v
+    
+    @field_validator('ideSeqProc')
+    @classmethod
+    def validate_ideseqproc_required(cls, v):
+        """Valida que ideSeqProc é obrigatório (O)"""
+        if not v or v.strip() == '':
+            raise ValueError("Sequencial do Processo (ideSeqProc) é obrigatório")
+        return v
+    
+    @model_validator(mode='after')
+    def validate_perprocini_perprocfim(self):
+        """Valida que perprocini e perprocfim são OC (se um preenchido, o outro deve estar)"""
+        perprocini = self.perprocini or ''
+        perprocfim = self.perprocfim or ''
+        
+        perprocini_filled = perprocini.strip() != ''
+        perprocfim_filled = perprocfim.strip() != ''
+        
+        if perprocini_filled and not perprocfim_filled:
+            raise ValueError("Período Final do Processo (perprocfim) é obrigatório quando Período Inicial está preenchido")
+        if perprocfim_filled and not perprocini_filled:
+            raise ValueError("Período Inicial do Processo (perprocini) é obrigatório quando Período Final está preenchido")
+        
+        return self
 
 class IdeTrabCreate(BaseModel):
     cpfTrab: str
@@ -51,6 +111,13 @@ class IdeTrabCreate(BaseModel):
     @field_validator('cpfTrab')
     @classmethod
     def validate_cpf_trab(cls, v):
+        """Valida que cpfTrab é obrigatório (O) e formato válido"""
+        # Validação de obrigatoriedade
+        cleaned = ''.join(filter(str.isdigit, v or ''))
+        if not cleaned:
+            raise ValueError("CPF do Trabalhador (cpfTrab) é obrigatório")
+        
+        # Validação de formato
         if v:
             is_valid, error_msg = doc_validators.validate_cpf(v)
             if not is_valid:
@@ -61,6 +128,21 @@ class InfoCRContribCreate(BaseModel):
     tpCR: str
     vrCR: str
     descrRec: str
+    
+    @model_validator(mode='after')
+    def validate_tpcr_required_when_vrcr_filled(self):
+        """Valida que tpCR é obrigatório (O) quando vrCR está preenchido - info_cr_contribs.tpCR"""
+        def is_currency_filled(val):
+            if not val or val == '':
+                return False
+            cleaned = ''.join(filter(str.isdigit, val or ''))
+            return len(cleaned) > 0 and int(cleaned) > 0
+        
+        if is_currency_filled(self.vrCR):
+            if not self.tpCR or self.tpCR.strip() == '':
+                raise ValueError("Código de Receita (tpCR) é obrigatório quando Valor está preenchido")
+        
+        return self
 
 class CalcTribCreate(BaseModel):
     perRef: str
@@ -117,6 +199,21 @@ class DedSuspCreate(BaseModel):
     indTpDeducao: str
     vlrDedSusp: str
     benefPen: List[BenefPenCreate] = []
+    
+    @model_validator(mode='after')
+    def validate_indtpdeducao_required_when_value_filled(self):
+        """Valida que indTpDeducao é obrigatório (OC) quando vlrDedSusp está preenchido - ded_susps"""
+        def is_currency_filled(val):
+            if not val or val == '':
+                return False
+            cleaned = ''.join(filter(str.isdigit, val or ''))
+            return len(cleaned) > 0 and int(cleaned) > 0
+        
+        if is_currency_filled(self.vlrDedSusp):
+            if not self.indTpDeducao or self.indTpDeducao.strip() == '':
+                raise ValueError("Tipo de Dedução (indTpDeducao) é obrigatório quando Valor está preenchido")
+        
+        return self
 
 class InfoValoresCreate(BaseModel):
     indApuracao: str
@@ -126,12 +223,46 @@ class InfoValoresCreate(BaseModel):
     vlrCmpAnoAnt: str
     vlrRendSusp: str
     dedSusp: List[DedSuspCreate] = []
+    
+    @model_validator(mode='after')
+    def validate_indapuracao_required_when_values_filled(self):
+        """Valida que indApuracao é obrigatório (OC) quando valores estão preenchidos - info_valores"""
+        def is_currency_filled(val):
+            if not val or val == '':
+                return False
+            cleaned = ''.join(filter(str.isdigit, val or ''))
+            return len(cleaned) > 0 and int(cleaned) > 0
+        
+        any_value_filled = (
+            is_currency_filled(self.vlrNRetido) or
+            is_currency_filled(self.vlrDepJud) or
+            is_currency_filled(self.vlrCmpAnoCal) or
+            is_currency_filled(self.vlrCmpAnoAnt) or
+            is_currency_filled(self.vlrRendSusp)
+        )
+        
+        if any_value_filled:
+            if not self.indApuracao or self.indApuracao.strip() == '':
+                raise ValueError("Indicativo de Apuração (indApuracao) é obrigatório quando valores estão preenchidos")
+        
+        return self
 
 class InfoProcRetCreate(BaseModel):
     tpProcRet: str
     nrProcRet: str
     codSusp: Optional[str] = None
     infoValores: Optional[InfoValoresCreate] = None
+    
+    @model_validator(mode='after')
+    def validate_tpprocret_required_when_nrprocret_filled(self):
+        """Valida que tpProcRet é obrigatório (OC) quando nrProcRet está preenchido - info_proc_rets"""
+        nrprocret_cleaned = ''.join(filter(str.isdigit, self.nrProcRet or ''))
+        
+        if nrprocret_cleaned:
+            if not self.tpProcRet or self.tpProcRet.strip() == '':
+                raise ValueError("Tipo de Processo (tpProcRet) é obrigatório quando Número do Processo está preenchido")
+        
+        return self
 
 class DedDepenCreate(BaseModel):
     tpRend: str
@@ -146,6 +277,25 @@ class DedDepenCreate(BaseModel):
             if not is_valid:
                 raise ValueError(error_msg)
         return v
+    
+    @model_validator(mode='after')
+    def validate_tprend_vlrdeducao_required_when_cpfdep_filled(self):
+        """Valida que tpRend e vlrDeducao são obrigatórios (OC) quando cpfDep está preenchido - ded_depens"""
+        cpfdep_cleaned = ''.join(filter(str.isdigit, self.cpfDep or ''))
+        
+        def is_currency_filled(val):
+            if not val or val == '':
+                return False
+            cleaned = ''.join(filter(str.isdigit, val or ''))
+            return len(cleaned) > 0 and int(cleaned) > 0
+        
+        if cpfdep_cleaned:
+            if not self.tpRend or self.tpRend.strip() == '':
+                raise ValueError("Tipo de Rendimento (tpRend) é obrigatório quando CPF do Dependente está preenchido")
+            if not is_currency_filled(self.vlrDeducao):
+                raise ValueError("Valor da Dedução (vlrDeducao) é obrigatório quando CPF do Dependente está preenchido")
+        
+        return self
 
 class PenAlimCreate(BaseModel):
     tpRend: str
@@ -160,6 +310,25 @@ class PenAlimCreate(BaseModel):
             if not is_valid:
                 raise ValueError(error_msg)
         return v
+    
+    @model_validator(mode='after')
+    def validate_tprend_vlrpensao_required_when_cpfdep_filled(self):
+        """Valida que tpRend e vlrPensao são obrigatórios (OC) quando cpfDep está preenchido - pen_alims"""
+        cpfdep_cleaned = ''.join(filter(str.isdigit, self.cpfDep or ''))
+        
+        def is_currency_filled(val):
+            if not val or val == '':
+                return False
+            cleaned = ''.join(filter(str.isdigit, val or ''))
+            return len(cleaned) > 0 and int(cleaned) > 0
+        
+        if cpfdep_cleaned:
+            if not self.tpRend or self.tpRend.strip() == '':
+                raise ValueError("Tipo de Rendimento (tpRend) é obrigatório quando CPF do Dependente está preenchido")
+            if not is_currency_filled(self.vlrPensao):
+                raise ValueError("Valor da Pensão (vlrPensao) é obrigatório e deve ser maior que zero quando CPF do Dependente está preenchido")
+        
+        return self
 
 class InfoIRCreate(BaseModel):
     vrRendTrib: str
@@ -191,6 +360,21 @@ class InfoCRIRRFCreate(BaseModel):
     dedDepen: Optional[DedDepenCreate] = None
     penAlim: Optional[PenAlimCreate] = None
     infoProcRet: Optional[InfoProcRetCreate] = None
+    
+    @model_validator(mode='after')
+    def validate_tpcr_required_when_values_filled(self):
+        """Valida que tpCR é obrigatório (OC) quando vrCR ou vrCR13 estão preenchidos - info_crirfs"""
+        def is_currency_filled(val):
+            if not val or val == '':
+                return False
+            cleaned = ''.join(filter(str.isdigit, val or ''))
+            return len(cleaned) > 0 and int(cleaned) > 0
+        
+        if is_currency_filled(self.vrCR) or is_currency_filled(self.vrCR13):
+            if not self.tpCR or self.tpCR.strip() == '':
+                raise ValueError("Código de Receita IRRF (tpCR) é obrigatório quando valores de IRRF estão preenchidos")
+        
+        return self
 
 class InfoDepCreate(BaseModel):
     cpfDep: str
@@ -208,6 +392,22 @@ class InfoDepCreate(BaseModel):
             if not is_valid:
                 raise ValueError(error_msg)
         return v
+    
+    @model_validator(mode='after')
+    def validate_fields_required_when_nome_filled(self):
+        """Valida que cpfDep, dtNascto e depIRRF são obrigatórios (OC) quando nome está preenchido - info_deps"""
+        nome_filled = self.nome and self.nome.strip() != ''
+        
+        if nome_filled:
+            cpfdep_cleaned = ''.join(filter(str.isdigit, self.cpfDep or ''))
+            if not cpfdep_cleaned:
+                raise ValueError("CPF do Dependente (cpfDep) é obrigatório quando Nome está preenchido")
+            if not self.dtNascto or self.dtNascto.strip() == '':
+                raise ValueError("Data de Nascimento (dtNascto) é obrigatória quando Nome está preenchido")
+            if not self.depIRRF or self.depIRRF.strip() == '':
+                raise ValueError("Indicador de Dependente IRRF (depIRRF) é obrigatório quando Nome está preenchido")
+        
+        return self
 
 class InfoIRComplemCreate(BaseModel):
     dtLaudo: str
@@ -265,6 +465,9 @@ class IdeEmpregador(BaseModel):
     codCNAE: Optional[str] = None
     natJur: Optional[str] = None
     fae_id: Optional[str] = None
+    coop: Optional[str] = 'N'
+    ccp: Optional[str] = 'N'
+    agro: Optional[str] = 'N'
 
 class IdeProc(BaseModel):
     model_config = orm_config
@@ -508,6 +711,8 @@ class ResultCalc(BaseModel):
     cpf: str
     proceso: str
     periodo: date
+    codfpas: Optional[str] = None
+    cod_terc: Optional[str] = None
     basecal: Optional[float] = None
     basecaldec: Optional[float] = None
     insscal: Optional[float] = None

@@ -15,6 +15,7 @@ import Settings from './components/Settings';
 import AdminUsers from './components/AdminUsers';
 import ChangePassword from './components/ChangePassword';
 import AuditLogs from './components/AuditLogs';
+import Tabelas from './components/Tabelas';
 import Companies from './components/Companies';
 import Employees from './components/Employees';
 import WizardS2500 from './components/wizard/WizardS2500';
@@ -23,14 +24,6 @@ import WizardS2500 from './components/wizard/WizardS2500';
 const PrivateRoute = ({ children }) => {
   const token = localStorage.getItem('access_token');
   if (!token) return <Navigate to="/login" />;
-  
-  // Check if force_password_change is needed
-  try {
-    const forceChange = localStorage.getItem('force_password_change');
-    if (forceChange === 'true') {
-      return <Navigate to="/change-password" />;
-    }
-  } catch {}
   
   return children;
 };
@@ -69,10 +62,10 @@ const PolicyRoute = ({ permissionKey, children }) => {
   })();
 
   const defaultPolicy = {
-    admin: { canSave: true, canEdit: true, canConsult: true, canDelete: true, canCalculate: true, canSettings: true, canAdmin: true },
-    operador: { canSave: true, canEdit: true, canConsult: true, canDelete: false, canCalculate: true, canSettings: false, canAdmin: false },
-    consulta: { canSave: false, canEdit: false, canConsult: true, canDelete: false, canCalculate: false, canSettings: false, canAdmin: false },
-    user: { canSave: true, canEdit: true, canConsult: true, canDelete: false, canCalculate: true, canSettings: false, canAdmin: false },
+    admin: { canSave: true, canEdit: true, canConsult: true, canDelete: true, canCalculate: true, canSettings: true, canAdmin: true, canTabelas: true },
+    operador: { canSave: true, canEdit: true, canConsult: true, canDelete: false, canCalculate: true, canSettings: false, canAdmin: false, canTabelas: false },
+    consulta: { canSave: false, canEdit: false, canConsult: true, canDelete: false, canCalculate: false, canSettings: false, canAdmin: false, canTabelas: false },
+    user: { canSave: true, canEdit: true, canConsult: true, canDelete: false, canCalculate: true, canSettings: false, canAdmin: false, canTabelas: false },
   };
   const storedPolicy = (() => {
     try {
@@ -139,6 +132,18 @@ function App() {
                 <PolicyRoute permissionKey="canAdmin">
                   <DashboardLayout>
                     <AuditLogs />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/tabelas" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canTabelas">
+                  <DashboardLayout>
+                    <Tabelas />
                   </DashboardLayout>
                 </PolicyRoute>
               </PrivateRoute>

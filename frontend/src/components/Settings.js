@@ -58,10 +58,10 @@ const Settings = () => {
   });
 
   const defaultPolicy = {
-    admin: { canSave: true, canEdit: true, canConsult: true, canDelete: true, canCalculate: true, canSettings: true, canAdmin: true },
-    operador: { canSave: true, canEdit: true, canConsult: true, canDelete: false, canCalculate: true, canSettings: false, canAdmin: false },
-    consulta: { canSave: false, canEdit: false, canConsult: true, canDelete: false, canCalculate: false, canSettings: false, canAdmin: false },
-    user: { canSave: true, canEdit: true, canConsult: true, canDelete: false, canCalculate: true, canSettings: false, canAdmin: false },
+    admin: { canSave: true, canEdit: true, canConsult: true, canDelete: true, canCalculate: true, canSettings: true, canAdmin: true, canTabelas: true },
+    operador: { canSave: true, canEdit: true, canConsult: true, canDelete: false, canCalculate: true, canSettings: false, canAdmin: false, canTabelas: false },
+    consulta: { canSave: false, canEdit: false, canConsult: true, canDelete: false, canCalculate: false, canSettings: false, canAdmin: false, canTabelas: false },
+    user: { canSave: true, canEdit: true, canConsult: true, canDelete: false, canCalculate: true, canSettings: false, canAdmin: false, canTabelas: false },
   };
 
   const [policy, setPolicy] = useState(() => {
@@ -123,6 +123,7 @@ const Settings = () => {
     { key: 'canCalculate', label: 'Calcular', icon: '🧮', desc: 'Pode executar cálculos' },
     { key: 'canSettings', label: 'Configurações', icon: '⚙️', desc: 'Acesso às configurações' },
     { key: 'canAdmin', label: 'Admin', icon: '👑', desc: 'Gerenciar usuários' },
+    { key: 'canTabelas', label: 'Tabelas', icon: '📋', desc: 'Acesso às tabelas do sistema' },
   ];
 
   return (
