@@ -11,16 +11,19 @@ import {
   TMP_PARC_OPTIONS,
   TP_CONTR_DURACAO_OPTIONS,
   MTV_DESLIG_OPTIONS,
+  MTV_DESLIG_TSV_OPTIONS,
   PENS_ALIM_OPTIONS,
   UND_SAL_FIXO_OPTIONS,
   CBO_OPTIONS,
+  TP_INSC_OPTIONS,
   requiresMatricula,
   requiresUnicContr,
   requiresMudCategAtiv,
   requiresIndContrSim,
   requiresIndContrNao,
   requiresInfoVinc,
-  isIntermitente
+  isIntermitente,
+  isTSVE
 } from '../../utils/s2500Options';
 
 /**
@@ -60,6 +63,13 @@ export default function Step5ContractInfo() {
     dtMudCategAtiv: ''
   });
 
+  // Modal de observações (observacoes[])
+  const [showObservacaoModal, setShowObservacaoModal] = useState(false);
+  const [observacaoForm, setObservacaoForm] = useState('');
+
+  // Seção de sucessão de vínculos (sucessaoVinc)
+  const [showSucessaoVinc, setShowSucessaoVinc] = useState(false);
+
   // Lista de remunerações
   const remuneracoes = infoCompl.remuneracao || [];
   
@@ -68,6 +78,12 @@ export default function Step5ContractInfo() {
   
   // Lista de mudCategAtiv
   const mudCategAtivs = data.mudCategAtiv || [];
+
+  // Lista de observações
+  const observacoes = infoVinc.observacoes || [];
+
+  // Dados de sucessão de vínculos
+  const sucessaoVinc = infoVinc.sucessaoVinc || null;
 
   // Handlers
   const handleChange = (field, value) => {
@@ -156,12 +172,66 @@ export default function Step5ContractInfo() {
     updateFormData('infoContr', { ...data, mudCategAtiv: mudCategAtivs.filter(m => m.id !== id) });
   };
 
+  // Adicionar observação
+  const addObservacao = () => {
+    if (!observacaoForm.trim()) return;
+    const newObs = [...observacoes, { observacao: observacaoForm.trim(), id: Date.now() }];
+    updateFormData('infoContr', {
+      ...data,
+      infoCompl: {
+        ...infoCompl,
+        infoVinc: { ...infoVinc, observacoes: newObs }
+      }
+    });
+    setObservacaoForm('');
+    setShowObservacaoModal(false);
+  };
+
+  // Remover observação
+  const removeObservacao = (id) => {
+    const newObs = observacoes.filter(o => o.id !== id);
+    updateFormData('infoContr', {
+      ...data,
+      infoCompl: {
+        ...infoCompl,
+        infoVinc: { ...infoVinc, observacoes: newObs }
+      }
+    });
+  };
+
+  // Atualizar sucessão de vínculos
+  const handleSucessaoVincChange = (field, value) => {
+    updateFormData('infoContr', {
+      ...data,
+      infoCompl: {
+        ...infoCompl,
+        infoVinc: {
+          ...infoVinc,
+          sucessaoVinc: { ...(infoVinc.sucessaoVinc || {}), [field]: value }
+        }
+      }
+    });
+  };
+
+  // Limpar sucessão de vínculos
+  const clearSucessaoVinc = () => {
+    updateFormData('infoContr', {
+      ...data,
+      infoCompl: {
+        ...infoCompl,
+        infoVinc: { ...infoVinc, sucessaoVinc: null }
+      }
+    });
+    setShowSucessaoVinc(false);
+  };
+
   // Verificações condicionais
   const showInfoCompl = useMemo(() => data.indContr === 'N', [data.indContr]);
   const showMatricula = useMemo(() => requiresMatricula(data.tpContr, data.indContr), [data.tpContr, data.indContr]);
   const showDesligamento = useMemo(() => data.indMotDeslig === 'S', [data.indMotDeslig]);
   const showUnicContr = useMemo(() => requiresUnicContr(data.tpContr), [data.tpContr]);
   const showMudCategAtiv = useMemo(() => requiresMudCategAtiv(data.indCateg, data.indNatAtiv), [data.indCateg, data.indNatAtiv]);
+  const showTSVE = useMemo(() => isTSVE(data.codCateg), [data.codCateg]);
   const showInfoVinc = useMemo(() => requiresInfoVinc(data.tpContr), [data.tpContr]);
   
   // Alertas de consistência
@@ -893,6 +963,27 @@ export default function Step5ContractInfo() {
                   </select>
                 </div>
               )}
+
+              {/* objDet - Objeto Determinante (quando tpContr=3 - prazo determinado por fato) */}
+              {duracao.tpContr === '3' && (
+                <div style={{ ...styles.formGroup, gridColumn: 'span 2' }}>
+                  <label style={styles.label}>
+                    Objeto/Fato Determinante <span style={styles.required}>*</span>
+                  </label>
+                  <input
+                    type="text"
+                    style={styles.input}
+                    value={duracao.objDet || ''}
+                    onChange={(e) => handleDuracaoChange('objDet', e.target.value.slice(0, 255))}
+                    placeholder="Descrição do objeto ou fato que determina o término do contrato"
+                    maxLength={255}
+                    required
+                  />
+                  <span style={styles.hint}>
+                    Descreva o fato ou objeto que determina o fim do contrato. Ex: "Término da obra X", "Conclusão do projeto Y"
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -973,21 +1064,45 @@ export default function Step5ContractInfo() {
               />
             </div>
 
-            <div style={styles.formGroup}>
-              <label style={styles.label}>
-                Motivo do Desligamento <span style={styles.required}>*</span>
-              </label>
-              <select
-                style={styles.select}
-                value={infoDeslig.mtvDeslig || ''}
-                onChange={(e) => handleInfoDesligChange('mtvDeslig', e.target.value)}
-              >
-                <option value="">Selecione...</option>
-                {MTV_DESLIG_OPTIONS.map(opt => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
-            </div>
+            {/* mtvDeslig para categorias normais (101-309) */}
+            {!showTSVE && (
+              <div style={styles.formGroup}>
+                <label style={styles.label}>
+                  Motivo do Desligamento <span style={styles.required}>*</span>
+                </label>
+                <select
+                  style={styles.select}
+                  value={infoDeslig.mtvDeslig || ''}
+                  onChange={(e) => handleInfoDesligChange('mtvDeslig', e.target.value)}
+                >
+                  <option value="">Selecione...</option>
+                  {MTV_DESLIG_OPTIONS.map(opt => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+                <span style={styles.hint}>Tabela 19 - Motivos de desligamento CLT/Estatutário</span>
+              </div>
+            )}
+
+            {/* mtvDesligTSV para categorias TSVE (7XX, 9XX) */}
+            {showTSVE && (
+              <div style={styles.formGroup}>
+                <label style={styles.label}>
+                  Motivo do Término TSVE <span style={styles.required}>*</span>
+                </label>
+                <select
+                  style={styles.select}
+                  value={infoDeslig.mtvDesligTSV || ''}
+                  onChange={(e) => handleInfoDesligChange('mtvDesligTSV', e.target.value)}
+                >
+                  <option value="">Selecione...</option>
+                  {MTV_DESLIG_TSV_OPTIONS.map(opt => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+                <span style={styles.hint}>Tabela 25 - Motivos de término para TSVE (Diretor, Estagiário, Bolsista, etc.)</span>
+              </div>
+            )}
           </div>
 
           <div style={{ ...styles.grid, marginTop: '20px' }}>
@@ -1049,6 +1164,182 @@ export default function Step5ContractInfo() {
                   onChange={(e) => handleInfoDesligChange('vrAlim', e.target.value)}
                   placeholder="Ex: 1500.00"
                 />
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SEÇÃO 6: OBSERVAÇÕES DO VÍNCULO (observacoes[]) - Opcional, até 99 */}
+      {showInfoCompl && (
+        <div style={styles.section}>
+          <h3 style={styles.sectionTitle}>
+            📝 Observações do Vínculo (observacoes)
+            <span style={{ fontSize: '12px', fontWeight: 'normal', color: '#666', marginLeft: '10px' }}>
+              (Opcional - até 99)
+            </span>
+          </h3>
+          
+          <div style={styles.infoBox}>
+            <span style={{ fontSize: '20px' }}>ℹ️</span>
+            <div>
+              <p style={{ fontSize: '14px', fontWeight: '500', color: '#1565c0', margin: 0 }}>
+                Observações adicionais sobre o vínculo
+              </p>
+              <p style={{ fontSize: '13px', color: '#555', margin: '4px 0 0 0' }}>
+                Inclua informações relevantes que complementem os dados do contrato. Cada observação pode ter até 255 caracteres.
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
+            <button
+              type="button"
+              style={styles.addButton}
+              onClick={() => setShowObservacaoModal(true)}
+              disabled={observacoes.length >= 99}
+            >
+              + Adicionar Observação
+            </button>
+          </div>
+
+          {observacoes.length > 0 ? (
+            <table style={styles.table}>
+              <thead>
+                <tr>
+                  <th style={styles.th}>#</th>
+                  <th style={styles.th}>Observação</th>
+                  <th style={styles.th}>Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {observacoes.map((obs, idx) => (
+                  <tr key={obs.id}>
+                    <td style={styles.td}>{idx + 1}</td>
+                    <td style={styles.td}>{obs.observacao}</td>
+                    <td style={styles.td}>
+                      <button
+                        type="button"
+                        style={styles.removeButton}
+                        onClick={() => removeObservacao(obs.id)}
+                      >
+                        Remover
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p style={{ color: '#888', fontSize: '13px', fontStyle: 'italic' }}>
+              Nenhuma observação adicionada. Clique em "Adicionar Observação" se necessário.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* SEÇÃO 7: SUCESSÃO DE VÍNCULOS (sucessaoVinc) - Opcional */}
+      {showInfoCompl && (
+        <div style={styles.section}>
+          <h3 style={styles.sectionTitle}>
+            🔄 Sucessão de Vínculos (sucessaoVinc)
+            <span style={{ fontSize: '12px', fontWeight: 'normal', color: '#666', marginLeft: '10px' }}>
+              (Opcional)
+            </span>
+          </h3>
+          
+          <div style={styles.infoBox}>
+            <span style={{ fontSize: '20px' }}>ℹ️</span>
+            <div>
+              <p style={{ fontSize: '14px', fontWeight: '500', color: '#1565c0', margin: 0 }}>
+                Dados de sucessão de empregadores
+              </p>
+              <p style={{ fontSize: '13px', color: '#555', margin: '4px 0 0 0' }}>
+                Preencha caso tenha havido transferência do trabalhador de outro empregador (fusão, incorporação, cisão, etc.).
+              </p>
+            </div>
+          </div>
+
+          {!showSucessaoVinc && !sucessaoVinc && (
+            <button
+              type="button"
+              style={styles.addButton}
+              onClick={() => setShowSucessaoVinc(true)}
+            >
+              + Informar Sucessão de Vínculos
+            </button>
+          )}
+
+          {(showSucessaoVinc || sucessaoVinc) && (
+            <div style={styles.conditionalSection}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                <h4 style={{ margin: 0, fontSize: '14px', color: '#555' }}>
+                  Dados do Empregador Anterior
+                </h4>
+                <button
+                  type="button"
+                  style={styles.removeButton}
+                  onClick={clearSucessaoVinc}
+                >
+                  Remover Sucessão
+                </button>
+              </div>
+
+              <div style={styles.grid}>
+                <div style={styles.formGroup}>
+                  <label style={styles.label}>
+                    Tipo de Inscrição <span style={styles.required}>*</span>
+                  </label>
+                  <select
+                    style={styles.select}
+                    value={sucessaoVinc?.tpInsc || ''}
+                    onChange={(e) => handleSucessaoVincChange('tpInsc', e.target.value)}
+                  >
+                    <option value="">Selecione...</option>
+                    {TP_INSC_OPTIONS.map(opt => (
+                      <option key={opt.value} value={opt.value}>{opt.value} - {opt.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div style={styles.formGroup}>
+                  <label style={styles.label}>
+                    Número de Inscrição <span style={styles.required}>*</span>
+                  </label>
+                  <input
+                    type="text"
+                    style={styles.input}
+                    value={sucessaoVinc?.nrInsc || ''}
+                    onChange={(e) => handleSucessaoVincChange('nrInsc', e.target.value.replace(/\D/g, ''))}
+                    placeholder="CNPJ ou CPF"
+                    maxLength={14}
+                  />
+                </div>
+
+                <div style={styles.formGroup}>
+                  <label style={styles.label}>Matrícula Anterior</label>
+                  <input
+                    type="text"
+                    style={styles.input}
+                    value={sucessaoVinc?.matricAnt || ''}
+                    onChange={(e) => handleSucessaoVincChange('matricAnt', e.target.value)}
+                    placeholder="Matrícula no empregador anterior"
+                    maxLength={30}
+                  />
+                </div>
+
+                <div style={styles.formGroup}>
+                  <label style={styles.label}>
+                    Data de Admissão Original <span style={styles.required}>*</span>
+                  </label>
+                  <input
+                    type="date"
+                    style={styles.input}
+                    value={sucessaoVinc?.dtAdm || ''}
+                    onChange={(e) => handleSucessaoVincChange('dtAdm', e.target.value)}
+                  />
+                  <span style={styles.hint}>Data de admissão no empregador anterior</span>
+                </div>
               </div>
             </div>
           )}
@@ -1293,6 +1584,52 @@ export default function Step5ContractInfo() {
                 style={styles.addButton}
                 onClick={addMudCategAtiv}
                 disabled={!mudCategForm.codCateg || !mudCategForm.natAtividade || !mudCategForm.dtMudCategAtiv}
+              >
+                Adicionar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE OBSERVAÇÃO */}
+      {showObservacaoModal && (
+        <div style={styles.modal}>
+          <div style={styles.modalContent}>
+            <h4 style={styles.modalTitle}>📝 Adicionar Observação</h4>
+            
+            <div style={styles.formGroup}>
+              <label style={styles.label}>
+                Observação <span style={styles.required}>*</span>
+              </label>
+              <textarea
+                style={{ ...styles.input, minHeight: '100px', resize: 'vertical' }}
+                value={observacaoForm}
+                onChange={(e) => setObservacaoForm(e.target.value.slice(0, 255))}
+                placeholder="Digite a observação sobre o vínculo (máx. 255 caracteres)"
+                maxLength={255}
+              />
+              <span style={styles.hint}>
+                Caracteres: {observacaoForm.length}/255
+              </span>
+            </div>
+
+            <div style={styles.modalButtons}>
+              <button
+                type="button"
+                style={styles.cancelButton}
+                onClick={() => {
+                  setShowObservacaoModal(false);
+                  setObservacaoForm('');
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                style={styles.addButton}
+                onClick={addObservacao}
+                disabled={!observacaoForm.trim()}
               >
                 Adicionar
               </button>

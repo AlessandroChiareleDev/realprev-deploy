@@ -31,7 +31,9 @@ export default function Step2EmployerInfo() {
 
   useEffect(() => {
     if (companyId && companies.length > 0) {
-      const company = companies.find(c => c.id === companyId);
+      // Converter companyId para número para comparação (vem como string da URL)
+      const numericCompanyId = parseInt(companyId, 10);
+      const company = companies.find(c => c.id === numericCompanyId);
       if (company) {
         setSelectedCompany(company);
         updateFormData('ideEmpregador', {
@@ -286,26 +288,28 @@ export default function Step2EmployerInfo() {
             </div>
 
             <div style={styles.formGroup}>
-              <label style={styles.label}>Data de Admissão no Responsável Direto</label>
+              <label style={styles.label}>Data de Admissão no Responsável Direto <span style={styles.required}>*</span></label>
               <input
                 type="date"
                 style={styles.input}
-                value={data.ideResp?.dtAdmResp || ''}
-                onChange={(e) => handleResponsavelChange('dtAdmResp', e.target.value)}
+                value={data.ideResp?.dtAdmRespDir || ''}
+                onChange={(e) => handleResponsavelChange('dtAdmRespDir', e.target.value)}
+                required
               />
+              <span style={styles.hint}>Data de admissão do trabalhador no responsável direto</span>
             </div>
 
             <div style={styles.formGroup}>
-              <label style={styles.label}>Ação Judicial?</label>
-              <select
-                style={styles.select}
-                value={data.ideResp?.indAcJud || ''}
-                onChange={(e) => handleResponsavelChange('indAcJud', e.target.value)}
-              >
-                <option value="">Selecione...</option>
-                <option value="S">S - Sim</option>
-                <option value="N">N - Não</option>
-              </select>
+              <label style={styles.label}>Matrícula no Responsável Direto</label>
+              <input
+                type="text"
+                style={styles.input}
+                value={data.ideResp?.matRespDir || ''}
+                onChange={(e) => handleResponsavelChange('matRespDir', e.target.value)}
+                placeholder="Matrícula no responsável direto"
+                maxLength={30}
+              />
+              <span style={styles.hint}>Matrícula atribuída ao trabalhador pelo responsável direto (opcional)</span>
             </div>
           </div>
         </div>

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useWizard } from './WizardContext';
 
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
+
 /**
  * Step 8: Geração XML S-2500
  * Versão: XSD evtProcTrab v_S_01_03_00
@@ -14,7 +16,7 @@ import { useWizard } from './WizardContext';
  * - ideEstab (+ infoVlr + idePeriodo se indReperc=1,5)
  */
 export default function Step8XMLGeneration() {
-  const { formData, updateFormData } = useWizard();
+  const { formData, updateFormData, companyId, employeeId } = useWizard();
   const [xmlContent, setXmlContent] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -370,14 +372,16 @@ ${interm.hrsTrab ? `                <hrsTrab>${interm.hrsTrab}</hrsTrab>\n` : ''
     setSaveResult(null);
     
     try {
-      const token = localStorage.getItem('token');
-      const response = await fetch('/api/s2500/draft', {
+      const token = localStorage.getItem('access_token');
+      const response = await fetch(`${API_URL}/api/s2500/draft`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
         body: JSON.stringify({
+          company_id: companyId ? parseInt(companyId) : null,
+          employee_id: employeeId ? parseInt(employeeId) : null,
           formData,
           xmlContent,
           status: 'draft',
@@ -389,7 +393,8 @@ ${interm.hrsTrab ? `                <hrsTrab>${interm.hrsTrab}</hrsTrab>\n` : ''
         const data = await response.json();
         setSaveResult({ success: true, message: `Rascunho salvo com ID: ${data.id}` });
       } else {
-        setSaveResult({ success: false, message: 'Erro ao salvar rascunho' });
+        const error = await response.json();
+        setSaveResult({ success: false, message: error.detail || 'Erro ao salvar rascunho' });
       }
     } catch (error) {
       setSaveResult({ success: false, message: 'Erro de conexão com o servidor' });

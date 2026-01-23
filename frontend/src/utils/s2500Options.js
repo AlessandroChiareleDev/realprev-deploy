@@ -179,6 +179,24 @@ export const MTV_DESLIG_OPTIONS = [
 ];
 
 // ============================================
+// MOTIVO DE DESLIGAMENTO TSVE (mtvDesligTSV) - Tabela 25
+// Para categorias 7XX (Contribuintes Individuais) e 9XX (Outros)
+// ============================================
+export const MTV_DESLIG_TSV_OPTIONS = [
+  { value: '01', label: '01 - Exoneração do diretor não empregado, sem justa causa, por deliberação da assembleia, dos sócios cotistas ou por ato do sócio quotista' },
+  { value: '02', label: '02 - Término de mandato do diretor não empregado' },
+  { value: '03', label: '03 - Exoneração do diretor não empregado, por destituição, por ato do sócio quotista' },
+  { value: '04', label: '04 - Exoneração do diretor não empregado, por destituição, por ato judicial' },
+  { value: '05', label: '05 - Exoneração de conselheiro por término de mandato' },
+  { value: '06', label: '06 - Exoneração de conselheiro por destituição' },
+  { value: '07', label: '07 - Conclusão de estágio ou desligamento a pedido' },
+  { value: '08', label: '08 - Conclusão ou interrupção de residência médica' },
+  { value: '09', label: '09 - Conclusão de bolsa de estudos' },
+  { value: '10', label: '10 - Morte do trabalhador' },
+  { value: '99', label: '99 - Outros' }
+];
+
+// ============================================
 // PENSÃO ALIMENTÍCIA (pensAlim)
 // ============================================
 export const PENS_ALIM_OPTIONS = [
@@ -382,6 +400,17 @@ export function isIntermitente(codCateg) {
 }
 
 /**
+ * Verifica se categoria é TSVE (Trabalhador Sem Vínculo de Emprego)
+ * Categorias 7XX (Contribuintes Individuais) e 9XX (Outros)
+ * Usado para determinar se deve exibir mtvDesligTSV em vez de mtvDeslig
+ */
+export function isTSVE(codCateg) {
+  if (!codCateg) return false;
+  const cat = parseInt(codCateg);
+  return (cat >= 700 && cat < 800) || (cat >= 900 && cat < 1000);
+}
+
+/**
  * Verifica se dtAdmOrig é obrigatório
  * XSD: dtAdmOrig O se tpContr in [2, 4]
  */
@@ -458,6 +487,7 @@ export default {
   TMP_PARC_OPTIONS,
   TP_CONTR_DURACAO_OPTIONS,
   MTV_DESLIG_OPTIONS,
+  MTV_DESLIG_TSV_OPTIONS,
   PENS_ALIM_OPTIONS,
   UND_SAL_FIXO_OPTIONS,
   CBO_OPTIONS,
@@ -478,5 +508,6 @@ export default {
   requiresIndContrNao,
   getTpContrShort,
   getRequiredFieldsByTpContr,
-  isIntermitente
+  isIntermitente,
+  isTSVE
 };

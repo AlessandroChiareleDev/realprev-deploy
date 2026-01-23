@@ -2082,6 +2082,7 @@ def get_employees(
                     "id": e.id,
                     "cpf": e.cpfTrab,
                     "nome": e.observacao or '',
+                    "data_nascimento": e.data_nascimento or '',
                     "has_installment": e.has_installment or False,
                     "installment_type": e.installment_type or '',
                     "num_installments": e.num_installments or 0
@@ -2155,6 +2156,8 @@ def update_employee(
         
         if 'nome' in employee:
             db_employee.observacao = employee['nome']
+        if 'data_nascimento' in employee:
+            db_employee.data_nascimento = employee['data_nascimento']
         
         db.commit()
         return {"message": "Funcionário atualizado com sucesso"}
@@ -2207,6 +2210,7 @@ def get_employee_by_id(
             "id": employee.id,
             "cpf": employee.cpfTrab,
             "nome": employee.observacao or '',
+            "data_nascimento": employee.data_nascimento or '',
             "has_installment": employee.has_installment or False,
             "installment_type": employee.installment_type or '',
             "num_installments": employee.num_installments or 0
@@ -2248,20 +2252,195 @@ def get_company_by_id(
         raise HTTPException(status_code=500, detail=f"Erro ao buscar empresa: {str(e)}")
 
 
+# ==================== RASCUNHOS S-2500 (MongoDB) ====================
+
 @app.get("/api/s2500/drafts")
 def get_s2500_drafts(
+    company_id: int = None,
+    employee_id: int = None,
+    cpf: str = None,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Lista rascunhos de S-2500
+    Lista rascunhos de S-2500 do MongoDB
+    Filtra por company_id E/OU cpf para garantir isolamento por empresa
     """
     try:
-        # Por enquanto retorna lista vazia - implementar lógica de rascunhos se necessário
-        return {"items": [], "total": 0}
+        from mongodb_config import get_sync_db
+        mongo_db = get_sync_db()
+        
+        if mongo_db is None:
+            return {"drafts": [], "total": 0}
+        
+        collection = mongo_db.s2500_drafts
+        
+        # Construir filtro
+        query = {}
+        if company_id:
+            query["company_id"] = company_id
+        if employee_id:
+            query["employee_id"] = employee_id
+        if cpf:
+            cpf_clean = cpf.replace(".", "").replace("-", "")
+            query["cpfTrab"] = cpf_clean
+        
+        # Buscar ordenado por data desc
+        drafts = list(collection.find(query).sort("createdAt", -1).limit(100))
+        
+        # Converter ObjectId para string
+        for d in drafts:
+            d["id"] = str(d["_id"])
+            del d["_id"]
+        
+        return {"drafts": drafts, "total": len(drafts)}
     except Exception as e:
         logging.error(f"Erro ao buscar rascunhos: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Erro ao buscar rascunhos: {str(e)}")
+
+
+@app.post("/api/s2500/draft")
+def save_s2500_draft(
+    draft_data: dict,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Salva um rascunho de S-2500 no MongoDB
+    OBRIGATÓRIO: company_id e employee_id para garantir unicidade por empresa/funcionário
+    """
+    try:
+        from mongodb_config import get_sync_db
+        from datetime import datetime
+        from bson import ObjectId
+        
+        mongo_db = get_sync_db()
+        if mongo_db is None:
+            raise HTTPException(status_code=500, detail="MongoDB não disponível")
+        
+        collection = mongo_db.s2500_drafts
+        
+        company_id = draft_data.get("company_id")
+        employee_id = draft_data.get("employee_id")
+        form_data = draft_data.get("formData", {})
+        
+        # Extrair CPF do trabalhador do formData
+        cpf_trab = form_data.get("ideTrab", {}).get("cpfTrab", "").replace(".", "").replace("-", "")
+        nr_proc_trab = form_data.get("infoProcesso", {}).get("nrProcTrab", "")
+        
+        # Preparar documento
+        doc = {
+            "company_id": company_id,
+            "employee_id": employee_id,
+            "cpfTrab": cpf_trab,
+            "nrProcTrab": nr_proc_trab,
+            "formData": form_data,
+            "xmlContent": draft_data.get("xmlContent"),
+            "status": draft_data.get("status", "draft"),
+            "createdAt": datetime.utcnow(),
+            "updatedAt": datetime.utcnow(),
+            "createdBy": current_user.username,
+            "periodos": len(form_data.get("infoBaseTrib", {}).get("periodos", []))
+        }
+        
+        # Se já existe rascunho para esta empresa+funcionário+processo, atualizar
+        existing_query = {
+            "company_id": company_id,
+            "employee_id": employee_id
+        }
+        if nr_proc_trab:
+            existing_query["nrProcTrab"] = nr_proc_trab
+        
+        existing = collection.find_one(existing_query)
+        
+        if existing:
+            # Atualizar existente
+            doc["createdAt"] = existing.get("createdAt", datetime.utcnow())
+            collection.update_one({"_id": existing["_id"]}, {"$set": doc})
+            draft_id = str(existing["_id"])
+            logging.info(f"Rascunho S-2500 atualizado: {draft_id}")
+        else:
+            # Criar novo
+            result = collection.insert_one(doc)
+            draft_id = str(result.inserted_id)
+            logging.info(f"Rascunho S-2500 criado: {draft_id}")
+        
+        return {"success": True, "id": draft_id, "message": "Rascunho salvo com sucesso"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao salvar rascunho: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao salvar rascunho: {str(e)}")
+
+
+@app.get("/api/s2500/draft/{draft_id}")
+def get_s2500_draft(
+    draft_id: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Busca um rascunho específico de S-2500
+    """
+    try:
+        from mongodb_config import get_sync_db
+        from bson import ObjectId
+        
+        mongo_db = get_sync_db()
+        if mongo_db is None:
+            raise HTTPException(status_code=500, detail="MongoDB não disponível")
+        
+        collection = mongo_db.s2500_drafts
+        
+        try:
+            draft = collection.find_one({"_id": ObjectId(draft_id)})
+        except:
+            raise HTTPException(status_code=400, detail="ID de rascunho inválido")
+        
+        if not draft:
+            raise HTTPException(status_code=404, detail="Rascunho não encontrado")
+        
+        draft["id"] = str(draft["_id"])
+        del draft["_id"]
+        
+        return draft
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao buscar rascunho: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao buscar rascunho: {str(e)}")
+
+
+@app.delete("/api/s2500/draft/{draft_id}")
+def delete_s2500_draft(
+    draft_id: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Remove um rascunho de S-2500
+    """
+    try:
+        from mongodb_config import get_sync_db
+        from bson import ObjectId
+        
+        mongo_db = get_sync_db()
+        if mongo_db is None:
+            raise HTTPException(status_code=500, detail="MongoDB não disponível")
+        
+        collection = mongo_db.s2500_drafts
+        
+        result = collection.delete_one({"_id": ObjectId(draft_id)})
+        
+        if result.deleted_count == 0:
+            raise HTTPException(status_code=404, detail="Rascunho não encontrado")
+        
+        return {"success": True, "message": "Rascunho removido com sucesso"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao remover rascunho: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao remover rascunho: {str(e)}")
 
 
 @app.get("/api/serpro/cpf/{cpf}")

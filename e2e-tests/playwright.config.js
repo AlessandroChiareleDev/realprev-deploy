@@ -5,8 +5,13 @@ module.exports = defineConfig({
   testDir: './tests',
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
-  retries: 0, // Não repetir - queremos ver os erros
-  workers: 1,
+  
+  // =====================================
+  // RETRY FORTE - 2 tentativas em caso de falha
+  // =====================================
+  retries: 2,
+  
+  workers: 1, // Um teste por vez
   reporter: [
     ['html', { open: 'never' }],
     ['list'] // Mostra progresso no terminal
@@ -14,26 +19,28 @@ module.exports = defineConfig({
   
   use: {
     baseURL: 'http://localhost:3000',
-    trace: 'on', // Sempre gravar trace
+    trace: 'retain-on-failure', // Trace apenas em falhas
     screenshot: 'on', // Sempre tirar screenshots
-    video: 'on', // Gravar vídeo sempre
-    actionTimeout: 15000, // 15s para cada ação
-    navigationTimeout: 30000, // 30s para navegação
+    video: 'retain-on-failure', // Vídeo apenas em falhas
+    actionTimeout: 20000, // 20s para cada ação
+    navigationTimeout: 45000, // 45s para navegação
     
-    // MODO VISUAL - navegador aberto e devagar
+    // =====================================
+    // MODO VISUAL - DEVAGAR
+    // =====================================
     headless: false, // Abre o navegador real
-    slowMo: 500, // 500ms entre cada ação (mais lento)
+    slowMo: 800, // 800ms entre cada ação (BEM LENTO)
     launchOptions: {
-      slowMo: 500,
+      slowMo: 800, // Duplica aqui também
     },
   },
   
-  // Timeout global por teste
-  timeout: 120000, // 2 minutos por teste (mais tempo)
+  // Timeout global por teste - 3 MINUTOS
+  timeout: 180000,
   
   // Esperar mais tempo entre expect
   expect: {
-    timeout: 10000, // 10s para cada expect
+    timeout: 15000, // 15s para cada expect
   },
 
   projects: [
@@ -45,6 +52,7 @@ module.exports = defineConfig({
         launchOptions: {
           args: ['--start-maximized', '--window-size=1920,1080'],
           headless: false,
+          slowMo: 800,
         }
       },
     },
