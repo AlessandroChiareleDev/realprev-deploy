@@ -49,6 +49,20 @@ services:
   # ==========================================================================
   # BACKEND - FastAPI Python (S-2501)
   # ==========================================================================
+  # 
+  # ⚠️  IMPORTANTE - DOIS BANCOS DE DADOS:
+  # 
+  # 1. SQLite (s2501.db) - Montado via volume do código fonte
+  #    - Arquivo: ./python-backend/s2501.db
+  #    - Contém: users, eventos S-2501, cálculos, certificados, logs
+  #    - Persistência: Arquivo local no host
+  # 
+  # 2. MongoDB - Container separado
+  #    - URL: mongodb://mongodb:27017
+  #    - Contém: companies, employees, drafts S-2500, processes
+  #    - Persistência: Volume Docker (mongodb_data)
+  # 
+  # ==========================================================================
   backend:
     build:
       context: ./python-backend
@@ -61,9 +75,10 @@ services:
       - 8.8.8.8
       - 8.8.4.4
     environment:
-      # MongoDB
+      # MongoDB (para companies, employees, s2500_drafts, processes)
       MONGODB_URL: mongodb://mongodb:27017
       DATABASE_NAME: esocial_system
+      # SQLite é usado automaticamente via arquivo s2501.db no /app
       # JWT
       JWT_SECRET: your_jwt_secret_key_here_min_32_characters_change_in_production
       # SERPRO
@@ -76,9 +91,10 @@ services:
       # Python
       PYTHONUNBUFFERED: 1
     volumes:
-      # Montar código para desenvolvimento (hot reload)
+      # ⚠️ IMPORTANTE: Monta o código E o banco SQLite (s2501.db)
+      # O arquivo s2501.db contém: users, eventos, cálculos, certificados
       - ./python-backend:/app
-      # SQLite database persistente
+      # Volume para dados extras (não usado atualmente, SQLite está em /app)
       - backend_data:/app/data
     depends_on:
       mongodb:
