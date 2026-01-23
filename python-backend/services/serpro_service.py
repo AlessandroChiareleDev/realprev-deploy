@@ -219,7 +219,7 @@ class SerpoCPFService:
                         headers={"Authorization": f"Bearer {token}"}
                     )
                     
-                    if response.status_code == 200:
+                    if response.status_code in [200, 206]:  # 206 = Partial Content (dados parciais)
                         return response.json()
                     elif response.status_code == 401:
                         self.token_manager.token = None
