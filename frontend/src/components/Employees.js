@@ -247,13 +247,15 @@ export default function Employees() {
     setShowDraftsModal(true);
     
     try {
-      const resp = await axios.get(`${API_URL}/api/s2500/drafts`, { headers: getHeaders() });
-      // Filtrar por CPF do funcionário
-      const cpfClean = emp.cpf.replace(/\D/g, '');
-      const filteredDrafts = (resp.data.drafts || []).filter(d => 
-        d.cpfTrab?.replace(/\D/g, '') === cpfClean
-      );
-      setDrafts(filteredDrafts);
+      // Filtrar por company_id E employee_id para garantir isolamento por empresa
+      const resp = await axios.get(`${API_URL}/api/s2500/drafts`, { 
+        headers: getHeaders(),
+        params: { 
+          company_id: selectedCompany.id,
+          employee_id: emp.id
+        }
+      });
+      setDrafts(resp.data.drafts || []);
     } catch (err) {
       console.error('Erro ao carregar rascunhos:', err);
       setDrafts([]);
@@ -264,20 +266,21 @@ export default function Employees() {
 
   // Iniciar processo S-2500 - VAI DIRETO para o wizard (último rascunho ou novo)
   const handleStartS2500 = async (emp) => {
-    // Ir direto para o wizard - busca rápida para ver se tem rascunho
+    // Ir direto para o wizard - busca rápida para ver se tem rascunho DESTA EMPRESA
     try {
       const resp = await axios.get(`${API_URL}/api/s2500/drafts`, { 
         headers: getHeaders(),
+        params: { 
+          company_id: selectedCompany.id,
+          employee_id: emp.id
+        },
         timeout: 3000 // Timeout de 3 segundos
       });
-      const cpfClean = emp.cpf.replace(/\D/g, '');
-      const filteredDrafts = (resp.data.drafts || []).filter(d => 
-        d.cpfTrab?.replace(/\D/g, '') === cpfClean
-      );
+      const drafts = resp.data.drafts || [];
       
-      if (filteredDrafts.length > 0) {
-        // Tem rascunho - abre o mais recente direto
-        const lastDraft = filteredDrafts[0]; // Já vem ordenado por data desc
+      if (drafts.length > 0) {
+        // Tem rascunho desta empresa - abre o mais recente direto
+        const lastDraft = drafts[0]; // Já vem ordenado por data desc
         navigate(`/wizard-s2500/company/${selectedCompany.id}/employee/${emp.id}/draft/${lastDraft.id}`);
       } else {
         // Não tem rascunho - cria novo
@@ -437,7 +440,8 @@ export default function Employees() {
     td: { 
       padding: '12px 15px', 
       borderBottom: '1px solid #eee',
-      fontSize: '14px'
+      fontSize: '14px',
+      color: '#333'
     },
     
     // Botões de ação
@@ -742,7 +746,7 @@ export default function Employees() {
 
       {/* Modal de Cadastro/Edição */}
       {showForm && (
-        <div style={styles.modal}>
+        <div style={styles.modal} onClick={(e) => { if (e.target === e.currentTarget) resetForm(); }}>
           <div style={styles.modalContent}>
             <h2 style={{ marginBottom: '20px' }}>
               {editingEmployee ? '✏️ Editar Funcionário' : '➕ Novo Funcionário'}

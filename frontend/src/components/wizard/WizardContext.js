@@ -28,13 +28,18 @@ const INITIAL_FORM_DATA = {
   ideEmpregador: {
     tpInsc: '1',
     nrInsc: '',
-    ideResp: null
+    // ideResp - responsabilidade indireta (quando tpContr = 8)
+    ideResp: null // { tpInsc, nrInsc, dtAdmRespDir, matRespDir }
   },
   // Step 3: Processo
   infoProcesso: {
     origem: '',
     nrProcTrab: '',
-    dadosCompl: {}
+    obsProcTrab: '', // Observações do processo trabalhista (max 999 chars)
+    dadosCompl: {
+      infoProcJud: { dtSent: '', ufVara: '', codMunic: '', idVara: '' },
+      infoCCP: { dtCCP: '', tpCCP: '', cnpjCCP: '' }
+    }
   },
   // Step 4: Trabalhador
   ideTrab: {
@@ -43,24 +48,75 @@ const INITIAL_FORM_DATA = {
     dtNascto: '',
     ideSeqTrab: '1'
   },
-  // Step 5: Contrato de Trabalho
+  // Step 5: Contrato de Trabalho (EXPANDIDO para XSD completo)
   infoContr: {
-    tpContr: '',
-    indContr: '',
+    tpContr: '',          // 1-9 (9 tipos!)
+    indContr: '',         // S/N
     dtAdmOrig: '',
-    indReint: '',
-    indCateg: '',
-    indNatAtiv: '',
-    indMotDeslig: '',
-    indUnic: '',
+    indReint: '',         // S/N
+    indCateg: '',         // S/N - mudança categoria
+    indNatAtiv: '',       // S/N - mudança natureza
+    indMotDeslig: '',     // S/N - alteração desligamento
     matricula: '',
     codCateg: '',
     dtInicio: '',
-    ideEstab: {}
+    
+    // infoCompl - obrigatório se indContr = N
+    infoCompl: {
+      codCBO: '',
+      natAtividade: '',   // 1=urbano, 2=rural
+      remuneracao: [],    // Array { dtRemun, vrSalFx, undSalFixo, dscSalVar }
+      infoVinc: {
+        tpRegTrab: '',    // 1=CLT, 2=Estatutário
+        tpRegPrev: '',    // 1=RGPS, 2=RPPS, 3=Exterior
+        dtAdm: '',
+        tmpParc: '',      // 0=Não, 1=25h, 2=30h, 3=26h
+        duracao: {
+          tpContr: '',    // 1=Indeterminado, 2=Determinado dias, 3=Determinado fato
+          dtTerm: '',     // se tpContr=2
+          clauAssec: '',  // S/N
+          objDet: ''      // Objeto determinante (se tpContr=3)
+        },
+        observacoes: [],  // Array { observacao } - até 99 observações
+        sucessaoVinc: null, // { tpInsc, nrInsc, matricAnt, dtAdm }
+        infoDeslig: {
+          dtDeslig: '',
+          mtvDeslig: '',     // Tabela 19 - para CLT/Estatutário
+          mtvDesligTSV: '',  // Tabela 25 - para TSVE (categorias 7XX, 9XX)
+          dtProjFimAPI: '',
+          pensAlim: '',   // 0-3
+          percAliment: '',
+          vrAlim: ''
+        }
+      },
+      infoTerm: null      // { dtTerm, mtvDesligTSV } - se encerrado por termo (TSVE)
+    },
+    
+    // mudCategAtiv - se indCateg=S ou indNatAtiv=S
+    mudCategAtiv: [],     // Array { codCateg, natAtividade, dtMudCategAtiv }
+    
+    // unicContr - se tpContr=9
+    unicContr: [],        // Array { matUnic, codCateg, dtInicio }
+    
+    // ideEstab - estabelecimento (OBRIGATÓRIO)
+    ideEstab: {
+      tpInsc: '1',
+      nrInsc: '',
+      infoVlr: {
+        compIni: '',      // YYYY-MM
+        compFim: '',      // YYYY-MM
+        indReperc: '',    // 1-5
+        indenSD: '',      // S/N
+        indenAbono: '',   // S/N
+        abono: [],        // Array { anoBase }
+        idePeriodo: []    // Array - até 999 períodos!
+        // Cada idePeriodo: { perRef, baseCalculo: { vrBcCpMensal, vrBcCp13, infoAgNocivo }, infoFGTS, baseMudCateg, infoInterm }
+      }
+    }
   },
-  // Step 6: Bases e Tributos (calculados)
+  // Step 6: Bases e Tributos - LEGADO (agora usa infoContr.ideEstab.infoVlr)
   infoBaseTrib: {
-    periodos: []
+    periodos: []  // Mantido para compatibilidade
   },
   // Step 7: Validação
   validacao: {
@@ -88,6 +144,7 @@ export function WizardProvider({ children, companyId, employeeId, existingDraft 
   const [formData, setFormData] = useState(existingDraft?.formData || INITIAL_FORM_DATA);
   const [isSaving, setIsSaving] = useState(false);
   const [draftId, setDraftId] = useState(existingDraft?.id || null);
+  const [visitedSteps, setVisitedSteps] = useState(new Set([0])); // Track visited steps (0-based)
 
   const updateFormData = useCallback((section, data) => {
     setFormData(prev => ({
@@ -104,46 +161,57 @@ export function WizardProvider({ children, companyId, employeeId, existingDraft 
   }, []);
 
   const nextStep = useCallback(() => {
-    if (currentStep < STEPS.length) {
-      setCurrentStep(prev => prev + 1);
+    if (currentStep < STEPS.length - 1) {
+      const newStep = currentStep + 1;
+      setCurrentStep(newStep);
+      setVisitedSteps(prev => new Set([...prev, newStep]));
     }
   }, [currentStep]);
 
   const prevStep = useCallback(() => {
-    if (currentStep > 1) {
+    if (currentStep > 0) {
       setCurrentStep(prev => prev - 1);
     }
   }, [currentStep]);
 
-  const goToStep = useCallback((step) => {
-    if (step >= 1 && step <= STEPS.length) {
-      setCurrentStep(step);
+  const goToStep = useCallback((stepIndex) => {
+    // stepIndex é 0-based (0 a 7 para 8 steps)
+    if (stepIndex >= 0 && stepIndex < STEPS.length) {
+      setCurrentStep(stepIndex);
+      setVisitedSteps(prev => new Set([...prev, stepIndex]));
     }
   }, []);
 
   const resetWizard = useCallback(() => {
-    setCurrentStep(1);
+    setCurrentStep(0);
     setFormData(INITIAL_FORM_DATA);
     setDraftId(null);
+    setVisitedSteps(new Set([0]));
   }, []);
 
-  const isStepComplete = useCallback((stepId) => {
-    switch (stepId) {
-      case 1:
+  // Verificar se um step foi visitado (recebe índice 0-based)
+  const isStepVisited = useCallback((stepIndex) => {
+    return visitedSteps.has(stepIndex);
+  }, [visitedSteps]);
+
+  // isStepComplete recebe índice 0-based (0 a 7)
+  const isStepComplete = useCallback((stepIndex) => {
+    switch (stepIndex) {
+      case 0: // Step 1 - Evento
         return formData.ideEvento?.indRetif && formData.ideEvento?.tpAmb;
-      case 2:
+      case 1: // Step 2 - Empregador
         return formData.ideEmpregador?.tpInsc && formData.ideEmpregador?.nrInsc;
-      case 3:
+      case 2: // Step 3 - Processo
         return formData.infoProcesso?.origem && formData.infoProcesso?.nrProcTrab;
-      case 4:
+      case 3: // Step 4 - Trabalhador
         return formData.ideTrab?.cpfTrab && formData.ideTrab?.nmTrab;
-      case 5:
+      case 4: // Step 5 - Contrato
         return formData.infoContr?.tpContr && formData.infoContr?.codCateg;
-      case 6:
+      case 5: // Step 6 - Bases/Tributos
         return formData.infoBaseTrib?.periodos?.length > 0;
-      case 7:
+      case 6: // Step 7 - Validação
         return formData.validacao?.isValid;
-      case 8:
+      case 7: // Step 8 - XML
         return !!formData.xmlGerado;
       default:
         return false;
@@ -162,6 +230,7 @@ export function WizardProvider({ children, companyId, employeeId, existingDraft 
     goToStep,
     resetWizard,
     isStepComplete,
+    isStepVisited,
     isSaving,
     setIsSaving,
     draftId,

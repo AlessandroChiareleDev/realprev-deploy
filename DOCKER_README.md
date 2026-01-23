@@ -1,22 +1,72 @@
 # 🐳 Docker Setup - RealizandoPrev
 
+---
+
+## ⚠️ IMPORTANTE: Arquitetura de Bancos de Dados
+
+Este sistema utiliza **2 BANCOS DE DADOS DIFERENTES**:
+
+| Banco | Tipo | Arquivo/Container | O que armazena |
+|-------|------|-------------------|----------------|
+| **SQLite** | Local (arquivo) | `python-backend/s2501.db` | Usuários, login, permissões, cálculos, eventos S-2501, trabalhadores, empresas, certificados, logs de usuário |
+| **MongoDB** | Container Docker | `realizandoprev-mongodb:27017` | Empresas (companies), funcionários (employees), rascunhos S-2500, processos judiciais |
+
+### 📋 Detalhamento por Banco:
+
+#### 🗃️ SQLite (`s2501.db`) - Dados Principais do Sistema
+- `users` - Usuários do sistema (Lobo, Xande, etc.)
+- `user_logs` - Logs de ações dos usuários
+- `evt_cont_procs` - Eventos S-2501 processados
+- `ide_trabs` - Dados dos trabalhadores
+- `ide_empregadors` - Dados dos empregadores
+- `calc_tribs` - Cálculos tributários
+- `ResultCalc` - Resultados de cálculos
+- `parcelamento` - Parcelamentos IRRF
+- `certificados` - Certificados digitais A1
+- `retorno_s5501` - Retornos do eSocial
+- `repos_web_service` - Repositório de XMLs
+- Tabelas auxiliares: `tabCRPrev`, `tipo_depen`, `cnae`, `fpas`, `gilrat`, `fae`, etc.
+
+#### 🍃 MongoDB (`esocial_system`) - Dados S-2500 e Integrações
+- `companies` - Empresas cadastradas
+- `employees` - Funcionários
+- `s2500_drafts` - Rascunhos de eventos S-2500
+- `processes` - Processos judiciais
+
+### ⚡ Onde buscar cada dado:
+
+| Funcionalidade | Banco | Tabela/Collection |
+|----------------|-------|-------------------|
+| Login/Autenticação | SQLite | `users` |
+| Criar evento S-2501 | SQLite | `evt_cont_procs` |
+| Cadastrar empresa | MongoDB | `companies` |
+| Cadastrar funcionário | MongoDB | `employees` |
+| Upload certificado | SQLite | `certificados` |
+| Consultar CPF/CNPJ SERPRO | - | API externa |
+
+---
+
 ## Arquitetura
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                    Docker Network                            │
-│                  (realizandoprev-network)                    │
-│                                                              │
-│  ┌─────────────┐   ┌─────────────┐   ┌─────────────┐        │
-│  │  Frontend   │   │   Backend   │   │   MongoDB   │        │
-│  │   (React)   │──▶│  (FastAPI)  │──▶│             │        │
-│  │  :3000      │   │   :8001     │   │   :27017    │        │
-│  └─────────────┘   └─────────────┘   └─────────────┘        │
-│                                                              │
-└─────────────────────────────────────────────────────────────┘
-         │                  │                  │
-         ▼                  ▼                  ▼
-    localhost:3000     localhost:8001     localhost:27017
+┌─────────────────────────────────────────────────────────────────────┐
+│                       Docker Network                                 │
+│                    (realizandoprev-network)                          │
+│                                                                      │
+│  ┌─────────────┐   ┌───────────────────┐   ┌─────────────┐          │
+│  │  Frontend   │   │      Backend      │   │   MongoDB   │          │
+│  │   (React)   │──▶│     (FastAPI)     │──▶│             │          │
+│  │  :3000      │   │      :8001        │   │   :27017    │          │
+│  └─────────────┘   │                   │   └─────────────┘          │
+│                    │  ┌─────────────┐  │                            │
+│                    │  │   SQLite    │  │                            │
+│                    │  │  s2501.db   │  │                            │
+│                    │  └─────────────┘  │                            │
+│                    └───────────────────┘                            │
+└─────────────────────────────────────────────────────────────────────┘
+         │                    │                      │
+         ▼                    ▼                      ▼
+    localhost:3000       localhost:8001         localhost:27017
 ```
 
 ## Pré-requisitos

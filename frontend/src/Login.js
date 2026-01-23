@@ -20,7 +20,7 @@ function Login() {
     formData.append('password', password);
 
     try {
-      const response = await fetch(`${process.env.REACT_APP_API_URL || 'http://127.0.0.1:8001'}/token`, {
+      const response = await fetch(`${process.env.REACT_APP_API_URL || 'http://localhost:8001'}/token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: formData,
@@ -32,11 +32,7 @@ function Login() {
 
       const data = await response.json();
       localStorage.setItem('access_token', data.access_token);
-      if (data.force_password_change) {
-        localStorage.setItem('force_password_change', 'true');
-      } else {
-        localStorage.removeItem('force_password_change');
-      }
+      localStorage.removeItem('force_password_change'); // Limpa qualquer flag antigo
       setMessage('Login successful!');
       
       // Tentar ativar modo fullscreen
@@ -89,7 +85,7 @@ function Login() {
       formData.append('username', username);
       formData.append('password', password);
 
-      const loginResponse = await fetch(`${process.env.REACT_APP_API_URL || 'http://127.0.0.1:8001'}/token`, {
+      const loginResponse = await fetch(`${process.env.REACT_APP_API_URL || 'http://localhost:8001'}/token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: formData,

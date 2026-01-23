@@ -26,7 +26,9 @@ export default function Step4WorkerInfo() {
 
   useEffect(() => {
     if (employeeId && employees.length > 0) {
-      const emp = employees.find(e => e.id === employeeId);
+      // Converter employeeId para número para comparação (vem como string da URL)
+      const numericEmployeeId = parseInt(employeeId, 10);
+      const emp = employees.find(e => e.id === numericEmployeeId);
       if (emp) {
         selectEmployee(emp);
       }

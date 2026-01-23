@@ -77,16 +77,218 @@ export default function Step7Validation() {
       errors.push({ step: 5, field: 'codCateg', message: 'Categoria do trabalhador é obrigatória' });
     }
 
+    // ============================================
+    // REGRAS ESPECÍFICAS DO XSD S-2500
+    // ============================================
+    const tpContr = formData.infoContr?.tpContr;
+    const indContr = formData.infoContr?.indContr;
+    const ideResp = formData.ideEmpregador?.ideResp;
+    const indReperc = formData.infoContr?.ideEstab?.infoVlr?.indReperc;
+    const idePeriodo = formData.infoContr?.ideEstab?.infoVlr?.idePeriodo || [];
+    const compIni = formData.infoContr?.ideEstab?.infoVlr?.compIni;
+    const compFim = formData.infoContr?.ideEstab?.infoVlr?.compFim;
+
+    // Regra: tpContr 1,2,3,4 exige indContr = S
+    if (['1', '2', '3', '4'].includes(tpContr) && indContr !== 'S') {
+      errors.push({ 
+        step: 5, 
+        field: 'indContr', 
+        message: `Tipo de contrato ${tpContr} exige que o contrato esteja cadastrado no eSocial (indContr = S)` 
+      });
+    }
+
+    // Regra: tpContr 8 exige indContr = N
+    if (tpContr === '8' && indContr !== 'N') {
+      errors.push({ 
+        step: 5, 
+        field: 'indContr', 
+        message: 'Responsabilidade indireta (tpContr=8) exige indContr = N' 
+      });
+    }
+
+    // Regra: tpContr 6 ou 8 exige grupo ideResp (responsável direto)
+    if (['6', '8'].includes(tpContr)) {
+      if (tpContr === '8' && !ideResp) {
+        errors.push({ 
+          step: 2, 
+          field: 'ideResp', 
+          message: 'Responsabilidade indireta (tpContr=8) exige informar o responsável direto (ideResp)' 
+        });
+      }
+      if (tpContr === '6' && !ideResp) {
+        warnings.push({ 
+          step: 2, 
+          message: 'TSVE sem vínculo (tpContr=6) pode exigir ideResp em alguns casos' 
+        });
+      }
+    }
+
+    // Regra: tpContr 2 ou 4 exige dtAdmOrig
+    if (['2', '4'].includes(tpContr) && !formData.infoContr?.dtAdmOrig) {
+      errors.push({ 
+        step: 5, 
+        field: 'dtAdmOrig', 
+        message: 'Data de admissão original é obrigatória para alteração de data de admissão' 
+      });
+    }
+
+    // Regra: indReperc 1 ou 5 exige idePeriodo
+    if (['1', '5'].includes(indReperc)) {
+      if (idePeriodo.length === 0) {
+        errors.push({ 
+          step: 6, 
+          field: 'idePeriodo', 
+          message: 'Decisão com repercussão tributária exige preenchimento dos períodos (idePeriodo)' 
+        });
+      }
+      // Validar quantidade de períodos vs compIni/compFim
+      if (compIni && compFim) {
+        const calcMonths = (ini, fim) => {
+          const [anoIni, mesIni] = ini.split('-').map(Number);
+          const [anoFim, mesFim] = fim.split('-').map(Number);
+          return (anoFim - anoIni) * 12 + (mesFim - mesIni) + 1;
+        };
+        const expectedMonths = calcMonths(compIni, compFim);
+        if (idePeriodo.length !== expectedMonths) {
+          warnings.push({ 
+            step: 6, 
+            message: `Período de ${compIni} a ${compFim} deveria ter ${expectedMonths} meses, mas há ${idePeriodo.length} períodos informados` 
+          });
+        }
+      }
+    }
+
+    // Regra: indReperc 2,3,4 NÃO deve ter idePeriodo com bases
+    if (['2', '3', '4'].includes(indReperc) && idePeriodo.length > 0) {
+      warnings.push({ 
+        step: 6, 
+        message: 'Decisão sem repercussão tributária/FGTS não necessita de períodos detalhados' 
+      });
+    }
+
+    // Regra: Categoria 111 (intermitente) exige infoInterm
+    if (formData.infoContr?.codCateg === '111') {
+      const hasInfoInterm = idePeriodo.some(p => p.infoInterm && p.infoInterm.length > 0);
+      if (!hasInfoInterm && ['1', '5'].includes(indReperc)) {
+        warnings.push({ 
+          step: 6, 
+          message: 'Trabalhador intermitente (cat. 111) deve informar dias trabalhados (infoInterm)' 
+        });
+      }
+    }
+
+    // Regra: tpContr 5 (reconhecimento vínculo) - warning sobre S-2200
+    if (tpContr === '5' && indContr === 'N') {
+      warnings.push({ 
+        step: 5, 
+        message: 'Reconhecimento de vínculo (tpContr=5): certifique-se de enviar S-2200 (admissão) antes do S-2500' 
+      });
+    }
+
+    // ============================================
+    // VALIDAÇÕES ADICIONAIS DO XSD
+    // ============================================
+
+    // Regra: tpContr 9 (unicidade contratual) exige unicContr
+    const unicContr = formData.infoContr?.unicContr || [];
+    if (tpContr === '9') {
+      if (unicContr.length === 0) {
+        errors.push({ 
+          step: 5, 
+          field: 'unicContr', 
+          message: 'Unicidade contratual (tpContr=9) exige informar os contratos unificados' 
+        });
+      }
+      // Cada unicContr precisa de matUnic, codCateg, dtInicio
+      unicContr.forEach((uc, idx) => {
+        if (!uc.matUnic) {
+          errors.push({ step: 5, field: 'unicContr', message: `Contrato unificado #${idx+1}: matrícula é obrigatória` });
+        }
+        if (!uc.codCateg) {
+          errors.push({ step: 5, field: 'unicContr', message: `Contrato unificado #${idx+1}: categoria é obrigatória` });
+        }
+        if (!uc.dtInicio) {
+          errors.push({ step: 5, field: 'unicContr', message: `Contrato unificado #${idx+1}: data início é obrigatória` });
+        }
+      });
+    }
+
+    // Regra: indCateg=S ou indNatAtiv=S exige mudCategAtiv
+    const indCateg = formData.infoContr?.indCateg;
+    const indNatAtiv = formData.infoContr?.indNatAtiv;
+    const mudCategAtiv = formData.infoContr?.mudCategAtiv || [];
+    
+    if (indCateg === 'S' || indNatAtiv === 'S') {
+      if (mudCategAtiv.length === 0) {
+        errors.push({ 
+          step: 5, 
+          field: 'mudCategAtiv', 
+          message: 'Mudança de categoria/atividade exige informar ao menos uma alteração' 
+        });
+      }
+      // Cada mudCategAtiv precisa de codCateg, natAtividade, dtMudCategAtiv
+      mudCategAtiv.forEach((mc, idx) => {
+        if (!mc.codCateg) {
+          errors.push({ step: 5, field: 'mudCategAtiv', message: `Mudança #${idx+1}: categoria é obrigatória` });
+        }
+        if (!mc.natAtividade) {
+          errors.push({ step: 5, field: 'mudCategAtiv', message: `Mudança #${idx+1}: natureza da atividade é obrigatória` });
+        }
+        if (!mc.dtMudCategAtiv) {
+          errors.push({ step: 5, field: 'mudCategAtiv', message: `Mudança #${idx+1}: data da mudança é obrigatória` });
+        }
+      });
+    }
+
+    // Regra: ideResp obrigatório quando tpContr=8
+    if (tpContr === '8') {
+      if (!ideResp || !ideResp.tpInsc || !ideResp.nrInsc) {
+        errors.push({ 
+          step: 2, 
+          field: 'ideResp', 
+          message: 'Responsabilidade indireta (tpContr=8) exige informar o responsável direto completo (tpInsc e nrInsc)' 
+        });
+      }
+    }
+
+    // Regra: tpContr 6 não precisa de infoVinc
+    if (tpContr === '6' && indContr === 'N') {
+      // OK - não precisa de infoVinc para TSVE sem vínculo
+    } else if (indContr === 'N' && tpContr !== '6') {
+      // Verificar se infoCompl tem os campos obrigatórios
+      const infoCompl = formData.infoContr?.infoCompl || {};
+      if (!infoCompl.codCBO) {
+        errors.push({ step: 5, field: 'codCBO', message: 'CBO é obrigatório quando contrato não está no eSocial' });
+      }
+      if (!infoCompl.natAtividade) {
+        errors.push({ step: 5, field: 'natAtividade', message: 'Natureza da atividade é obrigatória quando contrato não está no eSocial' });
+      }
+      
+      const infoVinc = infoCompl.infoVinc || {};
+      if (!infoVinc.tpRegTrab) {
+        errors.push({ step: 5, field: 'tpRegTrab', message: 'Regime trabalhista é obrigatório' });
+      }
+      if (!infoVinc.tpRegPrev) {
+        errors.push({ step: 5, field: 'tpRegPrev', message: 'Regime previdenciário é obrigatório' });
+      }
+      if (!infoVinc.dtAdm) {
+        errors.push({ step: 5, field: 'dtAdm', message: 'Data de admissão é obrigatória' });
+      }
+    }
+
     // Validar Step 6 - Períodos
     if (!formData.infoBaseTrib?.periodos || formData.infoBaseTrib.periodos.length === 0) {
-      errors.push({ step: 6, field: 'periodos', message: 'Adicione pelo menos um período de apuração' });
+      // Só é erro se indReperc exigir
+      if (['1', '5'].includes(indReperc)) {
+        errors.push({ step: 6, field: 'periodos', message: 'Adicione pelo menos um período de apuração' });
+      }
     }
 
     // Warnings
     if (formData.ideEvento?.tpAmb === '1') {
       warnings.push({ step: 1, message: 'Atenção: Evento será enviado para PRODUÇÃO' });
     }
-    if (!formData.infoContr?.matricula) {
+    if (!formData.infoContr?.matricula && ['1', '2', '3', '4'].includes(tpContr)) {
       warnings.push({ step: 5, message: 'Matrícula não informada - recomendado para identificação' });
     }
 

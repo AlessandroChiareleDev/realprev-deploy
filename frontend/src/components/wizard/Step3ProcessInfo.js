@@ -188,6 +188,25 @@ export default function Step3ProcessInfo() {
             </span>
           </div>
         </div>
+
+        {/* Campo obsProcTrab - Observações do Processo */}
+        <div style={{ marginTop: '20px' }}>
+          <div style={styles.formGroup}>
+            <label style={styles.label}>
+              Observações do Processo Trabalhista
+            </label>
+            <textarea
+              style={{ ...styles.input, minHeight: '80px', resize: 'vertical' }}
+              value={data.obsProcTrab || ''}
+              onChange={(e) => handleChange('obsProcTrab', e.target.value.slice(0, 999))}
+              placeholder="Informações adicionais relevantes sobre o processo trabalhista (opcional)"
+              maxLength={999}
+            />
+            <span style={styles.hint}>
+              Máximo 999 caracteres. Caracteres usados: {(data.obsProcTrab || '').length}/999
+            </span>
+          </div>
+        </div>
       </div>
 
       {/* Dados do Processo Judicial */}

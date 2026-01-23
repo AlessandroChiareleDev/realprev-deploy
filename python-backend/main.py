@@ -16,13 +16,12 @@ from sqlalchemy.orm import Session, joinedload, subqueryload
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 
-#import models
-from . import models
-from . import schemas
-from . import calculation_logic
-from .database import SessionLocal, engine, Base
-from .esocial.certificate_manager import CertificateManager
-from .config import ESOCIAL_AMBIENTE, JWT_SECRET_KEY, JWT_ALGORITHM, JWT_EXPIRATION_MINUTES
+import models
+import schemas
+import calculation_logic
+from database import SessionLocal, engine, Base
+from esocial.certificate_manager import CertificateManager
+from config import ESOCIAL_AMBIENTE, JWT_SECRET_KEY, JWT_ALGORITHM, JWT_EXPIRATION_MINUTES
 
 # --- Initial Setup ---
 # Create all tables
@@ -31,7 +30,7 @@ Base.metadata.create_all(bind=engine)
 app = FastAPI()
 
 # --- Scheduler S-5501 Automático ---
-from .scheduler_s5501 import iniciar_scheduler, parar_scheduler, status_scheduler
+from scheduler_s5501 import iniciar_scheduler, parar_scheduler, status_scheduler
 
 @app.on_event("startup")
 async def startup_event():
@@ -1028,7 +1027,7 @@ def calculate_preview_endpoint(
     Returns the calculated data for preview.
     """
     try:
-        from . import calculation_logic
+        import calculation_logic
         # Ensure the form data is passed correctly to the logic function
         results = calculation_logic.calculate_preview(data=request_data.form_data, params=request_data.calc_params, db=db)
         return results
@@ -1047,7 +1046,7 @@ def calculate(
     Triggers the calculation of contributions for a given CPF, with optional installment parameters.
     """
     try:
-        from . import calculation_logic
+        import calculation_logic
         calculation_logic.calculate_and_store(
             cpf,
             db,
@@ -1419,9 +1418,9 @@ def generate_s2501_xml_endpoint(
     Se já existe envio com sucesso para o mesmo trabalhador/processo, gera como retificação (IndRetif=2)
     e verifica se há alterações nos dados.
     """
-    from .esocial.xml_generator import generate_s2501_xml_parcelado
-    from .esocial.xml_validator import validate_xml_structure
-    from .esocial.comparador_dados import comparar_dados_s2501
+    from esocial.xml_generator import generate_s2501_xml_parcelado
+    from esocial.xml_validator import validate_xml_structure
+    from esocial.comparador_dados import comparar_dados_s2501
     import os
     
     try:
@@ -1711,7 +1710,7 @@ def generate_s2555_xml_endpoint(
     - tp_amb: Tipo de ambiente (1=Produção, 2=Homologação)
     """
     from esocial.s2555_generator import S2555Generator
-    from .esocial.certificate_manager import CertificateManager
+    from esocial.certificate_manager import CertificateManager
     import os
     from datetime import datetime
     
@@ -1889,6 +1888,782 @@ def get_workers(db: Session = Depends(get_db), current_user: models.User = Depen
     except Exception as e:
         logging.error(f"Erro ao buscar trabalhadores: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Erro ao buscar trabalhadores: {str(e)}")
+
+
+# ============================================================================
+# ROTAS DE EMPRESAS (Companies/IdeEmpregador)
+# ============================================================================
+
+@app.get("/api/companies")
+def get_companies(
+    page: int = 1, 
+    per_page: int = 10, 
+    search: str = None,
+    db: Session = Depends(get_db), 
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Lista todas as empresas cadastradas com paginação
+    """
+    try:
+        query = db.query(models.IdeEmpregador)
+        
+        if search:
+            search_term = f"%{search}%"
+            query = query.filter(
+                (models.IdeEmpregador.nrinsc.like(search_term)) |
+                (models.IdeEmpregador.razao_social.like(search_term)) |
+                (models.IdeEmpregador.nome_fantasia.like(search_term))
+            )
+        
+        total = query.count()
+        companies = query.offset((page - 1) * per_page).limit(per_page).all()
+        
+        return {
+            "items": [
+                {
+                    "id": c.id,
+                    "cnpj": c.nrinsc,
+                    "nome": c.nome or c.nome_fantasia or c.razao_social or '',
+                    "razao_social": c.razao_social or '',
+                    "nome_fantasia": c.nome_fantasia or '',
+                    "cod_cnae": c.codCNAE or '',
+                    "nat_jur": c.natJur or '',
+                    "ind_coop": c.coop or 'N',
+                    "ind_constr": c.op_port or 'N'
+                } for c in companies
+            ],
+            "total": total,
+            "page": page,
+            "per_page": per_page
+        }
+    except Exception as e:
+        logging.error(f"Erro ao buscar empresas: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao buscar empresas: {str(e)}")
+
+
+@app.post("/api/companies")
+def create_company(
+    company: dict,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.user]))
+):
+    """
+    Cria uma nova empresa
+    """
+    try:
+        # Verificar se já existe
+        cnpj = company.get('cnpj', '').replace('.', '').replace('/', '').replace('-', '')
+        existing = db.query(models.IdeEmpregador).filter(models.IdeEmpregador.nrinsc == cnpj).first()
+        if existing:
+            raise HTTPException(status_code=400, detail="CNPJ já cadastrado")
+        
+        # Nome para frontend: prioridade nome > nome_fantasia > razao_social
+        nome = company.get('nome', '') or company.get('nome_fantasia', '') or company.get('razao_social', '')
+        
+        new_company = models.IdeEmpregador(
+            tplnsc=1,  # CNPJ
+            nrinsc=cnpj,
+            nome=nome,
+            razao_social=company.get('razao_social', ''),
+            nome_fantasia=company.get('nome_fantasia', ''),
+            codCNAE=company.get('cod_cnae', ''),
+            natJur=company.get('nat_jur', ''),
+            coop=company.get('ind_coop', 'N'),
+            op_port=company.get('ind_constr', 'N')
+        )
+        db.add(new_company)
+        db.commit()
+        db.refresh(new_company)
+        
+        return {"message": "Empresa criada com sucesso", "id": new_company.id}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao criar empresa: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao criar empresa: {str(e)}")
+
+
+@app.put("/api/companies/{company_id}")
+def update_company(
+    company_id: int,
+    company: dict,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.user]))
+):
+    """
+    Atualiza uma empresa existente
+    """
+    try:
+        db_company = db.query(models.IdeEmpregador).filter(models.IdeEmpregador.id == company_id).first()
+        if not db_company:
+            raise HTTPException(status_code=404, detail="Empresa não encontrada")
+        
+        if 'nome' in company:
+            db_company.nome = company['nome']
+        if 'razao_social' in company:
+            db_company.razao_social = company['razao_social']
+        if 'nome_fantasia' in company:
+            db_company.nome_fantasia = company['nome_fantasia']
+        if 'cod_cnae' in company:
+            db_company.codCNAE = company['cod_cnae']
+        if 'nat_jur' in company:
+            db_company.natJur = company['nat_jur']
+        if 'ind_coop' in company:
+            db_company.coop = company['ind_coop']
+        if 'ind_constr' in company:
+            db_company.op_port = company['ind_constr']
+        
+        db.commit()
+        return {"message": "Empresa atualizada com sucesso"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao atualizar empresa: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao atualizar empresa: {str(e)}")
+
+
+@app.delete("/api/companies/{company_id}")
+def delete_company(
+    company_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin]))
+):
+    """
+    Remove uma empresa
+    """
+    try:
+        db_company = db.query(models.IdeEmpregador).filter(models.IdeEmpregador.id == company_id).first()
+        if not db_company:
+            raise HTTPException(status_code=404, detail="Empresa não encontrada")
+        
+        db.delete(db_company)
+        db.commit()
+        return {"message": "Empresa removida com sucesso"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao remover empresa: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao remover empresa: {str(e)}")
+
+
+# ==================== EMPLOYEES ====================
+
+@app.get("/api/employees")
+def get_employees(
+    company_id: int = None,
+    page: int = 1,
+    per_page: int = 100,
+    search: str = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Lista funcionários de uma empresa específica
+    """
+    try:
+        query = db.query(models.IdeTrab)
+        
+        # FILTRAR POR EMPRESA!
+        if company_id:
+            query = query.filter(models.IdeTrab.company_id == company_id)
+        
+        if search:
+            search_term = f"%{search}%"
+            query = query.filter(models.IdeTrab.cpfTrab.like(search_term))
+        
+        total = query.count()
+        employees = query.offset((page - 1) * per_page).limit(per_page).all()
+        
+        return {
+            "items": [
+                {
+                    "id": e.id,
+                    "cpf": e.cpfTrab,
+                    "nome": e.observacao or '',
+                    "data_nascimento": e.data_nascimento or '',
+                    "has_installment": e.has_installment or False,
+                    "installment_type": e.installment_type or '',
+                    "num_installments": e.num_installments or 0
+                } for e in employees
+            ],
+            "total": total,
+            "page": page,
+            "per_page": per_page
+        }
+    except Exception as e:
+        logging.error(f"Erro ao buscar funcionários: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao buscar funcionários: {str(e)}")
+
+
+@app.post("/api/employees")
+def create_employee(
+    employee: dict,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.user]))
+):
+    """
+    Cria um novo funcionário NA EMPRESA
+    """
+    try:
+        cpf = employee.get('cpf', '').replace('.', '').replace('-', '')
+        company_id = employee.get('company_id')
+        
+        if not company_id:
+            raise HTTPException(status_code=400, detail="company_id é obrigatório")
+        
+        # Verificar se CPF já existe NESTA EMPRESA
+        existing = db.query(models.IdeTrab).filter(
+            models.IdeTrab.cpfTrab == cpf,
+            models.IdeTrab.company_id == company_id
+        ).first()
+        if existing:
+            raise HTTPException(status_code=400, detail="CPF já cadastrado nesta empresa")
+        
+        new_employee = models.IdeTrab(
+            cpfTrab=cpf,
+            observacao=employee.get('nome', ''),
+            company_id=company_id,
+            data_nascimento=employee.get('data_nascimento', '')
+        )
+        db.add(new_employee)
+        db.commit()
+        db.refresh(new_employee)
+        
+        return {"message": "Funcionário criado com sucesso", "id": new_employee.id}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao criar funcionário: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao criar funcionário: {str(e)}")
+
+
+@app.put("/api/employees/{employee_id}")
+def update_employee(
+    employee_id: int,
+    employee: dict,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.user]))
+):
+    """
+    Atualiza um funcionário existente
+    """
+    try:
+        db_employee = db.query(models.IdeTrab).filter(models.IdeTrab.id == employee_id).first()
+        if not db_employee:
+            raise HTTPException(status_code=404, detail="Funcionário não encontrado")
+        
+        if 'nome' in employee:
+            db_employee.observacao = employee['nome']
+        if 'data_nascimento' in employee:
+            db_employee.data_nascimento = employee['data_nascimento']
+        
+        db.commit()
+        return {"message": "Funcionário atualizado com sucesso"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao atualizar funcionário: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao atualizar funcionário: {str(e)}")
+
+
+@app.delete("/api/employees/{employee_id}")
+def delete_employee(
+    employee_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin]))
+):
+    """
+    Remove um funcionário
+    """
+    try:
+        db_employee = db.query(models.IdeTrab).filter(models.IdeTrab.id == employee_id).first()
+        if not db_employee:
+            raise HTTPException(status_code=404, detail="Funcionário não encontrado")
+        
+        db.delete(db_employee)
+        db.commit()
+        return {"message": "Funcionário removido com sucesso"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao remover funcionário: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao remover funcionário: {str(e)}")
+
+
+@app.get("/api/employees/{employee_id}")
+def get_employee_by_id(
+    employee_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Busca um funcionário por ID
+    """
+    try:
+        employee = db.query(models.IdeTrab).filter(models.IdeTrab.id == employee_id).first()
+        if not employee:
+            raise HTTPException(status_code=404, detail="Funcionário não encontrado")
+        
+        return {
+            "id": employee.id,
+            "cpf": employee.cpfTrab,
+            "nome": employee.observacao or '',
+            "data_nascimento": employee.data_nascimento or '',
+            "has_installment": employee.has_installment or False,
+            "installment_type": employee.installment_type or '',
+            "num_installments": employee.num_installments or 0
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao buscar funcionário: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao buscar funcionário: {str(e)}")
+
+
+@app.get("/api/companies/{company_id}")
+def get_company_by_id(
+    company_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Busca uma empresa por ID
+    """
+    try:
+        company = db.query(models.IdeEmpregador).filter(models.IdeEmpregador.id == company_id).first()
+        if not company:
+            raise HTTPException(status_code=404, detail="Empresa não encontrada")
+        
+        return {
+            "id": company.id,
+            "cnpj": company.nrinsc,
+            "nome": company.nome or company.nome_fantasia or company.razao_social or '',
+            "razao_social": company.razao_social or '',
+            "nome_fantasia": company.nome_fantasia or '',
+            "cod_cnae": company.codCNAE or '',
+            "nat_jur": company.natJur or ''
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao buscar empresa: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao buscar empresa: {str(e)}")
+
+
+# ==================== RASCUNHOS S-2500 (MongoDB) ====================
+
+@app.get("/api/s2500/drafts")
+def get_s2500_drafts(
+    company_id: int = None,
+    employee_id: int = None,
+    cpf: str = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Lista rascunhos de S-2500 do MongoDB
+    Filtra por company_id E/OU cpf para garantir isolamento por empresa
+    """
+    try:
+        from mongodb_config import get_sync_db
+        mongo_db = get_sync_db()
+        
+        if mongo_db is None:
+            return {"drafts": [], "total": 0}
+        
+        collection = mongo_db.s2500_drafts
+        
+        # Construir filtro
+        query = {}
+        if company_id:
+            query["company_id"] = company_id
+        if employee_id:
+            query["employee_id"] = employee_id
+        if cpf:
+            cpf_clean = cpf.replace(".", "").replace("-", "")
+            query["cpfTrab"] = cpf_clean
+        
+        # Buscar ordenado por data desc
+        drafts = list(collection.find(query).sort("createdAt", -1).limit(100))
+        
+        # Converter ObjectId para string
+        for d in drafts:
+            d["id"] = str(d["_id"])
+            del d["_id"]
+        
+        return {"drafts": drafts, "total": len(drafts)}
+    except Exception as e:
+        logging.error(f"Erro ao buscar rascunhos: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao buscar rascunhos: {str(e)}")
+
+
+@app.post("/api/s2500/draft")
+def save_s2500_draft(
+    draft_data: dict,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Salva um rascunho de S-2500 no MongoDB
+    OBRIGATÓRIO: company_id e employee_id para garantir unicidade por empresa/funcionário
+    """
+    try:
+        from mongodb_config import get_sync_db
+        from datetime import datetime
+        from bson import ObjectId
+        
+        mongo_db = get_sync_db()
+        if mongo_db is None:
+            raise HTTPException(status_code=500, detail="MongoDB não disponível")
+        
+        collection = mongo_db.s2500_drafts
+        
+        company_id = draft_data.get("company_id")
+        employee_id = draft_data.get("employee_id")
+        form_data = draft_data.get("formData", {})
+        
+        # Extrair CPF do trabalhador do formData
+        cpf_trab = form_data.get("ideTrab", {}).get("cpfTrab", "").replace(".", "").replace("-", "")
+        nr_proc_trab = form_data.get("infoProcesso", {}).get("nrProcTrab", "")
+        
+        # Preparar documento
+        doc = {
+            "company_id": company_id,
+            "employee_id": employee_id,
+            "cpfTrab": cpf_trab,
+            "nrProcTrab": nr_proc_trab,
+            "formData": form_data,
+            "xmlContent": draft_data.get("xmlContent"),
+            "status": draft_data.get("status", "draft"),
+            "createdAt": datetime.utcnow(),
+            "updatedAt": datetime.utcnow(),
+            "createdBy": current_user.username,
+            "periodos": len(form_data.get("infoBaseTrib", {}).get("periodos", []))
+        }
+        
+        # Se já existe rascunho para esta empresa+funcionário+processo, atualizar
+        existing_query = {
+            "company_id": company_id,
+            "employee_id": employee_id
+        }
+        if nr_proc_trab:
+            existing_query["nrProcTrab"] = nr_proc_trab
+        
+        existing = collection.find_one(existing_query)
+        
+        if existing:
+            # Atualizar existente
+            doc["createdAt"] = existing.get("createdAt", datetime.utcnow())
+            collection.update_one({"_id": existing["_id"]}, {"$set": doc})
+            draft_id = str(existing["_id"])
+            logging.info(f"Rascunho S-2500 atualizado: {draft_id}")
+        else:
+            # Criar novo
+            result = collection.insert_one(doc)
+            draft_id = str(result.inserted_id)
+            logging.info(f"Rascunho S-2500 criado: {draft_id}")
+        
+        return {"success": True, "id": draft_id, "message": "Rascunho salvo com sucesso"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao salvar rascunho: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao salvar rascunho: {str(e)}")
+
+
+@app.get("/api/s2500/draft/{draft_id}")
+def get_s2500_draft(
+    draft_id: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Busca um rascunho específico de S-2500
+    """
+    try:
+        from mongodb_config import get_sync_db
+        from bson import ObjectId
+        
+        mongo_db = get_sync_db()
+        if mongo_db is None:
+            raise HTTPException(status_code=500, detail="MongoDB não disponível")
+        
+        collection = mongo_db.s2500_drafts
+        
+        try:
+            draft = collection.find_one({"_id": ObjectId(draft_id)})
+        except:
+            raise HTTPException(status_code=400, detail="ID de rascunho inválido")
+        
+        if not draft:
+            raise HTTPException(status_code=404, detail="Rascunho não encontrado")
+        
+        draft["id"] = str(draft["_id"])
+        del draft["_id"]
+        
+        return draft
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao buscar rascunho: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao buscar rascunho: {str(e)}")
+
+
+@app.delete("/api/s2500/draft/{draft_id}")
+def delete_s2500_draft(
+    draft_id: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Remove um rascunho de S-2500
+    """
+    try:
+        from mongodb_config import get_sync_db
+        from bson import ObjectId
+        
+        mongo_db = get_sync_db()
+        if mongo_db is None:
+            raise HTTPException(status_code=500, detail="MongoDB não disponível")
+        
+        collection = mongo_db.s2500_drafts
+        
+        result = collection.delete_one({"_id": ObjectId(draft_id)})
+        
+        if result.deleted_count == 0:
+            raise HTTPException(status_code=404, detail="Rascunho não encontrado")
+        
+        return {"success": True, "message": "Rascunho removido com sucesso"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao remover rascunho: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao remover rascunho: {str(e)}")
+
+
+@app.get("/api/serpro/cpf/{cpf}")
+async def consultar_cpf_serpro(
+    cpf: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Consulta CPF no SERPRO - RETORNA NOME REAL
+    """
+    try:
+        from services.serpro_service import SerpoCPFService
+        from mongodb_config import get_sync_db
+        from datetime import datetime, timedelta
+        
+        cpf_clean = "".join(c for c in cpf if c.isdigit())
+        
+        # Tentar cache primeiro (sync)
+        mongo_db = get_sync_db()
+        if mongo_db is not None:
+            try:
+                cache_collection = mongo_db.serpro_cpf_cache
+                cached = cache_collection.find_one({
+                    "cpf": cpf_clean,
+                    "expires_at": {"$gt": datetime.utcnow()}
+                })
+                if cached and cached.get("data"):
+                    logging.info(f"SERPRO CPF {cpf_clean}: CACHE HIT")
+                    data = cached["data"]
+                    return {
+                        "cpf": data.get("ni", cpf_clean),
+                        "nome": data.get("nome", ""),
+                        "data_nascimento": data.get("nascimento", ""),
+                        "situacao": data.get("situacao", {}).get("descricao", ""),
+                        "from_cache": True
+                    }
+            except Exception as cache_err:
+                logging.warning(f"Cache error: {cache_err}")
+        
+        # Consulta SERPRO
+        logging.info(f"SERPRO CPF {cpf_clean}: CONSULTANDO API...")
+        service = SerpoCPFService()
+        data = await service.query(cpf)
+        
+        # Salvar no cache (90 dias)
+        if mongo_db is not None:
+            try:
+                cache_collection = mongo_db.serpro_cpf_cache
+                cache_collection.update_one(
+                    {"cpf": cpf_clean},
+                    {
+                        "$set": {
+                            "cpf": cpf_clean,
+                            "data": data,
+                            "cached_at": datetime.utcnow(),
+                            "expires_at": datetime.utcnow() + timedelta(days=90),
+                            "cached_by": current_user.username
+                        }
+                    },
+                    upsert=True
+                )
+                logging.info(f"SERPRO CPF {cpf_clean}: SALVO NO CACHE")
+            except Exception as cache_err:
+                logging.warning(f"Erro ao salvar cache: {cache_err}")
+        
+        return {
+            "cpf": data.get("ni", cpf),
+            "nome": data.get("nome", ""),
+            "data_nascimento": data.get("nascimento", ""),
+            "situacao": data.get("situacao", {}).get("descricao", ""),
+            "from_cache": False
+        }
+    except Exception as e:
+        logging.error(f"Erro ao consultar CPF no SERPRO: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro SERPRO: {str(e)}")
+
+
+@app.get("/api/serpro/cnpj/{cnpj}")
+async def consultar_cnpj_serpro(
+    cnpj: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Consulta CNPJ no SERPRO com cache MongoDB (síncrono)
+    """
+    try:
+        from services.serpro_service import SerpoCNPJService
+        from mongodb_config import get_sync_db
+        from datetime import datetime, timedelta
+        
+        cnpj_clean = "".join(c for c in cnpj if c.isdigit())
+        
+        # Tentar buscar do cache primeiro (síncrono com pymongo)
+        mongo_db = get_sync_db()
+        if mongo_db is not None:
+            try:
+                cache_collection = mongo_db.serpro_cache
+                cached = cache_collection.find_one({
+                    "cnpj": cnpj_clean,
+                    "expires_at": {"$gt": datetime.utcnow()}
+                })
+                if cached and cached.get("data"):
+                    logging.info(f"SERPRO CNPJ {cnpj_clean}: CACHE HIT")
+                    data = cached["data"]
+                    endereco = data.get("endereco", {})
+                    return {
+                        "cnpj": data.get("ni", ""),
+                        "razao_social": data.get("nomeEmpresarial", ""),
+                        "nome_fantasia": data.get("nomeFantasia", ""),
+                        "cod_cnae": data.get("cnaePrincipal", {}).get("codigo", ""),
+                        "nat_jur": data.get("naturezaJuridica", {}).get("codigo", ""),
+                        "situacao": data.get("situacaoCadastral", {}).get("descricao", ""),
+                        "logradouro": (endereco.get("tipoLogradouro", "") + " " + endereco.get("logradouro", "")).strip(),
+                        "numero": endereco.get("numero", ""),
+                        "complemento": endereco.get("complemento", ""),
+                        "bairro": endereco.get("bairro", ""),
+                        "cidade": endereco.get("municipio", {}).get("descricao", ""),
+                        "uf": endereco.get("uf", ""),
+                        "cep": endereco.get("cep", ""),
+                        "from_cache": True
+                    }
+            except Exception as cache_err:
+                logging.warning(f"Cache error: {cache_err}")
+        
+        # Não tem cache, consulta SERPRO
+        logging.info(f"SERPRO CNPJ {cnpj_clean}: CONSULTANDO API...")
+        service = SerpoCNPJService()
+        data = await service.query_basica(cnpj)
+        
+        # Salvar no cache (90 dias)
+        if mongo_db is not None:
+            try:
+                cache_collection = mongo_db.serpro_cache
+                cache_collection.update_one(
+                    {"cnpj": cnpj_clean},
+                    {
+                        "$set": {
+                            "cnpj": cnpj_clean,
+                            "data": data,
+                            "cached_at": datetime.utcnow(),
+                            "expires_at": datetime.utcnow() + timedelta(days=90),
+                            "cached_by": current_user.username
+                        }
+                    },
+                    upsert=True
+                )
+                logging.info(f"SERPRO CNPJ {cnpj_clean}: SALVO NO CACHE")
+            except Exception as cache_err:
+                logging.warning(f"Erro ao salvar cache: {cache_err}")
+        
+        # Extrair endereço
+        endereco = data.get("endereco", {})
+        
+        return {
+            "cnpj": data.get("ni", ""),
+            "razao_social": data.get("nomeEmpresarial", ""),
+            "nome_fantasia": data.get("nomeFantasia", ""),
+            "cod_cnae": data.get("cnaePrincipal", {}).get("codigo", ""),
+            "nat_jur": data.get("naturezaJuridica", {}).get("codigo", ""),
+            "situacao": data.get("situacaoCadastral", {}).get("descricao", ""),
+            "logradouro": (endereco.get("tipoLogradouro", "") + " " + endereco.get("logradouro", "")).strip(),
+            "numero": endereco.get("numero", ""),
+            "complemento": endereco.get("complemento", ""),
+            "bairro": endereco.get("bairro", ""),
+            "cidade": endereco.get("municipio", {}).get("descricao", ""),
+            "uf": endereco.get("uf", ""),
+            "cep": endereco.get("cep", ""),
+            "from_cache": False
+        }
+    except Exception as e:
+        logging.error(f"Erro ao consultar SERPRO: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao consultar SERPRO: {str(e)}")
+
+
+@app.post("/api/companies/from-serpro/{cnpj}")
+async def criar_empresa_serpro(
+    cnpj: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.user]))
+):
+    """
+    Cria ou atualiza empresa usando dados do SERPRO
+    """
+    try:
+        from services.serpro_service import SerpoCNPJService
+        service = SerpoCNPJService()
+        data = await service.query_basica(cnpj)
+        
+        cnpj_clean = "".join(c for c in cnpj if c.isdigit())
+        
+        # Verificar se já existe
+        existing = db.query(models.IdeEmpregador).filter(
+            models.IdeEmpregador.nrinsc.like(f"%{cnpj_clean}%")
+        ).first()
+        
+        if existing:
+            # Atualizar dados existentes
+            existing.razao_social = data.get("nomeEmpresarial", "")
+            existing.nome_fantasia = data.get("nomeFantasia", "")
+            if data.get("cnaePrincipal", {}).get("codigo"):
+                existing.codCNAE = data.get("cnaePrincipal", {}).get("codigo", "")
+            if data.get("naturezaJuridica", {}).get("codigo"):
+                existing.natJur = data.get("naturezaJuridica", {}).get("codigo", "")
+            db.commit()
+            return {"message": "Empresa atualizada com dados do SERPRO", "id": existing.id}
+        else:
+            # Criar nova
+            new_company = models.IdeEmpregador(
+                tplnsc=1,
+                nrinsc=cnpj_clean,
+                razao_social=data.get("nomeEmpresarial", ""),
+                nome_fantasia=data.get("nomeFantasia", ""),
+                codCNAE=data.get("cnaePrincipal", {}).get("codigo", ""),
+                natJur=data.get("naturezaJuridica", {}).get("codigo", "")
+            )
+            db.add(new_company)
+            db.commit()
+            db.refresh(new_company)
+            return {"message": "Empresa criada com dados do SERPRO", "id": new_company.id}
+    except Exception as e:
+        logging.error(f"Erro ao criar empresa via SERPRO: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao criar empresa via SERPRO: {str(e)}")
 
 
 @app.get("/api/processes")
@@ -2594,7 +3369,7 @@ async def baixar_retorno_s5501_automatico(
             )
         
         # Descriptografar senha do certificado
-        from .esocial.certificate_manager import CertificateManager
+        from esocial.certificate_manager import CertificateManager
         try:
             senha_certificado = CertificateManager.decrypt_password(certificado.senha_encrypted)
         except:
@@ -3472,7 +4247,7 @@ def listar_cnae(
         query = query.filter(models.Cnae.codfpas == codfpas)
     
     total = query.count()
-    registros = query.order_by(models.Cnae.codcnae, models.Cnae.dtinicio.desc()).offset(skip).limit(limit).all()
+    registros = query.order_by(models.Cnae.codcnae, models.Cnae.cod_terc).offset(skip).limit(limit).all()
     
     return {
         "total": total,
@@ -3486,32 +4261,28 @@ def listar_cnae(
                 "cod_terc": r.cod_terc,
                 "op_simples": r.op_simples,
                 "mei": r.mei,
-                "tipo": r.tipo,
-                "dtinicio": r.dtinicio.isoformat() if r.dtinicio else None,
-                "dtfim": r.dtfim.isoformat() if r.dtfim else None
+                "tipo": r.tipo
             }
             for r in registros
         ]
     }
 
 
-@app.get("/tabelas/cnae/historico/{codcnae}/{codfpas}/{cod_terc}")
+@app.get("/tabelas/cnae/historico/{codcnae}")
 def historico_cnae(
     codcnae: str,
-    codfpas: str,
-    cod_terc: str,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Consultar histórico de alterações de um CNAE específico.
-    Retorna todos os registros (ativos e inativos).
+    Consultar detalhes de um CNAE específico.
     """
     registros = db.query(models.Cnae).filter(
-        models.Cnae.codcnae == codcnae,
-        models.Cnae.codfpas == codfpas,
-        models.Cnae.cod_terc == cod_terc
-    ).order_by(models.Cnae.dtinicio.desc()).all()
+        models.Cnae.codcnae == codcnae
+    ).all()
+    
+    if not registros:
+        raise HTTPException(status_code=404, detail="CNAE não encontrado")
     
     return {
         "total": len(registros),
@@ -3525,9 +4296,7 @@ def historico_cnae(
                 "cod_terc": r.cod_terc,
                 "op_simples": r.op_simples,
                 "mei": r.mei,
-                "tipo": r.tipo,
-                "dtinicio": r.dtinicio.isoformat() if r.dtinicio else None,
-                "dtfim": r.dtfim.isoformat() if r.dtfim else None
+                "tipo": r.tipo
             }
             for r in registros
         ]
@@ -3545,49 +4314,35 @@ def criar_cnae(
     Registra log permanente da operação.
     """
     # Verificar campos obrigatórios
-    required_fields = ['codcnae', 'codfpas', 'cod_terc', 'rat', 'dtinicio']
+    required_fields = ['codcnae', 'codfpas', 'cod_terc']
     for field in required_fields:
         if field not in data or not data[field]:
             raise HTTPException(status_code=400, detail=f"Campo '{field}' é obrigatório")
     
-    # Verificar se já existe registro ativo com mesma chave
+    # Verificar se já existe registro com mesma chave
     existing = db.query(models.Cnae).filter(
         models.Cnae.codcnae == data['codcnae'],
         models.Cnae.codfpas == data['codfpas'],
-        models.Cnae.cod_terc == data['cod_terc'],
-        (models.Cnae.dtfim.is_(None)) | (models.Cnae.dtfim >= date.today())
+        models.Cnae.cod_terc == data['cod_terc']
     ).first()
     
     if existing:
         raise HTTPException(
             status_code=400, 
-            detail=f"Já existe registro CNAE ativo com chave {data['codcnae']}/{data['codfpas']}/{data['cod_terc']}"
+            detail=f"Já existe registro CNAE com chave {data['codcnae']}/{data['codfpas']}/{data['cod_terc']}"
         )
     
-    # Converter dtinicio para date
-    try:
-        dtinicio = datetime.strptime(data['dtinicio'], "%Y-%m-%d").date()
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Formato de data inválido. Use YYYY-MM-DD")
-    
     # Criar novo registro
-    # Para o campo 'tipo': se for string vazia ou 'Outros', salvar como NULL
-    tipo_value = data.get('tipo')
-    if tipo_value == '' or tipo_value == 'Outros':
-        tipo_value = None
-    
     novo_cnae = models.Cnae(
         codcnae=data['codcnae'],
         cnae_org=data.get('cnae_org'),
         codfpas=data['codfpas'],
-        rat=data['rat'],
+        rat=data.get('rat'),
         descr_ativ=data.get('descr_ativ'),
         cod_terc=data['cod_terc'],
         op_simples=data.get('op_simples'),
         mei=data.get('mei'),
-        tipo=tipo_value,
-        dtinicio=dtinicio,
-        dtfim=None
+        tipo=data.get('tipo')
     )
     db.add(novo_cnae)
     
@@ -3595,7 +4350,7 @@ def criar_cnae(
     log_entry = models.UserLog(
         username=current_user.username,
         action="cnae_create",
-        description=f"CNAE criado: {data['codcnae']}/{data['codfpas']}/{data['cod_terc']} - RAT: {data['rat']} - Início: {data['dtinicio']}",
+        description=f"CNAE criado: {data['codcnae']}/{data['codfpas']}/{data['cod_terc']} - RAT: {data.get('rat')}",
         is_permanent=True
     )
     db.add(log_entry)
@@ -3616,30 +4371,17 @@ def alterar_cnae(
 ):
     """
     Alterar registro CNAE existente.
-    - Define dtfim do registro atual como dia anterior à nova dtinicio
-    - Cria novo registro com os novos dados
-    - Registra log permanente da operação
+    Registra log permanente da operação.
     """
-    # Verificar campos obrigatórios
-    if 'dtinicio' not in data or not data['dtinicio']:
-        raise HTTPException(status_code=400, detail="Campo 'dtinicio' é obrigatório para alteração")
-    
-    # Converter dtinicio para date
-    try:
-        nova_dtinicio = datetime.strptime(data['dtinicio'], "%Y-%m-%d").date()
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Formato de data inválido. Use YYYY-MM-DD")
-    
-    # Buscar registro atual ativo
+    # Buscar registro atual
     registro_atual = db.query(models.Cnae).filter(
         models.Cnae.codcnae == codcnae,
         models.Cnae.codfpas == codfpas,
-        models.Cnae.cod_terc == cod_terc,
-        (models.Cnae.dtfim.is_(None)) | (models.Cnae.dtfim >= date.today())
+        models.Cnae.cod_terc == cod_terc
     ).first()
     
     if not registro_atual:
-        raise HTTPException(status_code=404, detail="Registro CNAE não encontrado ou já inativo")
+        raise HTTPException(status_code=404, detail="Registro CNAE não encontrado")
     
     # Guardar valores antigos para log
     valores_antigos = {
@@ -3650,29 +4392,19 @@ def alterar_cnae(
         "tipo": registro_atual.tipo
     }
     
-    # Definir dtfim do registro atual como dia anterior à nova dtinicio
-    registro_atual.dtfim = nova_dtinicio - timedelta(days=1)
-    
-    # Para o campo 'tipo': se for string vazia ou 'Outros', salvar como NULL
-    tipo_value = data.get('tipo', registro_atual.tipo)
-    if tipo_value == '' or tipo_value == 'Outros':
-        tipo_value = None
-    
-    # Criar novo registro com os novos dados
-    novo_cnae = models.Cnae(
-        codcnae=codcnae,
-        cnae_org=data.get('cnae_org', registro_atual.cnae_org),
-        codfpas=codfpas,
-        rat=data.get('rat', registro_atual.rat),
-        descr_ativ=data.get('descr_ativ', registro_atual.descr_ativ),
-        cod_terc=cod_terc,
-        op_simples=data.get('op_simples', registro_atual.op_simples),
-        mei=data.get('mei', registro_atual.mei),
-        tipo=tipo_value,
-        dtinicio=nova_dtinicio,
-        dtfim=None
-    )
-    db.add(novo_cnae)
+    # Atualizar registro
+    if 'cnae_org' in data:
+        registro_atual.cnae_org = data['cnae_org']
+    if 'rat' in data:
+        registro_atual.rat = data['rat']
+    if 'descr_ativ' in data:
+        registro_atual.descr_ativ = data['descr_ativ']
+    if 'op_simples' in data:
+        registro_atual.op_simples = data['op_simples']
+    if 'mei' in data:
+        registro_atual.mei = data['mei']
+    if 'tipo' in data:
+        registro_atual.tipo = data['tipo']
     
     # Preparar descrição das mudanças
     mudancas = []
@@ -3684,7 +4416,7 @@ def alterar_cnae(
     log_entry = models.UserLog(
         username=current_user.username,
         action="cnae_update",
-        description=f"CNAE alterado: {codcnae}/{codfpas}/{cod_terc} - Nova vigência: {data['dtinicio']} - Alterações: {'; '.join(mudancas) if mudancas else 'nenhuma'}",
+        description=f"CNAE alterado: {codcnae}/{codfpas}/{cod_terc} - Alterações: {'; '.join(mudancas) if mudancas else 'nenhuma'}",
         is_permanent=True
     )
     db.add(log_entry)
@@ -3707,7 +4439,6 @@ def listar_fpas(
 ):
     """
     Listar registros da tabela FPAS com filtros opcionais.
-    Retorna todos os registros (ativos e histórico).
     """
     query = db.query(models.Fpas)
     
@@ -3718,12 +4449,10 @@ def listar_fpas(
         query = query.filter(models.Fpas.tipo_contribuicao.ilike(f"%{tipo_contribuicao}%"))
     
     total = query.count()
-    # Ordenar por: FPAS, Coop (N antes de S), CCP (N antes de S), Agro (N antes de S), Cód.Receita
     registros = query.order_by(
         models.Fpas.codfpas,
-        models.Fpas.coop.asc(),   # N vem antes de S alfabeticamente
-        models.Fpas.ccp.asc(),    # N vem antes de S alfabeticamente
-        models.Fpas.agro.asc(),   # N vem antes de S alfabeticamente
+        models.Fpas.coop.asc(),
+        models.Fpas.agro.asc(),
         models.Fpas.cod_receita
     ).offset(skip).limit(limit).all()
     
@@ -3740,10 +4469,10 @@ def listar_fpas(
                 "ini_per": r.ini_per.isoformat() if r.ini_per else None,
                 "fim_per": r.fim_per.isoformat() if r.fim_per else None,
                 "coop": r.coop,
-                "ccp": r.ccp,
-                "agro": r.agro,
-                "dtinicio": r.dtinicio.isoformat() if r.dtinicio else None,
-                "dtfim": r.dtfim.isoformat() if r.dtfim else None
+                "op_port": r.op_port,
+                "se_pf": r.se_pf,
+                "pj": r.pj,
+                "agro": r.agro
             }
             for r in registros
         ]
@@ -3757,8 +4486,7 @@ def historico_fpas(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Consultar histórico de um registro FPAS específico.
-    Como FPAS usa id autoincrement, retorna apenas o registro solicitado.
+    Consultar detalhes de um registro FPAS específico.
     """
     registro = db.query(models.Fpas).filter(models.Fpas.id == id).first()
     
@@ -3775,10 +4503,10 @@ def historico_fpas(
         "ini_per": registro.ini_per.isoformat() if registro.ini_per else None,
         "fim_per": registro.fim_per.isoformat() if registro.fim_per else None,
         "coop": registro.coop,
-        "ccp": registro.ccp,
-        "agro": registro.agro,
-        "dtinicio": registro.dtinicio.isoformat() if registro.dtinicio else None,
-        "dtfim": registro.dtfim.isoformat() if registro.dtfim else None
+        "op_port": registro.op_port,
+        "se_pf": registro.se_pf,
+        "pj": registro.pj,
+        "agro": registro.agro
     }
 
 
@@ -3793,14 +4521,13 @@ def criar_fpas(
     Registra log permanente da operação.
     """
     # Verificar campos obrigatórios
-    required_fields = ['codfpas', 'tipo_contribuicao', 'percentual', 'cod_receita', 'coop', 'ccp', 'agro', 'dtinicio']
+    required_fields = ['codfpas', 'tipo_contribuicao', 'percentual', 'cod_receita']
     for field in required_fields:
         if field not in data or data[field] is None:
             raise HTTPException(status_code=400, detail=f"Campo '{field}' é obrigatório")
     
     # Converter datas
     try:
-        dtinicio = datetime.strptime(data['dtinicio'], "%Y-%m-%d").date()
         ini_per = datetime.strptime(data['ini_per'], "%Y-%m-%d").date() if data.get('ini_per') else None
         fim_per = datetime.strptime(data['fim_per'], "%Y-%m-%d").date() if data.get('fim_per') else None
     except ValueError:
@@ -3815,11 +4542,11 @@ def criar_fpas(
         cod_terc=data.get('cod_terc'),
         ini_per=ini_per,
         fim_per=fim_per,
-        coop=data['coop'],
-        ccp=data['ccp'],
-        agro=data['agro'],
-        dtinicio=dtinicio,
-        dtfim=None
+        coop=data.get('coop'),
+        op_port=data.get('op_port'),
+        se_pf=data.get('se_pf'),
+        pj=data.get('pj'),
+        agro=data.get('agro')
     )
     db.add(novo_fpas)
     
@@ -3827,7 +4554,7 @@ def criar_fpas(
     log_entry = models.UserLog(
         username=current_user.username,
         action="fpas_create",
-        description=f"FPAS criado: {data['codfpas']} - {data['tipo_contribuicao']} - Percentual: {data['percentual']} - Início: {data['dtinicio']}",
+        description=f"FPAS criado: {data['codfpas']} - {data['tipo_contribuicao']} - Percentual: {data['percentual']}",
         is_permanent=True
     )
     db.add(log_entry)
@@ -3847,17 +4574,10 @@ def alterar_fpas(
 ):
     """
     Alterar registro FPAS existente.
-    - Define dtfim do registro atual como dia anterior à nova dtinicio
-    - Cria novo registro com os novos dados
-    - Registra log permanente da operação
+    Registra log permanente da operação.
     """
-    # Verificar campo obrigatório
-    if 'dtinicio' not in data or not data['dtinicio']:
-        raise HTTPException(status_code=400, detail="Campo 'dtinicio' é obrigatório para alteração")
-    
-    # Converter dtinicio para date
+    # Converter datas
     try:
-        nova_dtinicio = datetime.strptime(data['dtinicio'], "%Y-%m-%d").date()
         ini_per = datetime.strptime(data['ini_per'], "%Y-%m-%d").date() if data.get('ini_per') else None
         fim_per = datetime.strptime(data['fim_per'], "%Y-%m-%d").date() if data.get('fim_per') else None
     except ValueError:
@@ -3865,12 +4585,11 @@ def alterar_fpas(
     
     # Buscar registro atual
     registro_atual = db.query(models.Fpas).filter(
-        models.Fpas.id == id,
-        (models.Fpas.dtfim.is_(None)) | (models.Fpas.dtfim >= date.today())
+        models.Fpas.id == id
     ).first()
     
     if not registro_atual:
-        raise HTTPException(status_code=404, detail="Registro FPAS não encontrado ou já inativo")
+        raise HTTPException(status_code=404, detail="Registro FPAS não encontrado")
     
     # Guardar valores antigos para log
     valores_antigos = {
@@ -3880,25 +4599,31 @@ def alterar_fpas(
         "tipo_contribuicao": registro_atual.tipo_contribuicao
     }
     
-    # Definir dtfim do registro atual como dia anterior à nova dtinicio
-    registro_atual.dtfim = nova_dtinicio - timedelta(days=1)
-    
-    # Criar novo registro com os novos dados
-    novo_fpas = models.Fpas(
-        codfpas=data.get('codfpas', registro_atual.codfpas),
-        tipo_contribuicao=data.get('tipo_contribuicao', registro_atual.tipo_contribuicao),
-        percentual=data.get('percentual', registro_atual.percentual),
-        cod_receita=data.get('cod_receita', registro_atual.cod_receita),
-        cod_terc=data.get('cod_terc', registro_atual.cod_terc),
-        ini_per=ini_per if 'ini_per' in data else registro_atual.ini_per,
-        fim_per=fim_per if 'fim_per' in data else registro_atual.fim_per,
-        coop=data.get('coop', registro_atual.coop),
-        ccp=data.get('ccp', registro_atual.ccp),
-        agro=data.get('agro', registro_atual.agro),
-        dtinicio=nova_dtinicio,
-        dtfim=None
-    )
-    db.add(novo_fpas)
+    # Atualizar registro
+    if 'codfpas' in data:
+        registro_atual.codfpas = data['codfpas']
+    if 'tipo_contribuicao' in data:
+        registro_atual.tipo_contribuicao = data['tipo_contribuicao']
+    if 'percentual' in data:
+        registro_atual.percentual = data['percentual']
+    if 'cod_receita' in data:
+        registro_atual.cod_receita = data['cod_receita']
+    if 'cod_terc' in data:
+        registro_atual.cod_terc = data['cod_terc']
+    if 'ini_per' in data:
+        registro_atual.ini_per = ini_per
+    if 'fim_per' in data:
+        registro_atual.fim_per = fim_per
+    if 'coop' in data:
+        registro_atual.coop = data['coop']
+    if 'op_port' in data:
+        registro_atual.op_port = data['op_port']
+    if 'se_pf' in data:
+        registro_atual.se_pf = data['se_pf']
+    if 'pj' in data:
+        registro_atual.pj = data['pj']
+    if 'agro' in data:
+        registro_atual.agro = data['agro']
     
     # Preparar descrição das mudanças
     mudancas = []
@@ -3910,15 +4635,14 @@ def alterar_fpas(
     log_entry = models.UserLog(
         username=current_user.username,
         action="fpas_update",
-        description=f"FPAS alterado: ID {id} ({registro_atual.codfpas}/{registro_atual.tipo_contribuicao}) - Nova vigência: {data['dtinicio']} - Alterações: {'; '.join(mudancas) if mudancas else 'nenhuma'}",
+        description=f"FPAS alterado: ID {id} ({registro_atual.codfpas}/{registro_atual.tipo_contribuicao}) - Alterações: {'; '.join(mudancas) if mudancas else 'nenhuma'}",
         is_permanent=True
     )
     db.add(log_entry)
     
     db.commit()
-    db.refresh(novo_fpas)
     
-    return {"message": "FPAS alterado com sucesso", "success": True, "new_id": novo_fpas.id}
+    return {"message": "FPAS alterado com sucesso", "success": True}
 
 
 # =====================================================
