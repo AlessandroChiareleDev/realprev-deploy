@@ -15,19 +15,15 @@ import Settings from './components/Settings';
 import AdminUsers from './components/AdminUsers';
 import ChangePassword from './components/ChangePassword';
 import AuditLogs from './components/AuditLogs';
+import Tabelas from './components/Tabelas';
+import Companies from './components/Companies';
+import Employees from './components/Employees';
+import WizardS2500 from './components/wizard/WizardS2500';
 
 // A component to handle protected routes
 const PrivateRoute = ({ children }) => {
   const token = localStorage.getItem('access_token');
   if (!token) return <Navigate to="/login" />;
-  
-  // Check if force_password_change is needed
-  try {
-    const forceChange = localStorage.getItem('force_password_change');
-    if (forceChange === 'true') {
-      return <Navigate to="/change-password" />;
-    }
-  } catch {}
   
   return children;
 };

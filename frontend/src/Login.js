@@ -32,11 +32,7 @@ function Login() {
 
       const data = await response.json();
       localStorage.setItem('access_token', data.access_token);
-      if (data.force_password_change) {
-        localStorage.setItem('force_password_change', 'true');
-      } else {
-        localStorage.removeItem('force_password_change');
-      }
+      localStorage.removeItem('force_password_change'); // Limpa qualquer flag antigo
       setMessage('Login successful!');
       
       // Tentar ativar modo fullscreen

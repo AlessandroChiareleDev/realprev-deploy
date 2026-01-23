@@ -4,6 +4,7 @@ sqlalchemy
 pydantic
 python-jose[cryptography]
 passlib[bcrypt]
+bcrypt<5.0
 python-multipart
 lxml
 signxml
@@ -12,3 +13,4 @@ cryptography
 zeep
 requests
 APScheduler
+python-dateutil

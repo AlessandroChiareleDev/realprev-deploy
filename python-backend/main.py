@@ -16,13 +16,12 @@ from sqlalchemy.orm import Session, joinedload, subqueryload
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 
-#import models
-from . import models
-from . import schemas
-from . import calculation_logic
-from .database import SessionLocal, engine, Base
-from .esocial.certificate_manager import CertificateManager
-from .config import ESOCIAL_AMBIENTE, JWT_SECRET_KEY, JWT_ALGORITHM, JWT_EXPIRATION_MINUTES
+import models
+import schemas
+import calculation_logic
+from database import SessionLocal, engine, Base
+from esocial.certificate_manager import CertificateManager
+from config import ESOCIAL_AMBIENTE, JWT_SECRET_KEY, JWT_ALGORITHM, JWT_EXPIRATION_MINUTES
 
 # --- Initial Setup ---
 # Create all tables
@@ -31,7 +30,7 @@ Base.metadata.create_all(bind=engine)
 app = FastAPI()
 
 # --- Scheduler S-5501 Automático ---
-from .scheduler_s5501 import iniciar_scheduler, parar_scheduler, status_scheduler
+from scheduler_s5501 import iniciar_scheduler, parar_scheduler, status_scheduler
 
 @app.on_event("startup")
 async def startup_event():
@@ -1028,7 +1027,7 @@ def calculate_preview_endpoint(
     Returns the calculated data for preview.
     """
     try:
-        from . import calculation_logic
+        import calculation_logic
         # Ensure the form data is passed correctly to the logic function
         results = calculation_logic.calculate_preview(data=request_data.form_data, params=request_data.calc_params, db=db)
         return results
@@ -1047,7 +1046,7 @@ def calculate(
     Triggers the calculation of contributions for a given CPF, with optional installment parameters.
     """
     try:
-        from . import calculation_logic
+        import calculation_logic
         calculation_logic.calculate_and_store(
             cpf,
             db,

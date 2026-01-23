@@ -8,7 +8,7 @@ from datetime import datetime, date
 from typing import Optional
 import sqlite3
 
-from . import models
+import models
 from database import SessionLocal, engine
 
  #--- Initial Setup ---

@@ -1,5 +1,20 @@
 [
   {
+    "timestamp": "2026-01-23 20:57:38",
+    "total_pendentes": 0,
+    "processos": []
+  },
+  {
+    "timestamp": "2026-01-23 20:55:59",
+    "total_pendentes": 0,
+    "processos": []
+  },
+  {
+    "timestamp": "2026-01-23 20:54:32",
+    "total_pendentes": 0,
+    "processos": []
+  },
+  {
     "timestamp": "2026-01-10 20:05:45",
     "total_pendentes": 0,
     "processos": []
@@ -470,21 +485,6 @@
   },
   {
     "timestamp": "2026-01-10 16:27:53",
-    "total_pendentes": 0,
-    "processos": []
-  },
-  {
-    "timestamp": "2026-01-10 16:27:40",
-    "total_pendentes": 0,
-    "processos": []
-  },
-  {
-    "timestamp": "2026-01-10 16:27:10",
-    "total_pendentes": 0,
-    "processos": []
-  },
-  {
-    "timestamp": "2026-01-10 16:27:06",
     "total_pendentes": 0,
     "processos": []
   }
