@@ -36,9 +36,7 @@ class IdeEmpregador(database.Base):
     natJur = Column(String, nullable=True)
     fae_id = Column(String(2), ForeignKey('fae.id'), nullable=True) # Added fae_id
     coop = Column(String(1), default='N')
-    op_port = Column(String(1), default='N')
-    se_pf = Column(String(1), default='N')
-    pj = Column(String(1), default='N')
+    ccp = Column(String(1), default='N')
     agro = Column(String(1), default='N')
     evtContProcs = relationship("EvtContProc", back_populates="ideEmpregador")
     fae = relationship("Fae", back_populates="ideEmpregadors", foreign_keys=[fae_id])
@@ -363,9 +361,15 @@ class Cnae(database.Base):
     codfpas = Column(String(3), nullable=False)
     rat = Column(DECIMAL(5, 4), nullable=False)
     descr_ativ = Column(String(200))
+    cod_terc = Column(String(4), nullable=False)  # Parte da PK
+    op_simples = Column(String(3))
+    mei = Column(String(3))
+    tipo = Column(String(40))
+    dtinicio = Column(Date, nullable=False)  # Parte da PK
+    dtfim = Column(Date)
     
     __table_args__ = (
-        PrimaryKeyConstraint('codcnae', 'codfpas', name='pk_cnae_fpas'),
+        PrimaryKeyConstraint('codcnae', 'codfpas', 'cod_terc', 'dtinicio', name='pk_cnae_fpas_terc_dtini'),
     )
 
 class Fpas(database.Base):
@@ -379,14 +383,14 @@ class Fpas(database.Base):
     ini_per = Column(Date)
     fim_per = Column(Date)
     coop = Column(String(1), nullable=False)
-    op_port = Column(String(1), nullable=False)
-    se_pf = Column(String(1), nullable=False)
-    pj = Column(String(1), nullable=False)
+    ccp = Column(String(1), nullable=False)
     agro = Column(String(1), nullable=False)
+    dtinicio = Column(Date)  # Início padrão 01/01/2013
+    dtfim = Column(Date)
 
     __table_args__ = (
         UniqueConstraint('codfpas', 'tipo_contribuicao', 'percentual', 'cod_receita', 'cod_terc', 'coop',
-                         'op_port', 'se_pf', 'pj', 'agro', name='uq_fpas_comp'),
+                         'ccp', 'agro', name='uq_fpas_comp'),
     )
 
 class Gilrat(database.Base):

@@ -17,7 +17,8 @@ export const PERMISSIONS = {
   CAN_DELETE: 'canDelete',
   CAN_CALCULATE: 'canCalculate',
   CAN_SETTINGS: 'canSettings',
-  CAN_ADMIN: 'canAdmin'
+  CAN_ADMIN: 'canAdmin',
+  CAN_TABELAS: 'canTabelas'
 };
 
 export const DEFAULT_POLICY = {
@@ -28,7 +29,8 @@ export const DEFAULT_POLICY = {
     [PERMISSIONS.CAN_DELETE]: true,
     [PERMISSIONS.CAN_CALCULATE]: true,
     [PERMISSIONS.CAN_SETTINGS]: true,
-    [PERMISSIONS.CAN_ADMIN]: true
+    [PERMISSIONS.CAN_ADMIN]: true,
+    [PERMISSIONS.CAN_TABELAS]: true
   },
   [ROLES.OPERADOR]: {
     [PERMISSIONS.CAN_SAVE]: true,
@@ -37,7 +39,8 @@ export const DEFAULT_POLICY = {
     [PERMISSIONS.CAN_DELETE]: false,
     [PERMISSIONS.CAN_CALCULATE]: true,
     [PERMISSIONS.CAN_SETTINGS]: false,
-    [PERMISSIONS.CAN_ADMIN]: false
+    [PERMISSIONS.CAN_ADMIN]: false,
+    [PERMISSIONS.CAN_TABELAS]: false
   },
   [ROLES.CONSULTA]: {
     [PERMISSIONS.CAN_SAVE]: false,
@@ -46,7 +49,8 @@ export const DEFAULT_POLICY = {
     [PERMISSIONS.CAN_DELETE]: false,
     [PERMISSIONS.CAN_CALCULATE]: false,
     [PERMISSIONS.CAN_SETTINGS]: false,
-    [PERMISSIONS.CAN_ADMIN]: false
+    [PERMISSIONS.CAN_ADMIN]: false,
+    [PERMISSIONS.CAN_TABELAS]: false
   },
   [ROLES.USER]: {
     [PERMISSIONS.CAN_SAVE]: true,
@@ -55,7 +59,8 @@ export const DEFAULT_POLICY = {
     [PERMISSIONS.CAN_DELETE]: false,
     [PERMISSIONS.CAN_CALCULATE]: true,
     [PERMISSIONS.CAN_SETTINGS]: false,
-    [PERMISSIONS.CAN_ADMIN]: false
+    [PERMISSIONS.CAN_ADMIN]: false,
+    [PERMISSIONS.CAN_TABELAS]: false
   }
 };
 

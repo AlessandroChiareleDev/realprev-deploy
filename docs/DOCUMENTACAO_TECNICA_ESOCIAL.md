@@ -1,7 +1,7 @@
 # 📚 Documentação Técnica - Sistema eSocial S-2501
 
 > **Sistema de Gestão de Tributos Decorrentes de Processo Trabalhista**  
-> Versão: 2.0 | Data: Junho 2025
+> Versão: 2.1 | Data: Janeiro 2026
 
 ---
 
@@ -219,8 +219,8 @@ Contém **42 tabelas** definidas com SQLAlchemy. Principais grupos:
 #### Tabelas de Suporte
 | Tabela | Descrição |
 |--------|-----------|
-| `cnae` | Códigos CNAE (1473 registros) |
-| `fpas` | Códigos FPAS e contribuições |
+| `cnae` | Códigos CNAE (2835 registros) - com versionamento por data |
+| `fpas` | Códigos FPAS e contribuições (129 registros) - com versionamento por data |
 | `fae` | Fator de Acidente de Trabalho (4 registros) |
 | `tipo_depen` | Tipos de dependentes (11 registros) |
 | `tabCRPrev` | Códigos de Receita Previdenciária |
@@ -312,7 +312,8 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 | Tabela | Registros |
 |--------|-----------|
-| cnae | 1473 |
+| cnae | 2835 |
+| fpas | 129 |
 | tipo_depen | 11 |
 | repos_web_service | 9 |
 | fae | 4 |
@@ -360,7 +361,111 @@ def calculate_preview(data, params, db):
     """
 ```
 
-#### 6.1.2 Função de Persistência: `calculate_and_store()`
+#### 6.1.2 Modal de Opções FPAS (Frontend)
+
+Antes de calcular, o usuário deve selecionar as características do empregador através de um modal:
+
+| Opção | Campo | Descrição |
+|-------|-------|-----------|
+| Cooperativa | `coop` | Se o empregador é uma cooperativa (afeta SESCOOP) |
+| Rural (Folha de Pagamento) | `ccp` | Contribuição sobre folha de pagamento rural (afeta SENAR) |
+| Agroindústria | `agro` | Enquadramento Decreto 1.146 |
+| Setor de Atividade | `setor` | Indústria/Construção Civil (FPAS 507) ou Serviços/Outros (FPAS 515/787) |
+
+**Visualização de Opções do CNAE:**
+
+O modal exibe uma tabela com todas as opções disponíveis para o CNAE selecionado, permitindo ao usuário verificar se as opções atendem antes de prosseguir:
+
+| Coluna | Descrição |
+|--------|-----------|
+| Código CNAE | Código formatado (ex: 4930-2/02) |
+| FPAS | Código FPAS disponível |
+| Código Terceiros | Código de terceiros |
+| Tipo | Tipo de enquadramento (Cooperativa, Rural, etc.) |
+
+> **⚠️ Informação Importante:** Se as opções não atenderem, o usuário deve acessar a Aba Tabelas para incluir a opção desejada.
+
+**Endpoint de consulta:** `GET /tabelas/cnae/opcoes/{codcnae}`
+
+**Fluxo:**
+1. Usuário clica em "Calcular"
+2. Sistema busca opções do CNAE via endpoint `/tabelas/cnae/opcoes/{codcnae}`
+3. Modal exibe tabela com opções disponíveis e aviso importante
+4. Modal exibe opções de seleção (padrão: todos "Não", Setor: "Indústria/Construção Civil")
+5. Usuário verifica opções, seleciona e confirma
+6. Sistema busca na tabela CNAE o registro correspondente ao tipo selecionado
+7. Sistema filtra tabela FPAS pelos critérios selecionados
+8. Cálculo é executado com as contribuições corretas
+
+#### 6.1.2.1 Lógica de Seleção do CNAE/FPAS
+
+A seleção do FPAS correto é feita através da coluna `tipo` da tabela CNAE:
+
+| Seleção no Modal | Valor da coluna `tipo` na tabela CNAE |
+|------------------|---------------------------------------|
+| Cooperativa = Sim | `'Cooperativa'` |
+| Rural (Folha de Pagamento) = Sim | `'Rural (Folha de Pagamento)'` |
+| Agroindústria = Sim | `'Agroindústria Dec. 1.146'` |
+| Todos = Não | `NULL` ou vazio (Padrão) |
+
+**Prioridade de seleção:**
+1. Se `coop = 'S'` → busca registro com `tipo LIKE '%Cooperativa%'`
+2. Se `ccp = 'S'` → busca registro com `tipo LIKE '%Rural (Folha de Pagamento)%'`
+3. Se `agro = 'S'` → busca registro com `tipo LIKE '%Agroind%'`
+4. Senão → busca registro com `tipo IS NULL` ou vazio (padrão)
+
+**Quando há múltiplos FPAS para o mesmo tipo:**
+
+| Tipo | Setor Selecionado | FPAS Preferido |
+|------|-------------------|----------------|
+| Padrão | Indústria/Construção Civil | 507 |
+| Padrão | Serviços/Outros | 515 |
+| Cooperativa | Indústria/Construção Civil | 507 (cooperativa de trabalho) |
+| Cooperativa | Serviços/Outros | 787 (cooperativa rural) |
+| Rural (Folha de Pagamento) | Qualquer | 787 |
+| Agroindústria | Qualquer | Conforme disponível no CNAE |
+
+**Exemplo de CNAE com múltiplos enquadramentos:**
+```
+CNAE: 1031700 (Fabricação de conservas de frutas)
+┌─────────┬──────────┬────────────────────────────┐
+│ codfpas │ cod_terc │ tipo                       │
+├─────────┼──────────┼────────────────────────────┤
+│ 507     │ 0079     │ (Padrão)                   │
+│ 787     │ 0515     │ Rural (Folha de Pagamento) │
+│ 787     │ 4099     │ Cooperativa                │
+│ 507     │ 4163     │ Cooperativa                │
+└─────────┴──────────┴────────────────────────────┘
+```
+
+**Exemplo de filtro SQL após seleção:**
+```sql
+-- Se Cooperativa = Sim e Setor = Serviços/Outros
+-- Primeiro busca CNAE com tipo='Cooperativa' e FPAS=787
+SELECT * FROM cnae 
+WHERE codcnae = '1031700' 
+  AND tipo LIKE '%Cooperativa%'
+  AND codfpas = '787'
+
+-- Depois busca contribuições na tabela FPAS
+SELECT * FROM fpas 
+WHERE codfpas = '787' 
+  AND coop = 'S'
+  AND ccp = 'N' 
+  AND agro = 'N'
+-- Retorna: Prev. Social, Salário-Educação, Incra, SESCOOP
+```
+
+#### 6.1.2.2 Exibição de FPAS e Código de Terceiros no Resultado
+
+O resultado do cálculo exibe as colunas **FPAS** e **Cód. Terceiros** para que o usuário confirme o enquadramento utilizado:
+
+| Campo | Descrição |
+|-------|-----------|
+| `codfpas` | Código FPAS utilizado no cálculo (ex: 507, 515, 787) |
+| `cod_terc` | Código de Terceiros do CNAE (ex: 0079, 0515, 4099, 4163) |
+
+#### 6.1.3 Função de Persistência: `calculate_and_store()`
 
 Calcula e salva no banco:
 
@@ -374,7 +479,7 @@ def calculate_and_store(cpf, db, has_installment, installment_type, num_installm
     """
 ```
 
-#### 6.1.3 Contribuições Calculadas
+#### 6.1.4 Contribuições Calculadas
 
 | Contribuição | Descrição | Código Receita |
 |--------------|-----------|----------------|
@@ -383,13 +488,65 @@ def calculate_and_store(cpf, db, has_installment, installment_type, num_installm
 | GILRAT | Grau de Incidência de Incapacidade | Variável |
 | Contrib. Patronal | 20% sobre remuneração | 108201 |
 | Salário-Educação | 2,5% | 115201 |
-| INCRA | 0,2% | - |
+| INCRA | 0,2% | 117651 |
 | SENAI/SENAC | 1,0% | - |
 | SESI/SESC | 1,5% | - |
 | SEBRAE | 0,6% | - |
 | SEST/SENAT | Transporte | - |
+| SESCOOP | 2,5% (apenas cooperativas) | 122551 |
 
-#### 6.1.4 Parcelamento Previdenciário
+#### 6.1.4.1 Lógica Provisória de Códigos de Receita (INSS e GILRAT)
+
+> **⚠️ SOLUÇÃO PROVISÓRIA:** Esta lógica será substituída quando a API SERPRO for adquirida.
+
+Para determinar os códigos de receita INSS e GILRAT, o sistema utiliza uma verificação baseada na **Natureza Jurídica** do empregador:
+
+**Naturezas Jurídicas Especiais:**
+- 203-8, 204-6, 205-4, 206-2, 207-0, 208-9, 209-7, 212-7, 214-3
+
+**Regra de Aplicação:**
+
+| Natureza Jurídica | Código Receita INSS | Código Receita GILRAT |
+|-------------------|---------------------|----------------------|
+| Na lista especial | `108251` | `164651` |
+| Fora da lista | `108201` (padrão) | Busca na tabela `gilrat` |
+
+**Localização no código:** `calculation_logic.py`
+```python
+# Solução provisória até ter a API SERPRO: verificar natureza jurídica para códigos de receita
+nat_jur = getattr(ide_empregador, 'natJur', '') or ''
+nat_jur_limpo = nat_jur.replace('-', '')
+nat_jur_especiais = ['2038', '2046', '2054', '2062', '2070', '2089', '2097', '2127', '2143']
+is_nat_jur_especial = nat_jur_limpo in nat_jur_especiais
+```
+
+#### 6.1.5 Cálculo do GILRAT
+
+O GILRAT (Grau de Incidência de Incapacidade Laborativa) é calculado pela fórmula:
+
+```
+GILRAT = Base de Cálculo × ((RAT/100 × FAP) + Alíquota FAE)
+```
+
+**Onde:**
+- **RAT** (Risco Ambiental do Trabalho): Obtido da tabela CNAE (1%, 2% ou 3%)
+- **FAP** (Fator Acidentário de Prevenção): Ajuste por empresa (padrão: 1.0)
+- **FAE** (Fundo de Acidente de Trabalho): Alíquota adicional por categoria
+
+**Exemplo:**
+```
+Base: R$ 3.500,00
+RAT: 3 (3%)
+FAP: 1.0
+FAE: 0.06 (6%)
+
+Cálculo: 3500 × ((3/100 × 1.0) + 0.06)
+       = 3500 × (0.03 + 0.06)
+       = 3500 × 0.09
+       = R$ 315,00
+```
+
+#### 6.1.6 Parcelamento Previdenciário
 
 **Art. 916 CPC (parcela base-0):**
 - Parcela 0: 30% do valor total
@@ -1019,12 +1176,44 @@ decrypted = Fernet(KEY).decrypt(encrypted)
 
 ### 14.3 Controle de Acesso (RBAC)
 
-| Role | Permissões |
-|------|------------|
-| `admin` | Acesso total, gestão de usuários |
+O sistema implementa controle de acesso baseado em roles (RBAC) com permissões granulares configuráveis por perfil.
+
+#### Perfis Disponíveis
+
+| Role | Descrição |
+|------|-----------|
+| `admin` | Acesso total, gestão de usuários e configurações |
 | `operador` | CRUD de dados, envio ao eSocial |
 | `consulta` | Apenas visualização |
 | `user` | Acesso básico |
+
+#### Permissões Configuráveis
+
+| Permissão | Chave | Descrição |
+|-----------|-------|-----------|
+| Salvar | `canSave` | Permite salvar/criar registros |
+| Editar | `canEdit` | Permite editar registros existentes |
+| Consultar | `canConsult` | Permite visualizar dados |
+| Excluir | `canDelete` | Permite excluir registros |
+| Calcular | `canCalculate` | Permite executar cálculos |
+| Configurações | `canSettings` | Acesso às configurações do sistema |
+| Admin Usuários | `canAdmin` | Gestão de usuários e logs de auditoria |
+| Tabelas | `canTabelas` | Acesso à gestão de tabelas CNAE/FPAS |
+
+#### Configuração Padrão por Perfil
+
+| Permissão | admin | operador | consulta | user |
+|-----------|-------|----------|----------|------|
+| canSave | ✅ | ✅ | ❌ | ✅ |
+| canEdit | ✅ | ✅ | ❌ | ✅ |
+| canConsult | ✅ | ✅ | ✅ | ✅ |
+| canDelete | ✅ | ❌ | ❌ | ❌ |
+| canCalculate | ✅ | ✅ | ❌ | ✅ |
+| canSettings | ✅ | ❌ | ❌ | ❌ |
+| canAdmin | ✅ | ❌ | ❌ | ❌ |
+| canTabelas | ✅ | ❌ | ❌ | ❌ |
+
+> ⚙️ As permissões podem ser personalizadas em **Configurações → Política por Perfil**
 
 ### 14.4 Logs de Auditoria
 
@@ -1067,6 +1256,95 @@ Todas as ações importantes são registradas em `user_logs`:
 | 02 | 0.0100 | FAE 1% |
 | 03 | 0.0200 | FAE 2% |
 | 04 | 0.0300 | FAE 3% |
+
+### 15.4 CNAE - Classificação Nacional de Atividades Econômicas
+
+Tabela com registros contendo:
+- **codcnae**: Código CNAE (7 dígitos, sem pontuação)
+- **cnae_org**: Código CNAE formatado (ex: 1031-7/00)
+- **codfpas**: Código FPAS associado (507, 515, 787, etc.)
+- **cod_terc**: Código de terceiros (ex: 0079, 0515, 4099, 4163)
+- **rat**: Risco Ambiental do Trabalho (1, 2 ou 3)
+- **descr_ativ**: Descrição da atividade
+- **op_simples**: Opção pelo Simples Nacional
+- **mei**: Opção MEI
+- **tipo**: Tipo de enquadramento especial (ver tabela abaixo)
+- **dtinicio/dtfim**: Período de vigência (versionamento)
+
+**Valores da coluna `tipo`:**
+
+| Valor | Descrição |
+|-------|-----------|
+| `NULL` ou vazio | Enquadramento padrão (empresa normal) |
+| `Cooperativa` | Cooperativas de trabalho ou produção |
+| `Rural CCP` | Contribuição sobre Comercialização da Produção |
+| `Agroindústria Dec. 1.146` | Agroindústria conforme Decreto 1.146 |
+
+**Chave Primária Composta**: `(codcnae, codfpas, cod_terc, dtinicio)`
+
+**Exemplo de CNAE com múltiplos enquadramentos:**
+```
+CNAE: 1031700 (Fabricação de conservas de frutas)
+┌─────────┬──────────┬─────────────────────────┬─────────────────┐
+│ codfpas │ cod_terc │ descr_ativ              │ tipo            │
+├─────────┼──────────┼─────────────────────────┼─────────────────┤
+│ 507     │ 0079     │ Fab. conservas frutas   │ (NULL - Padrão) │
+│ 787     │ 0515     │ Fab. conservas frutas   │ Rural CCP       │
+│ 787     │ 4099     │ Fab. conservas frutas   │ Cooperativa     │
+│ 507     │ 4163     │ Fab. conservas frutas   │ Cooperativa     │
+└─────────┴──────────┴─────────────────────────┴─────────────────┘
+```
+
+> ⚠️ A tabela CNAE possui versionamento por data. Ao alterar um registro, o sistema encerra a vigência do registro atual (dtfim) e cria um novo com nova data de início.
+
+### 15.5 FPAS - Fundo de Previdência e Assistência Social
+
+Tabela com registros de contribuições de terceiros contendo:
+- **codfpas**: Código FPAS (ex: 787 para Agricultura)
+- **tipo_contribuicao**: Descrição (Prev. Social, Salário-Educação, Incra, Sescoop, etc.)
+- **percentual**: Percentual da contribuição (ex: 20, 2.5, 0.2)
+- **cod_receita**: Código de receita para DARF
+- **cod_terc**: Código de terceiros
+- **coop**: Flag para cooperativas ('S' ou 'N')
+- **ccp**: Flag para contribuição sobre comercialização da produção ('S' ou 'N')
+- **agro**: Flag para agroindústria Dec. 1.146 ('S' ou 'N')
+- **dtinicio/dtfim**: Período de vigência (versionamento)
+
+**Exemplo de dados para FPAS 787:**
+
+| tipo_contribuicao | percentual | coop | ccp | agro |
+|-------------------|------------|------|-----|------|
+| Prev. Social | 20 | S | N | N |
+| Salário-Educação | 2.5 | S | N | N |
+| Incra | 0.2 | S | N | N |
+| Sescoop | 2.5 | S | N | N |
+| Prev. Social | 20 | N | S | N |
+| Salário-Educação | 2.5 | N | S | N |
+| Incra | 0.2 | N | S | N |
+| Senar | 2.5 | N | S | N |
+
+> ⚠️ O sistema filtra automaticamente pelos campos `coop`, `ccp` e `agro` com base nas opções selecionadas no modal de cálculo.
+
+> ⚠️ A tabela FPAS também possui versionamento por data, permitindo histórico de alterações.
+
+### 15.6 Módulo de Gestão de Tabelas (Frontend)
+
+O sistema disponibiliza no menu **Tabelas** (abaixo de Logs de Auditoria) uma interface para administradores gerenciarem as tabelas CNAE e FPAS:
+
+- **Visualização**: Busca com filtros e paginação (100 registros por página)
+- **Criação**: Novos registros com data de início obrigatória
+- **Edição**: Ao editar, o registro atual recebe `dtfim` e um novo registro é criado
+- **Histórico**: Registros inativos (com dtfim) são exibidos com fundo vermelho
+- **Auditoria**: Todas as alterações são registradas em logs permanentes (não podem ser excluídos)
+
+**Endpoints disponíveis**:
+- `GET /tabelas/cnae/` - Listar CNAE (com filtros: codcnae, codfpas, cod_terc)
+- `GET /tabelas/cnae/opcoes/{codcnae}` - Buscar opções FPAS disponíveis para um CNAE (usado no modal de cálculo)
+- `POST /tabelas/cnae/` - Criar novo registro CNAE
+- `PUT /tabelas/cnae/{codcnae}/{codfpas}/{cod_terc}` - Atualizar (versionar) CNAE
+- `GET /tabelas/fpas/` - Listar FPAS (com filtros: codfpas, tipo_contribuicao)
+- `POST /tabelas/fpas/` - Criar novo registro FPAS
+- `PUT /tabelas/fpas/{id}` - Atualizar (versionar) FPAS
 
 ---
 

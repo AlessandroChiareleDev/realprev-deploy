@@ -39,16 +39,113 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
         ide_proc_nr = evt_cont_proc.nrProcTrab
         
         logging.info(f"[PREVIEW-CALC] >> Empregador. CNAE: {ide_empregador.codCNAE}, FAE ID: {ide_empregador.fae_id}")
+        logging.info(f"[PREVIEW-CALC] >> Valores FPAS recebidos: coop='{getattr(ide_empregador, 'coop', 'N/A')}', ccp='{getattr(ide_empregador, 'ccp', 'N/A')}', agro='{getattr(ide_empregador, 'agro', 'N/A')}', setor='{getattr(ide_empregador, 'setor', 'N/A')}'")
         logging.info(f"[PREVIEW-CALC] >> Processo: {ide_proc_nr}")
 
+        # Obter critérios FPAS do ideEmpregador
+        coop = getattr(ide_empregador, 'coop', 'N') or 'N'
+        ccp = getattr(ide_empregador, 'ccp', 'N') or 'N'
+        agro = getattr(ide_empregador, 'agro', 'N') or 'N'
+        setor = getattr(ide_empregador, 'setor', 'industria') or 'industria'
+        
         # DB queries for auxiliary data are still needed
         cleaned_cnae = "".join(filter(str.isdigit, ide_empregador.codCNAE))
-        cnae_data = db.query(models.Cnae).filter(models.Cnae.codcnae == cleaned_cnae).first()
-        if not cnae_data:
+        
+        # Verificar se o CNAE possui múltiplos FPAS
+        cnae_records = db.query(models.Cnae).filter(models.Cnae.codcnae == cleaned_cnae).all()
+        
+        if not cnae_records:
             raise ValueError(f"CNAE data not found for code {cleaned_cnae}")
+        
+        # Lógica de seleção do CNAE/FPAS baseada nos critérios e coluna "tipo":
+        # Ordem de prioridade:
+        # 1. coop = 'S' → tipo contém 'Cooperativa'
+        # 2. ccp = 'S' → tipo contém 'Rural (Folha de Pagamento)' # Anterior Rural CCP
+        # 3. agro = 'S' → tipo contém 'Agroindústria'
+        # 4. Todos = 'N' → tipo é NULL/vazio (padrão)
+        # 
+        # Quando há múltiplos registros do mesmo tipo, usar 'setor' para decidir:
+        # - setor = 'industria' → FPAS 507 (Indústria/Construção Civil)
+        # - setor = 'comercio' → FPAS 515 (Serviços/Outros)
+        
+        cnae_data = None
+        target_fpas_by_setor = '507' if setor == 'industria' else '515'
+        tipo_selecionado = None  # Para mensagem de erro
+        
+        if len(cnae_records) > 1:
+            # CNAE tem múltiplos registros - aplicar lógica de seleção pelo campo "tipo"
+            candidates = []
+            
+            if coop == 'S':
+                candidates = [c for c in cnae_records if c.tipo and 'Cooperativa' in c.tipo]
+                tipo_selecionado = 'Cooperativa'
+                logging.info(f"[PREVIEW-CALC] >> Buscando CNAE com tipo='Cooperativa'")
+            elif ccp == 'S':
+                candidates = [c for c in cnae_records if c.tipo and 'Rural (Folha de Pagamento)' in c.tipo]
+                tipo_selecionado = 'Rural (Folha de Pagamento)'
+                logging.info(f"[PREVIEW-CALC] >> Buscando CNAE com tipo='Rural (Folha de Pagamento)'")
+            elif agro == 'S':
+                candidates = [c for c in cnae_records if c.tipo and 'Agroind' in c.tipo]
+                tipo_selecionado = 'Agroindústria'
+                logging.info(f"[PREVIEW-CALC] >> Buscando CNAE com tipo='Agroindústria'")
+            else:
+                # Todos = 'N' → buscar registros com tipo NULL/vazio (padrão)
+                candidates = [c for c in cnae_records if not c.tipo or c.tipo.strip() == '']
+                tipo_selecionado = 'Padrão'
+                logging.info(f"[PREVIEW-CALC] >> Buscando CNAE com tipo=NULL (padrão)")
+            
+            # Verificar se encontrou candidatos para o tipo selecionado
+            if not candidates:
+                # Não existe registro com esse tipo - lançar erro
+                tipos_disponiveis = list(set([c.tipo if c.tipo else 'Padrão' for c in cnae_records]))
+                raise ValueError(f"O CNAE {cleaned_cnae} não possui enquadramento para '{tipo_selecionado}'. Tipos disponíveis: {tipos_disponiveis}")
+            
+            if len(candidates) > 1:
+                # Múltiplos candidatos do mesmo tipo - tentar usar setor para decidir
+                # Primeiro tenta o FPAS do setor selecionado
+                cnae_data = next((c for c in candidates if c.codfpas == target_fpas_by_setor), None)
+                if cnae_data:
+                    logging.info(f"[PREVIEW-CALC] >> Múltiplos candidatos. Selecionado por setor='{setor}': FPAS={cnae_data.codfpas}")
+                else:
+                    # FPAS do setor não existe para esse tipo
+                    # Para tipos especiais (Cooperativa, Rural (Folha de Pagamento), etc), usar lógica especial:
+                    # - Indústria → preferir FPAS 507
+                    # - Serviços/Outros → preferir FPAS 787 (atividades rurais)
+                    if tipo_selecionado != 'Padrão':
+                        fpas_disponiveis = [c.codfpas for c in candidates]
+                        if setor == 'industria' and '507' in fpas_disponiveis:
+                            cnae_data = next((c for c in candidates if c.codfpas == '507'), None)
+                        elif setor == 'comercio' and '787' in fpas_disponiveis:
+                            cnae_data = next((c for c in candidates if c.codfpas == '787'), None)
+                        else:
+                            cnae_data = candidates[0]
+                        logging.info(f"[PREVIEW-CALC] >> Tipo especial '{tipo_selecionado}' sem FPAS {target_fpas_by_setor}. Usando FPAS={cnae_data.codfpas}")
+                    else:
+                        # Tipo padrão - lançar erro pois setor deve corresponder
+                        fpas_disponiveis = [c.codfpas for c in candidates]
+                        setor_label = 'Indústria/Construção Civil' if setor == 'industria' else 'Serviços/Outros'
+                        raise ValueError(f"O CNAE {cleaned_cnae} com tipo '{tipo_selecionado}' não possui FPAS para '{setor_label}' (FPAS {target_fpas_by_setor}). FPAS disponíveis: {fpas_disponiveis}")
+            else:
+                # Apenas 1 candidato - verificar se o setor está de acordo
+                cnae_data = candidates[0]
+                # Se o usuário selecionou um setor específico e o FPAS não corresponde, avisar
+                # Mas só validar se houver mais de um FPAS possível para o CNAE (ou seja, o setor importa)
+                fpas_padroes = ['507', '515']
+                if cnae_data.codfpas in fpas_padroes and cnae_data.codfpas != target_fpas_by_setor:
+                    # Verificar se existe outro registro do mesmo CNAE com FPAS diferente (mesmo que tipo diferente)
+                    outros_fpas = [c.codfpas for c in cnae_records if c.codfpas != cnae_data.codfpas]
+                    if target_fpas_by_setor in outros_fpas:
+                        setor_label = 'Indústria/Construção Civil' if setor == 'industria' else 'Serviços/Outros'
+                        raise ValueError(f"O CNAE {cleaned_cnae} com tipo '{tipo_selecionado}' possui FPAS {cnae_data.codfpas}, não FPAS {target_fpas_by_setor} ({setor_label}).")
+                logging.info(f"[PREVIEW-CALC] >> CNAE selecionado: tipo='{cnae_data.tipo}', FPAS={cnae_data.codfpas}")
+        else:
+            # CNAE tem apenas um registro
+            cnae_data = cnae_records[0]
+            logging.info(f"[PREVIEW-CALC] >> CNAE com registro único: FPAS={cnae_data.codfpas}")
         
         cod_fpas = cnae_data.codfpas
         rat_original = cnae_data.rat
+        logging.info(f"[PREVIEW-CALC] >> CNAE selecionado: codfpas={cod_fpas}, RAT={rat_original}")
         
         fae_data = db.query(models.Fae).filter(models.Fae.id == ide_empregador.fae_id).first()
         aliquota_fae = fae_data.aliquota if fae_data else Decimal("0.0000")
@@ -86,12 +183,24 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
         for year in years_to_calculate:
             percentual_ajuste_str = adjustments_map.get(str(year), '1')
             percentual_ajuste = Decimal(str(percentual_ajuste_str).replace(',', '.'))
-            gilrat_percentual_final = (rat_original * percentual_ajuste) + aliquota_fae
+            # Converter RAT de percentual (ex: 3) para decimal (ex: 0.03)
+            rat_decimal = rat_original / Decimal('100')
+            gilrat_percentual_final = (rat_decimal * percentual_ajuste) + aliquota_fae
             percentual_gilrat_ajustado_por_ano[year] = gilrat_percentual_final.quantize(Decimal("0.000000"), rounding=ROUND_HALF_UP)
 
+        logging.info(f"[PREVIEW-CALC] >> Critérios FPAS: codfpas={cod_fpas}, coop={coop}, ccp={ccp}, agro={agro}")
+        
         fpas_contribuicoes = db.query(models.Fpas).filter(
-            models.Fpas.codfpas == cod_fpas
-        ).all() # Simplified query for now
+            models.Fpas.codfpas == cod_fpas,
+            models.Fpas.coop == coop,
+            models.Fpas.ccp == ccp,
+            models.Fpas.agro == agro
+        ).all()
+        
+        if not fpas_contribuicoes:
+            logging.warning(f"[PREVIEW-CALC] Nenhuma contribuição FPAS encontrada para codfpas={cod_fpas}, coop={coop}, ccp={ccp}, agro={agro}")
+        else:
+            logging.info(f"[PREVIEW-CALC] >> {len(fpas_contribuicoes)} contribuições FPAS encontradas.")
         
         all_result_calcs = []
 
@@ -109,13 +218,29 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
             vr_inss_13 = Decimal(str(calc_trib_period.vrinss13).replace(',','.')) if calc_trib_period.vrinss13 else Decimal("0.00")
             base_calculo_total = vr_bc_cp_mensal + vr_bc_cp_13
             
-            info_cr_contrib_inss = next((c for c in calc_trib_period.infoCRContrib if c.tpCR == "108201"), None)
-            cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss else ''
+            # Solução provisória até ter a API SERPRO: verificar natureza jurídica para códigos de receita
+            nat_jur = getattr(ide_empregador, 'natJur', '') or ''
+            # Normalizar natJur removendo hífen para comparação
+            nat_jur_limpo = nat_jur.replace('-', '')
+            nat_jur_especiais = ['2038', '2046', '2054', '2062', '2070', '2089', '2097', '2127', '2143']
+            is_nat_jur_especial = nat_jur_limpo in nat_jur_especiais
+            logging.info(f"[PREVIEW-CALC] >> Natureza Jurídica: {nat_jur} (limpo: {nat_jur_limpo}), É especial: {is_nat_jur_especial}")
+            
+            # Código receita INSS
+            if is_nat_jur_especial:
+                cod_receita_inss = '108251'
+                logging.info(f"[PREVIEW-CALC] >> Código Receita INSS (via natJur especial): {cod_receita_inss}")
+            else:
+                info_cr_contrib_inss = next((c for c in calc_trib_period.infoCRContrib if c.tpCR == "108201"), None)
+                cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss and info_cr_contrib_inss.descrRec else '108201'
+                logging.info(f"[PREVIEW-CALC] >> Código Receita INSS: {cod_receita_inss}")
         
             result = {
                 "cpf": cleaned_cpf,
                 "proceso": ide_proc_nr,
                 "periodo": period.replace(day=1),
+                "codfpas": cod_fpas,
+                "cod_terc": cnae_data.cod_terc if cnae_data.cod_terc else '',
                 "basecal": vr_bc_cp_mensal,
                 "basecaldec": vr_bc_cp_13,
                 "insscal": vr_inss_mensal,
@@ -130,23 +255,56 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
             gilrat_valor_monetario = base_calculo_total * gilrat_percentual_final
             result["gilrat"] = gilrat_valor_monetario.quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
         
-            gilrat_codtp = cleaned_cnae[0:2]
-            gilrat_rec_data = db.query(models.Gilrat).filter(models.Gilrat.codtp == gilrat_codtp).first()
+            # Código receita GILRAT
+            # Para empresas normais (não especiais), o código padrão é 164651 (codtp=01)
+            # A tabela gilrat contém apenas códigos tipo 01, 02, 03, 04 para diferentes tipos de contribuição:
+            # 01=164651 (empresa normal), 02=164659 (doméstico), 03=164652 (SIMPLES concomitante), 04=114152 (adicional SIMPLES)
+            if is_nat_jur_especial:
+                result["codreceitagilrat"] = '164651'
+                logging.info(f"[PREVIEW-CALC] >> Código Receita GILRAT (via natJur especial): 164651")
+            else:
+                # Usar código padrão 164651 (codtp=01) para empresas normais
+                result["codreceitagilrat"] = '164651'
+                logging.info(f"[PREVIEW-CALC] >> Código Receita GILRAT (padrão empresa): 164651")
+            
             for contribuicao in fpas_contribuicoes:
                 percentual_fpas = contribuicao.percentual / Decimal('100')
                 logging.info(f"[PREVIEW-CALC-DETAIL] Contrib: '{contribuicao.tipo_contribuicao.strip()}', Base: {base_calculo_total}, Percentual (from DB): {contribuicao.percentual}, Percentual (used): {percentual_fpas}")
                 valor_calculado_fpas = base_calculo_total * percentual_fpas
                 
+                # Mapeamento de tipo_contribuicao para campo do modelo
+                # Inclui variações de case encontradas no banco de dados
                 mapping = {
-                    'Prev. Social': 'contribpatronal', 'Salário- Educação': 'saleduc', 'Incra': 'incra',
-                    'SENAI': 'senai', 'SESI': 'sesi', 'Sebrae': 'sebrae', 'SENAC': 'senac', 'SESC': 'sesc',
-                    'DPC': 'dpc', 'Fundaerov': 'fundaerov', 'Sest': 'sest', 'Senat': 'senat', 'SENAR': 'senar', 'SESCOOP': 'sescoop'
+                    'Prev. Social': 'contribpatronal', 
+                    'Salário- Educação': 'saleduc', 
+                    'Incra': 'incra',
+                    'SENAI': 'senai', 'Senai': 'senai', 
+                    'SESI': 'sesi', 'Sesi': 'sesi', 
+                    'Sebrae': 'sebrae', 
+                    'SENAC': 'senac', 'Senac': 'senac', 
+                    'SESC': 'sesc', 'Sesc': 'sesc',
+                    'DPC': 'dpc', 
+                    'Fundaerov': 'fundaerov', 'Fundo Aeroviário': 'fundaerov',
+                    'Sest': 'sest', 
+                    'Senat': 'senat', 
+                    'SENAR': 'senar', 'Senar': 'senar', 
+                    'SESCOOP': 'sescoop', 'Sescoop': 'sescoop'
                 }
                 receita_mapping = {
-                    'Prev. Social': 'contribpatrondecreceita', 'Salário- Educação': 'saleducreceita', 'Incra': 'incrareceita',
-                    'SENAI': 'senaireceita', 'SESI': 'sesireceita', 'Sebrae': 'sebraireceita', 'SENAC': 'senacreceita',
-                    'SESC': 'sescreceita', 'DPC': 'dpcreceita', 'Fundaerov': 'fundaerocreceita', 'Sest': 'sestreceita',
-                    'Senat': 'senatreceita', 'SENAR': 'senarreceita', 'SESCOOP': 'sescoopreceita'
+                    'Prev. Social': 'contribpatrondecreceita', 
+                    'Salário- Educação': 'saleducreceita', 
+                    'Incra': 'incrareceita',
+                    'SENAI': 'senaireceita', 'Senai': 'senaireceita', 
+                    'SESI': 'sesireceita', 'Sesi': 'sesireceita', 
+                    'Sebrae': 'sebraireceita', 
+                    'SENAC': 'senacreceita', 'Senac': 'senacreceita',
+                    'SESC': 'sescreceita', 'Sesc': 'sescreceita', 
+                    'DPC': 'dpcreceita', 
+                    'Fundaerov': 'fundaerocreceita', 'Fundo Aeroviário': 'fundaerocreceita',
+                    'Sest': 'sestreceita',
+                    'Senat': 'senatreceita', 
+                    'SENAR': 'senarreceita', 'Senar': 'senarreceita', 
+                    'SESCOOP': 'sescoopreceita', 'Sescoop': 'sescoopreceita'
                 }
                 
                 field_name = mapping.get(contribuicao.tipo_contribuicao.strip())
@@ -271,12 +429,110 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
             raise ValueError(f"No process found for worker with CPF {cleaned_cpf}")
         logging.info(f"[CALC-STEP] >> Processo encontrado: {ide_proc.nrProc}")
         
+        # Obter critérios FPAS do ideEmpregador
+        coop = getattr(ide_empregador, 'coop', 'N') or 'N'
+        ccp = getattr(ide_empregador, 'ccp', 'N') or 'N'
+        agro = getattr(ide_empregador, 'agro', 'N') or 'N'
+        setor = getattr(ide_empregador, 'setor', 'industria') or 'industria'
+        
         cleaned_cnae = "".join(filter(str.isdigit, ide_empregador.codCNAE))
         logging.info(f"[CALC-STEP] Buscando dados do CNAE com código: {cleaned_cnae}")
-        cnae_data = db.query(models.Cnae).filter(models.Cnae.codcnae == cleaned_cnae).first()
-        if not cnae_data:
+        
+        # Verificar se o CNAE possui múltiplos registros
+        cnae_records = db.query(models.Cnae).filter(models.Cnae.codcnae == cleaned_cnae).all()
+        
+        if not cnae_records:
             logging.error(f"[CALC-ERROR] Dados do CNAE não encontrados para o código {cleaned_cnae}")
             raise ValueError(f"CNAE data not found for code {cleaned_cnae}")
+        
+        # Lógica de seleção do CNAE/FPAS baseada nos critérios e coluna "tipo":
+        # Ordem de prioridade:
+        # 1. coop = 'S' → tipo contém 'Cooperativa'
+        # 2. ccp = 'S' → tipo contém 'Rural (Folha de Pagamento)' #Rural (Folha de Pagamento)
+        # 3. agro = 'S' → tipo contém 'Agroindústria'
+        # 4. Todos = 'N' → tipo é NULL/vazio (padrão)
+        # 
+        # Quando há múltiplos registros do mesmo tipo, usar 'setor' para decidir:
+        # - setor = 'industria' → FPAS 507 (Indústria/Construção Civil)
+        # - setor = 'comercio' → FPAS 515 (Serviços/Outros)
+        
+        cnae_data = None
+        target_fpas_by_setor = '507' if setor == 'industria' else '515'
+        tipo_selecionado = None  # Para mensagem de erro
+        
+        if len(cnae_records) > 1:
+            # CNAE tem múltiplos registros - aplicar lógica de seleção pelo campo "tipo"
+            candidates = []
+            
+            if coop == 'S':
+                candidates = [c for c in cnae_records if c.tipo and 'Cooperativa' in c.tipo]
+                tipo_selecionado = 'Cooperativa'
+                logging.info(f"[CALC-STEP] >> Buscando CNAE com tipo='Cooperativa'")
+            elif ccp == 'S':
+#                candidates = [c for c in cnae_records if c.tipo and 'Rural (Folha de Pagamento)' in c.tipo]
+#                tipo_selecionado = 'Rural (Folha de Pagamento)'
+#                logging.info(f"[CALC-STEP] >> Buscando CNAE com tipo='Rural (Folha de Pagamento)'")
+                candidates = [c for c in cnae_records if c.tipo and 'Rural (Folha de Pagamento)' in c.tipo]
+                tipo_selecionado = 'Rural (Folha de Pagamento)'
+                logging.info(f"[CALC-STEP] >> Buscando CNAE com tipo='Rural (Folha de Pagamento)'")
+            elif agro == 'S':
+                candidates = [c for c in cnae_records if c.tipo and 'Agroind' in c.tipo]
+                tipo_selecionado = 'Agroindústria'
+                logging.info(f"[CALC-STEP] >> Buscando CNAE com tipo='Agroindústria'")
+            else:
+                # Todos = 'N' → buscar registros com tipo NULL/vazio (padrão)
+                candidates = [c for c in cnae_records if not c.tipo or c.tipo.strip() == '']
+                tipo_selecionado = 'Padrão'
+                logging.info(f"[CALC-STEP] >> Buscando CNAE com tipo=NULL (padrão)")
+            
+            # Verificar se encontrou candidatos para o tipo selecionado
+            if not candidates:
+                # Não existe registro com esse tipo - lançar erro
+                tipos_disponiveis = list(set([c.tipo if c.tipo else 'Padrão' for c in cnae_records]))
+                raise ValueError(f"O CNAE {cleaned_cnae} não possui enquadramento para '{tipo_selecionado}'. Tipos disponíveis: {tipos_disponiveis}")
+            
+            if len(candidates) > 1:
+                # Múltiplos candidatos do mesmo tipo - tentar usar setor para decidir
+                # Primeiro tenta o FPAS do setor selecionado
+                cnae_data = next((c for c in candidates if c.codfpas == target_fpas_by_setor), None)
+                if cnae_data:
+                    logging.info(f"[CALC-STEP] >> Múltiplos candidatos. Selecionado por setor='{setor}': FPAS={cnae_data.codfpas}")
+                else:
+                    # FPAS do setor não existe para esse tipo
+                    # Para tipos especiais (Cooperativa, Rural (Folha de Pagamento), etc), usar lógica especial:
+                    # - Indústria → preferir FPAS 507
+                    # - Serviços/Outros → preferir FPAS 787 (atividades rurais)
+                    if tipo_selecionado != 'Padrão':
+                        fpas_disponiveis = [c.codfpas for c in candidates]
+                        if setor == 'industria' and '507' in fpas_disponiveis:
+                            cnae_data = next((c for c in candidates if c.codfpas == '507'), None)
+                        elif setor == 'comercio' and '787' in fpas_disponiveis:
+                            cnae_data = next((c for c in candidates if c.codfpas == '787'), None)
+                        else:
+                            cnae_data = candidates[0]
+                        logging.info(f"[CALC-STEP] >> Tipo especial '{tipo_selecionado}' sem FPAS {target_fpas_by_setor}. Usando FPAS={cnae_data.codfpas}")
+                    else:
+                        # Tipo padrão - lançar erro pois setor deve corresponder
+                        fpas_disponiveis = [c.codfpas for c in candidates]
+                        setor_label = 'Indústria/Construção Civil' if setor == 'industria' else 'Serviços/Outros'
+                        raise ValueError(f"O CNAE {cleaned_cnae} com tipo '{tipo_selecionado}' não possui FPAS para '{setor_label}' (FPAS {target_fpas_by_setor}). FPAS disponíveis: {fpas_disponiveis}")
+            else:
+                # Apenas 1 candidato - verificar se o setor está de acordo
+                cnae_data = candidates[0]
+                # Se o usuário selecionou um setor específico e o FPAS não corresponde, avisar
+                # Mas só validar se houver mais de um FPAS possível para o CNAE (ou seja, o setor importa)
+                fpas_padroes = ['507', '515']
+                if cnae_data.codfpas in fpas_padroes and cnae_data.codfpas != target_fpas_by_setor:
+                    # Verificar se existe outro registro do mesmo CNAE com FPAS diferente (mesmo que tipo diferente)
+                    outros_fpas = [c.codfpas for c in cnae_records if c.codfpas != cnae_data.codfpas]
+                    if target_fpas_by_setor in outros_fpas:
+                        setor_label = 'Indústria/Construção Civil' if setor == 'industria' else 'Serviços/Outros'
+                        raise ValueError(f"O CNAE {cleaned_cnae} com tipo '{tipo_selecionado}' possui FPAS {cnae_data.codfpas}, não FPAS {target_fpas_by_setor} ({setor_label}).")
+                logging.info(f"[CALC-STEP] >> CNAE selecionado: tipo='{cnae_data.tipo}', FPAS={cnae_data.codfpas}")
+        else:
+            # CNAE tem apenas um registro
+            cnae_data = cnae_records[0]
+            logging.info(f"[CALC-STEP] >> CNAE com registro único: FPAS={cnae_data.codfpas}")
         
         cod_fpas = cnae_data.codfpas
         rat_original = cnae_data.rat
@@ -309,7 +565,9 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
             logging.info(f"    [DETAIL] Percentual de ajuste encontrado: {percentual_ajuste}")
 
             # Fórmula: (RAT * FAP) + FAE
-            gilrat_percentual_final = (rat_original * percentual_ajuste) + aliquota_fae
+            # Converter RAT de percentual (ex: 3) para decimal (ex: 0.03)
+            rat_decimal = rat_original / Decimal('100')
+            gilrat_percentual_final = (rat_decimal * percentual_ajuste) + aliquota_fae
             percentual_gilrat_ajustado_por_ano[year] = gilrat_percentual_final.quantize(Decimal("0.000000"), rounding=ROUND_HALF_UP)
             
             logging.info(f"  [SUB-STEP] CÁLCULO PERCENTUAL GILRAT FINAL PARA {year}:")
@@ -320,19 +578,12 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
             logging.info(f"  [SUB-STEP] >> Percentual final para {year}: {gilrat_percentual_final}")
         
         logging.info("[CALC-STEP] Buscando contribuições FPAS...")
-        coop = getattr(ide_empregador, 'coop', 'N')
-        op_port = getattr(ide_empregador, 'op_port', 'N')
-        se_pf = getattr(ide_empregador, 'se_pf', 'N')
-        pj = getattr(ide_empregador, 'pj', 'N')
-        agro = getattr(ide_empregador, 'agro', 'N')
-        logging.info(f"[CALC-STEP] >> Critérios FPAS: codfpas={cod_fpas}, coop={coop}, op_port={op_port}, se_pf={se_pf}, pj={pj}, agro={agro}")
+        logging.info(f"[CALC-STEP] >> Critérios FPAS: codfpas={cod_fpas}, coop={coop}, ccp={ccp}, agro={agro}")
         
         fpas_contribuicoes = db.query(models.Fpas).filter(
             models.Fpas.codfpas == cod_fpas,
             models.Fpas.coop == coop,
-            models.Fpas.op_port == op_port,
-            models.Fpas.se_pf == se_pf,
-            models.Fpas.pj == pj,
+            models.Fpas.ccp == ccp,
             models.Fpas.agro == agro
         ).all()
         if not fpas_contribuicoes:
@@ -369,12 +620,25 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
             logging.info(f"[PERIOD-LOOP] >> Bases de Cálculo: Mensal={vr_bc_cp_mensal}, 13º={vr_bc_cp_13}, Total={base_calculo_total}")
             logging.info(f"[PERIOD-LOOP] >> Valores INSS: Mensal={vr_inss_mensal}, 13º={vr_inss_13}")
             
-            info_cr_contrib_inss = db.query(models.InfoCRContrib).filter(
-                models.InfoCRContrib.calc_trib_id == calc_trib_period.id,
-                models.InfoCRContrib.tpCR == 108201
-            ).first()
-            cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss else ''
-            logging.info(f"[PERIOD-LOOP] >> Código Receita INSS: {cod_receita_inss}")
+            # Solução provisória até ter a API SERPRO: verificar natureza jurídica para códigos de receita
+            nat_jur = getattr(ide_empregador, 'natJur', '') or ''
+            # Normalizar natJur removendo hífen para comparação
+            nat_jur_limpo = nat_jur.replace('-', '')
+            nat_jur_especiais = ['2038', '2046', '2054', '2062', '2070', '2089', '2097', '2127', '2143']
+            is_nat_jur_especial = nat_jur_limpo in nat_jur_especiais
+            logging.info(f"[PERIOD-LOOP] >> Natureza Jurídica: {nat_jur} (limpo: {nat_jur_limpo}), É especial: {is_nat_jur_especial}")
+            
+            # Código receita INSS
+            if is_nat_jur_especial:
+                cod_receita_inss = '108251'
+                logging.info(f"[PERIOD-LOOP] >> Código Receita INSS (via natJur especial {nat_jur}): {cod_receita_inss}")
+            else:
+                info_cr_contrib_inss = db.query(models.InfoCRContrib).filter(
+                    models.InfoCRContrib.calc_trib_id == calc_trib_period.id,
+                    models.InfoCRContrib.tpCR == 108201
+                ).first()
+                cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss and info_cr_contrib_inss.descrRec else '108201'
+                logging.info(f"[PERIOD-LOOP] >> Código Receita INSS: {cod_receita_inss}")
         
             result = models.ResultCalc(
                 cpf=cleaned_cpf,
@@ -397,14 +661,17 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
             result.gilrat = gilrat_valor_monetario.quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
             logging.info(f"[PERIOD-LOOP] >> Base de cálculo total ({base_calculo_total}) * Percentual ({gilrat_percentual_final}) = Valor ({result.gilrat})")
         
-            gilrat_codtp = cleaned_cnae[0:2]
-            gilrat_rec_data = db.query(models.Gilrat).filter(models.Gilrat.codtp == gilrat_codtp).first()
-            if gilrat_rec_data:
-                result.codreceitagilrat = gilrat_rec_data.codreceita
-                logging.info(f"[PERIOD-LOOP] >> Código Receita GILRAT encontrado: {result.codreceitagilrat}")
+            # Código receita GILRAT
+            # Para empresas normais (não especiais), o código padrão é 164651 (codtp=01)
+            # A tabela gilrat contém apenas códigos tipo 01, 02, 03, 04 para diferentes tipos de contribuição:
+            # 01=164651 (empresa normal), 02=164659 (doméstico), 03=164652 (SIMPLES concomitante), 04=114152 (adicional SIMPLES)
+            if is_nat_jur_especial:
+                result.codreceitagilrat = '164651'
+                logging.info(f"[PERIOD-LOOP] >> Código Receita GILRAT (via natJur especial {nat_jur}): {result.codreceitagilrat}")
             else:
-                logging.warning(f"[PERIOD-LOOP-WARN] Código Receita GILRAT não encontrado para codtp: {gilrat_codtp}")
-                result.codreceitagilrat = ''
+                # Usar código padrão 164651 (codtp=01) para empresas normais
+                result.codreceitagilrat = '164651'
+                logging.info(f"[PERIOD-LOOP] >> Código Receita GILRAT (padrão empresa): 164651")
         
             logging.info("[PERIOD-LOOP] --- Calculando Outras Contribuições (Terceiros) ---")
             for contribuicao in fpas_contribuicoes:
@@ -413,14 +680,21 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
                 
                 mapping = {
                     'Prev. Social': 'contribpatronal', 'Salário- Educação': 'saleduc', 'Incra': 'incra',
-                    'SENAI': 'senai', 'SESI': 'sesi', 'Sebrae': 'sebrae', 'SENAC': 'senac', 'SESC': 'sesc',
-                    'DPC': 'dpc', 'Fundaerov': 'fundaerov', 'Sest': 'sest', 'Senat': 'senat', 'SENAR': 'senar', 'SESCOOP': 'sescoop'
+                    'SENAI': 'senai', 'Senai': 'senai', 'SESI': 'sesi', 'Sesi': 'sesi', 
+                    'Sebrae': 'sebrae', 'SENAC': 'senac', 'Senac': 'senac', 'SESC': 'sesc', 'Sesc': 'sesc',
+                    'DPC': 'dpc', 'Fundaerov': 'fundaerov', 'Fundo Aeroviário': 'fundaerov', 
+                    'Sest': 'sest', 'Senat': 'senat', 
+                    'SENAR': 'senar', 'Senar': 'senar', 'SESCOOP': 'sescoop', 'Sescoop': 'sescoop'
                 }
                 receita_mapping = {
                     'Prev. Social': 'contribpatrondecreceita', 'Salário- Educação': 'saleducreceita', 'Incra': 'incrareceita',
-                    'SENAI': 'senaireceita', 'SESI': 'sesireceita', 'Sebrae': 'sebraireceita', 'SENAC': 'senacreceita',
-                    'SESC': 'sescreceita', 'DPC': 'dpcreceita', 'Fundaerov': 'fundaerocreceita', 'Sest': 'sestreceita',
-                    'Senat': 'senatreceita', 'SENAR': 'senarreceita', 'SESCOOP': 'sescoopreceita'
+                    'SENAI': 'senaireceita', 'Senai': 'senaireceita', 'SESI': 'sesireceita', 'Sesi': 'sesireceita', 
+                    'Sebrae': 'sebraireceita', 'SENAC': 'senacreceita', 'Senac': 'senacreceita',
+                    'SESC': 'sescreceita', 'Sesc': 'sescreceita', 'DPC': 'dpcreceita', 
+                    'Fundaerov': 'fundaerocreceita', 'Fundo Aeroviário': 'fundaerocreceita', 
+                    'Sest': 'sestreceita', 'Senat': 'senatreceita', 
+                    'SENAR': 'senarreceita', 'Senar': 'senarreceita', 
+                    'SESCOOP': 'sescoopreceita', 'Sescoop': 'sescoopreceita'
                 }
                 
                 field_name = mapping.get(contribuicao.tipo_contribuicao.strip())

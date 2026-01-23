@@ -397,26 +397,32 @@ const formatBackendData = (data) => {
 // Context to control whether the form is editable
 const FormEditContext = React.createContext(true);
 
-const InputField = React.forwardRef(({ label, name, value, onChange, section, index, subindex, containerClassName, error, onBlur, ...props }, ref) => {
+const InputField = React.forwardRef(({ label, name, value, onChange, section, index, subindex, containerClassName, error, onBlur, required, ...props }, ref) => {
     const isEditable = React.useContext(FormEditContext);
     return (
-        <div className={`form-group ${containerClassName || ''}`}>
-            <label>{label}</label>
+        <div className={`form-group ${containerClassName || ''} ${error ? 'has-error' : ''}`}>
+            <label>
+                {label}
+                {required && <span className="required-asterisk" style={{ color: 'red', marginLeft: '4px' }}>*</span>}
+            </label>
             <input ref={ref} name={name} value={value || ''} onChange={onChange} data-section={section} data-index={index} data-subindex={subindex} onBlur={onBlur} disabled={!isEditable} {...props} />
-            {error && <div className="error-message">{error}</div>}
+            {error && <div className="error-message" style={{ color: 'red', fontSize: '12px', marginTop: '4px' }}>{error}</div>}
         </div>
     );
 });
 
-const SelectField = memo(({ label, name, value, onChange, section, index, children, error, ...props }) => {
+const SelectField = memo(({ label, name, value, onChange, section, index, children, error, required, ...props }) => {
     const isEditable = React.useContext(FormEditContext);
     return (
         <div className={`form-group ${error ? 'has-error' : ''}`}>
-            <label>{label}</label>
+            <label>
+                {label}
+                {required && <span className="required-asterisk" style={{ color: 'red', marginLeft: '4px' }}>*</span>}
+            </label>
             <select name={name} value={value || ''} onChange={onChange} data-section={section} data-index={index} disabled={!isEditable} {...props}>
                 {children}
             </select>
-            {error && <div className="error-message">{error}</div>}
+            {error && <div className="error-message" style={{ color: 'red', fontSize: '12px', marginTop: '4px' }}>{error}</div>}
         </div>
     );
 });
@@ -475,6 +481,8 @@ const ResultadosModal = ({ data, onClose, title }) => {
     const getVisibleColumns = (records) => {
         const allColumns = [
             { key: 'periodo', label: 'Período', format: (val) => toMonthYearString(val) },
+            { key: 'codfpas', label: 'FPAS' },
+            { key: 'cod_terc', label: 'Cód. Terceiros' },
             { key: 'basecal', label: 'Base Cálculo Mensal', format: formatCurrency },
             { key: 'basecaldec', label: 'Base Cálculo 13º', format: formatCurrency },
             { key: 'insscal', label: 'INSS Mensal', format: formatCurrency },
@@ -513,7 +521,7 @@ const ResultadosModal = ({ data, onClose, title }) => {
             { key: 'sescoopreceita', label: 'Cod. Receita SESCOOP' } // Vírgula removida aqui
         ];
 
-        const visibleKeys = new Set(['periodo']);
+        const visibleKeys = new Set(['periodo', 'codfpas', 'cod_terc']);
         if (records && records.length > 0) {
             records.forEach(record => {
                 for (const col of allColumns) {
@@ -1206,10 +1214,10 @@ function MainForm() {
     })();
 
     const defaultPolicy = {
-        admin: { canSave: true, canEdit: true, canConsult: true, canDelete: true, canCalculate: true, canSettings: true, canAdmin: true },
-        operador: { canSave: true, canEdit: true, canConsult: true, canDelete: false, canCalculate: true, canSettings: false, canAdmin: false },
-        consulta: { canSave: false, canEdit: false, canConsult: true, canDelete: false, canCalculate: false, canSettings: false, canAdmin: false },
-        user: { canSave: true, canEdit: true, canConsult: true, canDelete: false, canCalculate: true, canSettings: false, canAdmin: false },
+        admin: { canSave: true, canEdit: true, canConsult: true, canDelete: true, canCalculate: true, canSettings: true, canAdmin: true, canTabelas: true },
+        operador: { canSave: true, canEdit: true, canConsult: true, canDelete: false, canCalculate: true, canSettings: false, canAdmin: false, canTabelas: false },
+        consulta: { canSave: false, canEdit: false, canConsult: true, canDelete: false, canCalculate: false, canSettings: false, canAdmin: false, canTabelas: false },
+        user: { canSave: true, canEdit: true, canConsult: true, canDelete: false, canCalculate: true, canSettings: false, canAdmin: false, canTabelas: false },
     };
     const storedPolicy = (() => {
         try {
@@ -1282,6 +1290,13 @@ function MainForm() {
     const [isResultadosModalOpen, setIsResultadosModalOpen] = useState(false);
     const [isParcelamentoModalOpen, setIsParcelamentoModalOpen] = useState(false);
     const [isSelectWorkerModalOpen, setIsSelectWorkerModalOpen] = useState(false);
+    
+    // Estados para modal de opções FPAS (antes de calcular)
+    const [isFpasOptionsModalOpen, setIsFpasOptionsModalOpen] = useState(false);
+    const [fpasOptions, setFpasOptions] = useState({ coop: 'N', ccp: 'N', agro: 'N', setor: 'industria' });
+    const [cnaeOpcoes, setCnaeOpcoes] = useState([]);
+    const [cnaeOrgFormatado, setCnaeOrgFormatado] = useState('');
+    const [isLoadingCnaeOpcoes, setIsLoadingCnaeOpcoes] = useState(false);
     
     // Estados para parcelamento IRRF
     const [isParcelamentoIRRFModalOpen, setIsParcelamentoIRRFModalOpen] = useState(false);
@@ -1651,17 +1666,250 @@ function MainForm() {
         }
         setManualEntryMode(option);
     };
+
+    // Função auxiliar para verificar se um valor de moeda é preenchido (maior que zero)
+    const isCurrencyFilled = (value) => {
+        if (!value || value === '') return false;
+        const numValue = parseFloat((value || '').replace(/\./g, '').replace(',', '.') || '0');
+        return numValue > 0;
+    };
+
+    // Função auxiliar para verificar se algum campo de um grupo está preenchido
+    const isGroupFilled = (groupData) => {
+        if (!groupData) return false;
+        if (Array.isArray(groupData)) {
+            return groupData.some(item => {
+                return Object.values(item || {}).some(val => val && val !== '');
+            });
+        }
+        return Object.values(groupData).some(val => val && val !== '');
+    };
+
+    // Função para obter o tpCR do infoCRIRRF (para validações condicionais)
+    const getInfoCRIRRFtpCR = () => {
+        const infoCRIRRFArray = Array.isArray(formData.infoCRIRRF) ? formData.infoCRIRRF : [formData.infoCRIRRF];
+        if (infoCRIRRFArray.length > 0 && infoCRIRRFArray[0]) {
+            return infoCRIRRFArray[0].tpCR || '';
+        }
+        return '';
+    };
 		
     const validateForm = () => {
         let errors = {};
         let isValid = true;
 
-        if (formData.penAlim.cpfDep && formData.penAlim.cpfDep.replace(/\D/g, '').length > 0) {
-            const unformattedVlrPensao = parseFloat(formData.penAlim.vlrPensao.replace(/\./g, '').replace(',', '.') || '0');
-            if (unformattedVlrPensao <= 0) {
-                errors.vlrPensao = 'O Valor da Pensão deve ser maior que zero se o CPF do Dependente estiver preenchido.';
+        // ===== CAMPOS OBRIGATÓRIOS (O) =====
+        
+        // ide_empregadors.tpinsc - Obrigatório
+        if (!formData.ideEmpregador.tplnsc || formData.ideEmpregador.tplnsc === '') {
+            errors.tplnsc = 'Tipo de Inscrição é obrigatório.';
+            isValid = false;
+        }
+
+        // ide_empregadors.nrinsc - Obrigatório
+        if (!formData.ideEmpregador.nrinsc || formData.ideEmpregador.nrinsc.replace(/\D/g, '') === '') {
+            errors.nrinsc = 'Número de Inscrição é obrigatório.';
+            isValid = false;
+        }
+
+        // ide_procs.nrproc - Obrigatório (nrProcTrab)
+        if (!formData.evtContProc.nrProcTrab || formData.evtContProc.nrProcTrab.replace(/\D/g, '') === '') {
+            errors.nrProcTrab = 'Número do Processo é obrigatório.';
+            isValid = false;
+        }
+
+        // evt_cont_procs.perApurPgto - Obrigatório
+        if (!formData.evtContProc.perApurPgto || formData.evtContProc.perApurPgto === '') {
+            errors.perApurPgto = 'Período de Apuração/Pagamento é obrigatório.';
+            isValid = false;
+        }
+
+        // evt_cont_procs.ideSeqProc - Obrigatório
+        if (!formData.evtContProc.ideSeqProc || formData.evtContProc.ideSeqProc === '') {
+            errors.ideSeqProc = 'Sequencial do Processo é obrigatório.';
+            isValid = false;
+        }
+
+        // ide_trabs.cpfTrab - Obrigatório
+        if (!formData.ideTrab.cpfTrab || formData.ideTrab.cpfTrab.replace(/\D/g, '') === '') {
+            errors.cpfTrab = 'CPF do Trabalhador é obrigatório.';
+            isValid = false;
+        }
+
+        // ===== CAMPOS OBRIGATÓRIOS CONDICIONAIS (OC) =====
+
+        // evt_cont_procs.perprocini e perprocfim - OC (se um estiver preenchido, o outro deve estar também)
+        const perprociniPreenchido = formData.evtContProc.perprocini && formData.evtContProc.perprocini !== '';
+        const perprocfimPreenchido = formData.evtContProc.perprocfim && formData.evtContProc.perprocfim !== '';
+        
+        if (perprociniPreenchido && !perprocfimPreenchido) {
+            errors.perprocfim = 'Período Final do Processo é obrigatório quando Período Inicial está preenchido.';
+            isValid = false;
+        }
+        if (perprocfimPreenchido && !perprociniPreenchido) {
+            errors.perprocini = 'Período Inicial do Processo é obrigatório quando Período Final está preenchido.';
+            isValid = false;
+        }
+
+        // info_cr_contribs.tpCR - Obrigatório se calculoTributos tiver infoCRContrib preenchido
+        formData.calculoTributos.forEach((calc, calcIndex) => {
+            if (calc.infoCRContrib && calc.infoCRContrib.length > 0) {
+                calc.infoCRContrib.forEach((contrib, contribIndex) => {
+                    if (isCurrencyFilled(contrib.vrCR) && (!contrib.tpCR || contrib.tpCR === '')) {
+                        errors[`infoCRContrib_tpCR_${calcIndex}_${contribIndex}`] = `Código de Receita é obrigatório no período ${calc.perRef}.`;
+                        isValid = false;
+                    }
+                });
+            }
+        });
+
+        // info_crirfs.tpCR - OC (se o grupo estiver preenchido)
+        const infoCRIRRFArray = Array.isArray(formData.infoCRIRRF) ? formData.infoCRIRRF : [formData.infoCRIRRF];
+        infoCRIRRFArray.forEach((crirrf, index) => {
+            if (crirrf && (isCurrencyFilled(crirrf.vrCR) || isCurrencyFilled(crirrf.vrCR13))) {
+                if (!crirrf.tpCR || crirrf.tpCR === '') {
+                    errors[`infoCRIRRF_tpCR_${index}`] = 'Código de Receita IRRF é obrigatório quando valores de IRRF estão preenchidos.';
+                    isValid = false;
+                }
+            }
+        });
+
+        // Obter o tpCR do infoCRIRRF para validações condicionais
+        const tpCRInfoCRIRRF = getInfoCRIRRFtpCR();
+
+        // ===== rendIsen0561 - OC se info_irs.tpCR = [056152], N nos demais casos =====
+        // Se tpCR for 056152, os campos rendIsen0561 são obrigatórios condicionais (se algum preenchido, todos devem estar)
+        if (tpCRInfoCRIRRF === '056152') {
+            const rendIsen = formData.rendIsen0561 || {};
+            const anyRendIsenFilled = isCurrencyFilled(rendIsen.vlrDiarias) || 
+                                      isCurrencyFilled(rendIsen.vlrAjudaCusto) || 
+                                      isCurrencyFilled(rendIsen.vlrindResContrato) || 
+                                      isCurrencyFilled(rendIsen.vlrAbonoPec) || 
+                                      isCurrencyFilled(rendIsen.vlrAuxMoradia);
+            
+            if (anyRendIsenFilled) {
+                // Se qualquer campo está preenchido, validar que tpCR é consistente
+                // (Esta é uma validação de contexto - os campos são permitidos)
+            }
+        }
+
+        // ===== info_rras - descRRA e qtdMesesRRA são O se tpCR = [188951], N nos demais casos =====
+        if (tpCRInfoCRIRRF === '188951') {
+            if (!formData.infoRRA.descRRA || formData.infoRRA.descRRA === '') {
+                errors.descRRA = 'Descrição RRA é obrigatória quando Código de Receita é 188951.';
                 isValid = false;
             }
+            if (!formData.infoRRA.qtdMesesRRA || formData.infoRRA.qtdMesesRRA === '') {
+                errors.qtdMesesRRA = 'Quantidade de Meses RRA é obrigatória quando Código de Receita é 188951.';
+                isValid = false;
+            }
+        }
+
+        // ===== ded_depens - N se tpCR = [188951], OC nos demais casos =====
+        const dedDepenArray = Array.isArray(formData.dedDepen) ? formData.dedDepen : [formData.dedDepen];
+        if (tpCRInfoCRIRRF === '188951') {
+            // Se tpCR é 188951, dedDepen não deve estar preenchido
+            dedDepenArray.forEach((ded, index) => {
+                if (ded && (ded.cpfDep && ded.cpfDep.replace(/\D/g, '') !== '' || isCurrencyFilled(ded.vlrDeducao))) {
+                    errors[`dedDepen_notAllowed_${index}`] = 'Dedução de Dependentes não é permitida quando Código de Receita é 188951.';
+                    isValid = false;
+                }
+            });
+        } else {
+            // OC: Se cpfDep preenchido, tpRend e vlrDeducao devem estar
+            dedDepenArray.forEach((ded, index) => {
+                if (ded && ded.cpfDep && ded.cpfDep.replace(/\D/g, '') !== '') {
+                    if (!ded.tpRend || ded.tpRend === '') {
+                        errors[`dedDepen_tpRend_${index}`] = 'Tipo de Rendimento é obrigatório quando CPF do Dependente está preenchido.';
+                        isValid = false;
+                    }
+                    if (!isCurrencyFilled(ded.vlrDeducao)) {
+                        errors[`dedDepen_vlrDeducao_${index}`] = 'Valor da Dedução é obrigatório quando CPF do Dependente está preenchido.';
+                        isValid = false;
+                    }
+                }
+            });
+        }
+
+        // ===== info_proc_rets - N se tpCR = [188951], OC nos demais casos =====
+        if (tpCRInfoCRIRRF === '188951') {
+            const procRet = formData.infoProcRet || {};
+            if (procRet.nrProcRet && procRet.nrProcRet.replace(/\D/g, '') !== '') {
+                errors.infoProcRet_notAllowed = 'Processo de Não Retenção não é permitido quando Código de Receita é 188951.';
+                isValid = false;
+            }
+        } else {
+            // OC: Se nrProcRet preenchido, tpProcRet deve estar
+            const procRet = formData.infoProcRet || {};
+            if (procRet.nrProcRet && procRet.nrProcRet.replace(/\D/g, '') !== '') {
+                if (!procRet.tpProcRet || procRet.tpProcRet === '') {
+                    errors.tpProcRet = 'Tipo de Processo é obrigatório quando Número do Processo está preenchido.';
+                    isValid = false;
+                }
+            }
+        }
+
+        // ===== pen_alims - OC (tpRend, cpfDep, vlrPensao) =====
+        const penAlimArray = Array.isArray(formData.penAlim) ? formData.penAlim : [formData.penAlim];
+        penAlimArray.forEach((pensao, index) => {
+            if (pensao && pensao.cpfDep && pensao.cpfDep.replace(/\D/g, '').length > 0) {
+                if (!pensao.tpRend || pensao.tpRend === '') {
+                    errors[`penAlim_tpRend_${index}`] = 'Tipo de Rendimento é obrigatório quando CPF do Dependente está preenchido em Pensão Alimentícia.';
+                    isValid = false;
+                }
+                const unformattedVlrPensao = parseFloat((pensao.vlrPensao || '').replace(/\./g, '').replace(',', '.') || '0');
+                if (unformattedVlrPensao <= 0) {
+                    errors[`penAlim_vlrPensao_${index}`] = 'O Valor da Pensão deve ser maior que zero se o CPF do Dependente estiver preenchido.';
+                    isValid = false;
+                }
+            }
+        });
+
+        // ===== ded_susps - OC (indTpDeducao) =====
+        if (formData.dedSusp && formData.dedSusp.length > 0) {
+            formData.dedSusp.forEach((dedSusp, index) => {
+                if (isCurrencyFilled(dedSusp.vlrDedSusp)) {
+                    if (!dedSusp.indTpDeducao || dedSusp.indTpDeducao === '') {
+                        errors[`dedSusp_indTpDeducao_${index}`] = 'Tipo de Dedução é obrigatório quando Valor está preenchido.';
+                        isValid = false;
+                    }
+                }
+            });
+        }
+
+        // ===== info_valores - OC (indApuracao) =====
+        const infoValores = formData.infoValores || {};
+        const anyInfoValoresFilled = isCurrencyFilled(infoValores.vlrNRetido) ||
+                                     isCurrencyFilled(infoValores.vlrDepJud) ||
+                                     isCurrencyFilled(infoValores.vlrCmpAnoCal) ||
+                                     isCurrencyFilled(infoValores.vlrCmpAnoAnt) ||
+                                     isCurrencyFilled(infoValores.vlrRendSusp);
+        
+        if (anyInfoValoresFilled) {
+            if (!infoValores.indApuracao || infoValores.indApuracao === '') {
+                errors.indApuracao = 'Indicativo de Apuração é obrigatório quando valores estão preenchidos.';
+                isValid = false;
+            }
+        }
+
+        // ===== info_deps - OC (cpfDeps) =====
+        if (formData.infoIRComplem && formData.infoIRComplem.infoDep && formData.infoIRComplem.infoDep.length > 0) {
+            formData.infoIRComplem.infoDep.forEach((dep, index) => {
+                if (dep.nome && dep.nome !== '') {
+                    if (!dep.cpfDep || dep.cpfDep.replace(/\D/g, '') === '') {
+                        errors[`infoDep_cpfDep_${index}`] = 'CPF do Dependente é obrigatório quando Nome está preenchido.';
+                        isValid = false;
+                    }
+                    if (!dep.dtNascto || dep.dtNascto === '') {
+                        errors[`infoDep_dtNascto_${index}`] = 'Data de Nascimento é obrigatória quando Nome está preenchido.';
+                        isValid = false;
+                    }
+                    if (!dep.depIRRF || dep.depIRRF === '') {
+                        errors[`infoDep_depIRRF_${index}`] = 'Indicador de Dependente IRRF é obrigatório quando Nome está preenchido.';
+                        isValid = false;
+                    }
+                }
+            });
         }
         
         setValidationErrors(errors);
@@ -3052,6 +3300,7 @@ function MainForm() {
         }
     };
 
+    // Abre o modal de opções FPAS antes de calcular
     const handleCalculate = async () => {
         if (!perms.canCalculate) {
             setMessage('Ação não permitida para seu perfil.');
@@ -3062,11 +3311,56 @@ function MainForm() {
             setMessage('Por favor, informe o CPF do Trabalhador para realizar o cálculo.');
             return;
         }
+        
+        // Carregar opções do CNAE selecionado
+        const codCNAE = formData.ideEmpregador.codCNAE;
+        if (codCNAE) {
+            setIsLoadingCnaeOpcoes(true);
+            setCnaeOrgFormatado(codCNAE); // valor padrão caso não encontre
+            try {
+                const cleanedCnae = codCNAE.replace(/\D/g, '');
+                const response = await axios.get(
+                    `http://localhost:8001/tabelas/cnae/opcoes/${cleanedCnae}`,
+                    { headers: getAuthHeaders() }
+                );
+                setCnaeOpcoes(response.data.opcoes || []);
+                // Usar o cnae_org formatado da resposta, se disponível
+                setCnaeOrgFormatado(response.data.cnae_org || codCNAE);
+            } catch (error) {
+                console.error('Erro ao carregar opções do CNAE:', error);
+                setCnaeOpcoes([]);
+            } finally {
+                setIsLoadingCnaeOpcoes(false);
+            }
+        } else {
+            setCnaeOpcoes([]);
+            setCnaeOrgFormatado('');
+        }
+        
+        // Abrir modal de opções FPAS
+        setIsFpasOptionsModalOpen(true);
+    };
+
+    // Executa o cálculo após confirmar as opções FPAS
+    const executeCalculate = async () => {
+        setIsFpasOptionsModalOpen(false);
+        
+        const cpfToCalculate = formData.ideTrab.cpfTrab;
 
         try {
             setMessage('Iniciando cálculo-prévio...');
             
             const dataForBackend = formatDataForBackend(formData);
+            
+            // Adicionar as opções FPAS ao ideEmpregador
+            dataForBackend.ideEmpregador = {
+                ...dataForBackend.ideEmpregador,
+                coop: fpasOptions.coop,
+                ccp: fpasOptions.ccp,
+                agro: fpasOptions.agro,
+                setor: fpasOptions.setor
+            };
+            
             const payload = {
                 form_data: dataForBackend,
                 calc_params: {
@@ -3184,7 +3478,15 @@ function MainForm() {
                 </legend>
                 {!isIdeEmpregadorCollapsed && (								
                     <div className="form-row">
-                        <SelectField label="Tipo de Inscrição" name="tplnsc" section="ideEmpregador" value={formData.ideEmpregador.tplnsc} onChange={handleFieldChange}>
+                        <SelectField 
+                            label="Tipo de Inscrição" 
+                            name="tplnsc" 
+                            section="ideEmpregador" 
+                            value={formData.ideEmpregador.tplnsc} 
+                            onChange={handleFieldChange}
+                            required={true}
+                            error={validationErrors.tplnsc}
+                        >
 						    <option value="">Selecione</option>
                             <option value="1">CNPJ</option>
                             <option value="2">CPF</option>
@@ -3197,7 +3499,8 @@ function MainForm() {
                             onChange={handleInputChange} 
                             onBlur={handleBlur}
                             maxLength={getNrInscMaxLength()} 
-                            error={cpfCnpjErrors['nrinsc_ideEmpregador']}
+                            error={cpfCnpjErrors['nrinsc_ideEmpregador'] || validationErrors.nrinsc}
+                            required={true}
                         />
                         <InputField label="Código CNAE" name="codCNAE" section="ideEmpregador" value={formData.ideEmpregador.codCNAE} onChange={handleInputChange} maxLength="9" />
                         <InputField label="Natureza Jurídica" name="natJur" section="ideEmpregador" value={formData.ideEmpregador.natJur} onChange={handleInputChange} maxLength="5" />
@@ -3243,19 +3546,63 @@ function MainForm() {
                                 </SelectField>
                             </div>
                             <div className="form-item form-item-nrProcTrab">
-                                <InputField label="Número do Processo" name="nrProcTrab" section="evtContProc" value={formData.evtContProc.nrProcTrab} onChange={handleInputChange} maxLength="25" />
+                                <InputField 
+                                    label="Número do Processo" 
+                                    name="nrProcTrab" 
+                                    section="evtContProc" 
+                                    value={formData.evtContProc.nrProcTrab} 
+                                    onChange={handleInputChange} 
+                                    maxLength="25" 
+                                    required={true}
+                                    error={validationErrors.nrProcTrab}
+                                />
                             </div>
                             <div className="form-item form-item-perApurPgto">
-                            <InputField label="Mês e Ano de Pagamento" name="perApurPgto" section="evtContProc" value={formData.evtContProc.perApurPgto} onChange={handleInputChange} maxLength="22" />					
+                                <InputField 
+                                    label="Mês e Ano de Pagamento" 
+                                    name="perApurPgto" 
+                                    section="evtContProc" 
+                                    value={formData.evtContProc.perApurPgto} 
+                                    onChange={handleInputChange} 
+                                    maxLength="22" 
+                                    required={true}
+                                    error={validationErrors.perApurPgto}
+                                />					
                             </div>
                             <div className="form-item form-item-perprocini">
-                                <InputField label="Início" name="perprocini" section="evtContProc" value={formData.evtContProc.perprocini} onChange={handleInputChange} maxLength="7" />
+                                <InputField 
+                                    label="Início" 
+                                    name="perprocini" 
+                                    section="evtContProc" 
+                                    value={formData.evtContProc.perprocini} 
+                                    onChange={handleInputChange} 									
+                                    maxLength="7" 
+									required={true}
+                                    error={validationErrors.perprocini}
+                                />
                             </div>
                             <div className="form-item form-item-perprocfim">
-                                <InputField label="Fim" name="perprocfim" section="evtContProc" value={formData.evtContProc.perprocfim} onChange={handleInputChange} maxLength="7" />
+                                <InputField 
+                                    label="Fim" 
+                                    name="perprocfim" 
+                                    section="evtContProc" 
+                                    value={formData.evtContProc.perprocfim} 
+                                    onChange={handleInputChange} 
+                                    maxLength="7" 
+                                    error={validationErrors.perprocfim}
+                                />
                             </div>
                             <div className="form-item form-item-ideSeqProc">
-                                <InputField label="Sequencial" name="ideSeqProc" section="evtContProc" value={formData.evtContProc.ideSeqProc} onChange={handleInputChange} maxLength="3" />
+                                <InputField 
+                                    label="Sequencial" 
+                                    name="ideSeqProc" 
+                                    section="evtContProc" 
+                                    value={formData.evtContProc.ideSeqProc} 
+                                    onChange={handleInputChange} 
+                                    maxLength="3" 
+                                    required={true}
+                                    error={validationErrors.ideSeqProc}
+                                />
                             </div>					
                         </div>
                             <div className="form-row form-row-obs">
@@ -3286,7 +3633,8 @@ function MainForm() {
                             onChange={handleInputChange} 
                             onBlur={handleBlur}
                             maxLength="14" 
-                            error={cpfCnpjErrors['cpfTrab_ideTrab_']}
+                            error={cpfCnpjErrors['cpfTrab_ideTrab_'] || validationErrors.cpfTrab}
+                            required={true}
                         />
                     </div>
                 )}
@@ -4244,6 +4592,165 @@ function MainForm() {
                     isSaving={isSavingParcelamento}
                     title="Resultado do Parcelamento IRRF"
                 />
+            )}
+            
+            {/* Modal de Opções FPAS - exibido antes de calcular */}
+            {isFpasOptionsModalOpen && (
+                <div className="modal-overlay" onClick={() => setIsFpasOptionsModalOpen(false)}>
+                    <div className="modal-content fpas-options-modal" onClick={(e) => e.stopPropagation()}>
+                        <h2>Opções de Enquadramento FPAS</h2>
+                        
+                        {/* Seção de Informação do CNAE */}
+                        {formData.ideEmpregador.codCNAE && (
+                            <div className="cnae-info-section">
+                                <p className="cnae-info-importante">
+                                    <strong>⚠️ Informação Importante para o cálculo!</strong>
+                                </p>
+                                
+                                {isLoadingCnaeOpcoes ? (
+                                    <p style={{ textAlign: 'center', color: '#666' }}>Carregando opções do CNAE...</p>
+                                ) : cnaeOpcoes.length > 0 ? (
+                                    <>
+                                        <p className="cnae-info-subtitle">
+                                            Verificar as opções do CNAE selecionado, considerando as opções de acordo com o tipo:
+                                        </p>
+                                        <table className="cnae-opcoes-table">
+                                            <thead>
+                                                <tr>
+                                                    <th>Código CNAE</th>
+                                                    <th>FPAS</th>
+                                                    <th>Código Terceiros</th>
+                                                    <th>Tipo</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {cnaeOpcoes.map((opcao, idx) => (
+                                                    <tr key={idx}>
+                                                        <td>{opcao.cnae_org || formData.ideEmpregador.codCNAE}</td>
+                                                        <td>{opcao.codfpas}</td>
+                                                        <td>{opcao.cod_terc}</td>
+                                                        <td>{opcao.tipo || '-'}</td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                        <p className="cnae-info-mensagem">
+                                            Verificar se as opções do CNAE selecionado atendem, caso não atendam, acessar a <strong>Aba Tabelas</strong> do lado esquerdo, para incluir a opção desejada.
+                                        </p>
+                                    </>
+                                ) : (
+                                    <p className="cnae-info-mensagem">
+                                        Nenhuma opção encontrada para o CNAE {cnaeOrgFormatado || formData.ideEmpregador.codCNAE}. 
+                                        Acesse a <strong>Aba Tabelas</strong> do lado esquerdo para cadastrar as opções.
+                                    </p>
+                                )}
+                            </div>
+                        )}
+                        
+                        <p style={{ color: '#666', marginBottom: '20px', fontSize: '0.9em' }}>
+                            Selecione as características do empregador para o cálculo das contribuições previdenciárias:
+                        </p>
+                        
+                        <div className="fpas-options-grid">
+                            <div className="fpas-option-row">
+                                <label className="fpas-option-label">Cooperativa</label>
+                                <div className="fpas-option-buttons">
+                                    <button 
+                                        type="button"
+                                        className={`fpas-option-btn ${fpasOptions.coop === 'S' ? 'active' : ''}`}
+                                        onClick={() => setFpasOptions(prev => ({ ...prev, coop: 'S' }))}
+                                    >
+                                        Sim
+                                    </button>
+                                    <button 
+                                        type="button"
+                                        className={`fpas-option-btn ${fpasOptions.coop === 'N' ? 'active' : ''}`}
+                                        onClick={() => setFpasOptions(prev => ({ ...prev, coop: 'N' }))}
+                                    >
+                                        Não
+                                    </button>
+                                </div>
+                            </div>
+                            
+                            <div className="fpas-option-row">
+                                <label className="fpas-option-label">Rural (Folha de Pagamento)</label>
+                                <div className="fpas-option-buttons">
+                                    <button 
+                                        type="button"
+                                        className={`fpas-option-btn ${fpasOptions.ccp === 'S' ? 'active' : ''}`}
+                                        onClick={() => setFpasOptions(prev => ({ ...prev, ccp: 'S' }))}
+                                    >
+                                        Sim
+                                    </button>
+                                    <button 
+                                        type="button"
+                                        className={`fpas-option-btn ${fpasOptions.ccp === 'N' ? 'active' : ''}`}
+                                        onClick={() => setFpasOptions(prev => ({ ...prev, ccp: 'N' }))}
+                                    >
+                                        Não
+                                    </button>
+                                </div>
+                            </div>
+                            
+                            <div className="fpas-option-row">
+                                <label className="fpas-option-label">Agroindústria (Dec. 1.146)</label>
+                                <div className="fpas-option-buttons">
+                                    <button 
+                                        type="button"
+                                        className={`fpas-option-btn ${fpasOptions.agro === 'S' ? 'active' : ''}`}
+                                        onClick={() => setFpasOptions(prev => ({ ...prev, agro: 'S' }))}
+                                    >
+                                        Sim
+                                    </button>
+                                    <button 
+                                        type="button"
+                                        className={`fpas-option-btn ${fpasOptions.agro === 'N' ? 'active' : ''}`}
+                                        onClick={() => setFpasOptions(prev => ({ ...prev, agro: 'N' }))}
+                                    >
+                                        Não
+                                    </button>
+                                </div>
+                            </div>
+                            
+                            <div className="fpas-option-row">
+                                <label className="fpas-option-label">Setor de Atividade</label>
+                                <div className="fpas-option-buttons fpas-setor-buttons">
+                                    <button 
+                                        type="button"
+                                        className={`fpas-option-btn fpas-setor-btn ${fpasOptions.setor === 'industria' ? 'active' : ''}`}
+                                        onClick={() => setFpasOptions(prev => ({ ...prev, setor: 'industria' }))}
+                                    >
+                                        Indústria/Construção Civil
+                                    </button>
+                                    <button 
+                                        type="button"
+                                        className={`fpas-option-btn fpas-setor-btn ${fpasOptions.setor === 'comercio' ? 'active' : ''}`}
+                                        onClick={() => setFpasOptions(prev => ({ ...prev, setor: 'comercio' }))}
+                                    >
+                                        Serviços/Outros
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div className="fpas-options-actions">
+                            <button 
+                                type="button" 
+                                className="gradient-button"
+                                onClick={executeCalculate}
+                            >
+                                ✓ Confirmar e Calcular
+                            </button>
+                            <button 
+                                type="button" 
+                                className="gradient-button cancel-btn"
+                                onClick={() => setIsFpasOptionsModalOpen(false)}
+                            >
+                                ✕ Cancelar
+                            </button>
+                        </div>
+                    </div>
+                </div>
             )}
         </div>
         </FormEditContext.Provider>

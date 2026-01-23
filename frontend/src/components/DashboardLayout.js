@@ -90,6 +90,7 @@ const DashboardLayout = ({ children }) => {
               const policy = getRbacPolicy();
               const canSettings = !policy || policy[userInfo.role]?.canSettings;
               const canAdmin = !policy || policy[userInfo.role]?.canAdmin;
+              const canTabelas = !policy || policy[userInfo.role]?.canTabelas;
               return (
                 <>
                   {canSettings && (
@@ -110,6 +111,12 @@ const DashboardLayout = ({ children }) => {
                       <span className="nav-label">Logs de Auditoria</span>
                     </Link>
                   )}
+                  {canTabelas && (
+                    <Link to="/tabelas" className={`nav-item ${isActive('/tabelas')}`}>
+                      <span className="nav-icon">📑</span>
+                      <span className="nav-label">Tabelas</span>
+                    </Link>
+                  )}
                 </>
               );
             } catch {
@@ -126,6 +133,10 @@ const DashboardLayout = ({ children }) => {
                   <Link to="/logs" className={`nav-item ${isActive('/logs')}`}>
                     <span className="nav-icon">📊</span>
                     <span className="nav-label">Logs de Auditoria</span>
+                  </Link>
+                  <Link to="/tabelas" className={`nav-item ${isActive('/tabelas')}`}>
+                    <span className="nav-icon">📑</span>
+                    <span className="nav-label">Tabelas</span>
                   </Link>
                 </>
               ) : null;

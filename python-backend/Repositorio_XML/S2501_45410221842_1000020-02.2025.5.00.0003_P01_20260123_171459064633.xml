@@ -1,0 +1,57 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<eSocial xmlns="http://www.esocial.gov.br/schema/evt/evtInfoContribProc/v_S_01_03_00" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <evtInfoContribProc Id="ID4541022184220260123171458P01">
+    <ideEvento>
+      <indRetif>1</indRetif>
+      <nrRecibo></nrRecibo>
+      <tpAmb>2</tpAmb>
+      <procEmi>1</procEmi>
+      <verProc>1.0</verProc>
+    </ideEvento>
+    <ideEmpregador>
+      <tpInsc>1</tpInsc>
+      <nrInsc>95591723000119</nrInsc>
+    </ideEmpregador>
+    <ideProc>
+      <nrProcTrab>1000020-02.2025.5.00.0003</nrProcTrab>
+      <perApurPgto>2026-01</perApurPgto>
+      <obs>Acordo Trabalhista 1ª parcela art. 916 CPC</obs>
+    </ideProc>
+    <ideTrab cpfTrab="45410221842">
+      <calcTrib perRef="2025-05" vrBcCp13="450.00" vrBcCpMensal="600.00">
+        <infoCRContrib tpCR="108251" vrCR="243.17"/>
+        <infoCRContrib tpCR="164651" vrCR="94.50"/>
+        <infoCRContrib tpCR="113851" vrCR="210.00"/>
+        <infoCRContrib tpCR="117051" vrCR="26.25"/>
+        <infoCRContrib tpCR="117651" vrCR="2.10"/>
+        <infoCRContrib tpCR="120051" vrCR="6.30"/>
+        <infoCRContrib tpCR="121851" vrCR="15.75"/>
+        <infoCRContrib tpCR="122151" vrCR="10.50"/>
+      </calcTrib>
+      <calcTrib perRef="2025-06" vrBcCp13="630.00" vrBcCpMensal="1200.03">
+        <infoCRContrib tpCR="108251" vrCR="316.90"/>
+        <infoCRContrib tpCR="164651" vrCR="164.70"/>
+        <infoCRContrib tpCR="113851" vrCR="366.01"/>
+        <infoCRContrib tpCR="117051" vrCR="45.75"/>
+        <infoCRContrib tpCR="117651" vrCR="3.66"/>
+        <infoCRContrib tpCR="120051" vrCR="10.98"/>
+        <infoCRContrib tpCR="121851" vrCR="27.45"/>
+        <infoCRContrib tpCR="122151" vrCR="18.30"/>
+      </calcTrib>
+      <infoCRIRRF tpCR="593656" vrCR="3.00">
+        <infoIR vlrRendIsenNTrib="1350.00" descRedimentolsenNTrib="Verbas Indenizatórias"/>
+        <infoRRA descRRA="Horas Adicionais" qtdMesesRRA="2">
+          <despProcJud vlrDespAdvogados="1500.00" vlrDespCustas="300.00"/>
+          <ideAdv tpInsc="2" nrInsc="12316036821" vlrAdv="500.00"/>
+        </infoRRA>
+        <dedDepen tpRend="11" cpfDep="43822279846" vlrDeducao="700.00"/>
+        <penAlim tpRend="11" cpfDep="07719031890" vlrPensao="600.00"/>
+      </infoCRIRRF>
+      <infoCRIRRF tpCR="188951" vrCR="4.50" vrCR13="3.00">
+        <infoIR vrRendTrib="34.67" vrJurosMora="300.00" vrJurosMora13="274.51" vrPrevOficial="60.00" vrPrevOficial13="46.40"/>
+        <dedDepen tpRend="12" cpfDep="43822279846" vlrDeducao="600.00"/>
+        <penAlim tpRend="11" cpfDep="40927316803" vlrPensao="600.00"/>
+      </infoCRIRRF>
+    </ideTrab>
+  </evtInfoContribProc>
+</eSocial>
