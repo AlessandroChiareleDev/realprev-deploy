@@ -38,10 +38,14 @@ class IdeEmpregador(database.Base):
     nome_fantasia = Column(String, nullable=True)
     fae_id = Column(String(2), ForeignKey('fae.id'), nullable=True) # Added fae_id
     coop = Column(String(1), default='N')
-    ccp = Column(String(1), default='N')
+    op_port = Column(String(1), default='N')  # Operador Portuário
+    se_pf = Column(String(1), default='N')    # Segurado Especial PF
+    pj = Column(String(1), default='N')       # Pessoa Jurídica
     agro = Column(String(1), default='N')
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=True)  # Usuário dono da empresa
     evtContProcs = relationship("EvtContProc", back_populates="ideEmpregador")
     fae = relationship("Fae", back_populates="ideEmpregadors", foreign_keys=[fae_id])
+    user = relationship("User", backref="empresas", foreign_keys=[user_id])
 
 
 class IdeProc(database.Base):
@@ -98,6 +102,9 @@ class IdeTrab(database.Base):
     # EMPRESA DO FUNCIONÁRIO
     company_id = Column(Integer, ForeignKey("ide_empregadors.id"), nullable=True)
     company = relationship("IdeEmpregador", backref="employees")
+    
+    # USUÁRIO DONO DO FUNCIONÁRIO
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=True)
 
     evt_cont_proc_id = Column(Integer, ForeignKey("evt_cont_procs.id"))
     evtContProc = relationship("EvtContProc", back_populates="ideTrabs")

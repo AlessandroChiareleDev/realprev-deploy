@@ -1932,10 +1932,13 @@ def get_companies(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Lista todas as empresas cadastradas com paginação
+    Lista empresas do usuário logado (filtrado por user_id)
     """
     try:
-        query = db.query(models.IdeEmpregador)
+        # FILTRAR POR USUÁRIO LOGADO!
+        query = db.query(models.IdeEmpregador).filter(
+            models.IdeEmpregador.user_id == current_user.id
+        )
         
         if search:
             search_term = f"%{search}%"
@@ -1999,7 +2002,8 @@ def create_company(
             codCNAE=company.get('cod_cnae', ''),
             natJur=company.get('nat_jur', ''),
             coop=company.get('ind_coop', 'N'),
-            op_port=company.get('ind_constr', 'N')
+            op_port=company.get('ind_constr', 'N'),
+            user_id=current_user.id  # SALVAR USUARIO CRIADOR
         )
         db.add(new_company)
         db.commit()
@@ -2088,10 +2092,13 @@ def get_employees(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Lista funcionários de uma empresa específica
+    Lista funcionários do usuário logado (filtrado por user_id)
     """
     try:
-        query = db.query(models.IdeTrab)
+        # FILTRAR POR USUÁRIO LOGADO!
+        query = db.query(models.IdeTrab).filter(
+            models.IdeTrab.user_id == current_user.id
+        )
         
         # FILTRAR POR EMPRESA!
         if company_id:
@@ -2153,7 +2160,8 @@ def create_employee(
             cpfTrab=cpf,
             observacao=employee.get('nome', ''),
             company_id=company_id,
-            data_nascimento=employee.get('data_nascimento', '')
+            data_nascimento=employee.get('data_nascimento', ''),
+            user_id=current_user.id  # SALVAR USUARIO CRIADOR
         )
         db.add(new_employee)
         db.commit()
