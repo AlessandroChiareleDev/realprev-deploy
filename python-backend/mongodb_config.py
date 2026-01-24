@@ -102,10 +102,18 @@ class Collections:
     
     # S-2500 (do sistema antigo, compartilhado)
     ESOCIAL_EVENTS = "esocial_events"         # Eventos S-2500
+    S2500_DRAFTS = "s2500_drafts"             # Rascunhos S-2500
     
     # S-2501 (novo sistema)
     S2501_EVENTS = "s2501_events"             # Eventos S-2501 processados
     S2501_DRAFTS = "s2501_drafts"             # Rascunhos S-2501
+    
+    # ========================================
+    # CACHE S-2500 → S-2501 (NOVO!)
+    # Armazena dados do trabalhador do S-2500 para uso no S-2501
+    # Chave: CPF + company_id | Expira: 90 dias
+    # ========================================
+    S2500_WORKER_CACHE = "s2500_worker_cache"
     
     # Compartilhados
     CERTIFIED_COMPANIES = "certified_companies"  # Cache SERPRO (90 dias)
@@ -165,6 +173,32 @@ async def ensure_indexes():
     # Índices para certified_companies (cache SERPRO)
     await db[Collections.CERTIFIED_COMPANIES].create_index("cnpj", unique=True)
     await db[Collections.CERTIFIED_COMPANIES].create_index([("cached_at", 1)], expireAfterSeconds=7776000)  # 90 dias
+    
+    # ========================================
+    # ÍNDICES PARA s2500_worker_cache (CACHE S-2500 → S-2501)
+    # ========================================
+    # Índice composto único: CPF + empresa (um trabalhador pode estar em múltiplas empresas)
+    await db[Collections.S2500_WORKER_CACHE].create_index(
+        [("cpf", 1), ("company_id", 1)], 
+        unique=True,
+        name="idx_cpf_company_unique"
+    )
+    # Índice TTL para expiração automática (90 dias)
+    await db[Collections.S2500_WORKER_CACHE].create_index(
+        [("expires_at", 1)], 
+        expireAfterSeconds=0,
+        name="idx_cache_ttl"
+    )
+    # Índice para busca por empresa
+    await db[Collections.S2500_WORKER_CACHE].create_index(
+        "company_id",
+        name="idx_company"
+    )
+    # Índice para busca por processo
+    await db[Collections.S2500_WORKER_CACHE].create_index(
+        "nrProcTrab",
+        name="idx_processo"
+    )
     
     logger.info("Índices MongoDB criados/verificados")
 

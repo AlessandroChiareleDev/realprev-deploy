@@ -221,6 +221,74 @@ SERPRO_CNPJ_SECRET=seu_secret
 
 ## Troubleshooting
 
+### 🚨 BUG CRÍTICO: Empresas criadas sem user_id (NÃO APARECEM NA LISTA)
+
+**PROBLEMA:** Ao criar empresa via SERPRO (`POST /api/companies/from-serpro/{cnpj}`), a empresa é criada com `user_id = NULL` e **não aparece na lista de empresas do usuário**.
+
+**CAUSA:** O endpoint no arquivo `python-backend/main.py` não estava atribuindo `user_id` ao criar novas empresas.
+
+**SINTOMAS:**
+- Você cria uma empresa via SERPRO
+- API retorna `200 OK` e `"message": "Empresa criada com dados do SERPRO"`
+- Mas a empresa NÃO aparece na lista de empresas
+- No banco, `user_id = NULL`
+
+**CORREÇÃO PERMANENTE** (já aplicada no código em `main.py` linha ~3172):
+
+```python
+# ANTES (BUGADO):
+new_company = models.IdeEmpregador(
+    tplnsc=1,
+    nrinsc=cnpj_clean,
+    razao_social=data.get("nomeEmpresarial", ""),
+    ...
+)
+
+# DEPOIS (CORRIGIDO):
+new_company = models.IdeEmpregador(
+    tplnsc=1,
+    nrinsc=cnpj_clean,
+    razao_social=data.get("nomeEmpresarial", ""),
+    ...
+    user_id=current_user.id  # ← ADICIONAR ESTA LINHA!
+)
+```
+
+**CORREÇÃO EMERGENCIAL** (se já criou empresas sem user_id):
+
+```bash
+# Verificar empresas sem user_id
+docker exec realizandoprev-backend python -c "
+import sqlite3
+conn = sqlite3.connect('/app/s2501.db')
+cursor = conn.execute('SELECT id, nrinsc, razao_social, user_id FROM ide_empregadors WHERE user_id IS NULL')
+print('Empresas sem user_id:')
+[print(row) for row in cursor.fetchall()]
+"
+
+# Corrigir atribuindo user_id=2 (Xande) para todas sem user_id
+docker exec realizandoprev-backend python -c "
+import sqlite3
+conn = sqlite3.connect('/app/s2501.db')
+conn.execute('UPDATE ide_empregadors SET user_id = 2 WHERE user_id IS NULL')
+conn.commit()
+print('Empresas corrigidas!')
+"
+```
+
+**VERIFICAÇÃO:**
+```bash
+# Listar todas empresas com seus user_id
+docker exec realizandoprev-backend python -c "
+import sqlite3
+conn = sqlite3.connect('/app/s2501.db')
+cursor = conn.execute('SELECT id, nrinsc, razao_social, user_id FROM ide_empregadors ORDER BY id')
+[print(row) for row in cursor.fetchall()]
+"
+```
+
+---
+
 ### Container não inicia
 
 ```bash

@@ -28,10 +28,14 @@ class SerproTokenManager:
         self.expires_at: Optional[datetime] = None
         
         # Get credentials from environment (same as sistema2500)
-        # CPF and CNPJ can have different credentials
+        # CPF, CNPJ, CAEPF can have different credentials or share the same
         if service_type == "SERPRO_CPF":
             self.consumer_key = os.getenv("SERPRO_CPF_CONSUMER_KEY") or os.getenv("SERPRO_CNPJ_CONSUMER_KEY", "")
             self.consumer_secret = os.getenv("SERPRO_CPF_SECRET") or os.getenv("SERPRO_CNPJ_SECRET", "")
+        elif service_type == "SERPRO_CAEPF":
+            # CAEPF/Simples podem usar credenciais específicas ou compartilhar com CPF/CNPJ
+            self.consumer_key = os.getenv("SERPRO_CAEPF_CONSUMER_KEY") or os.getenv("SERPRO_CNPJ_CONSUMER_KEY", "")
+            self.consumer_secret = os.getenv("SERPRO_CAEPF_SECRET") or os.getenv("SERPRO_CNPJ_SECRET", "")
         else:
             self.consumer_key = os.getenv("SERPRO_CNPJ_CONSUMER_KEY", "")
             self.consumer_secret = os.getenv("SERPRO_CNPJ_SECRET", "")
@@ -270,6 +274,175 @@ class SerpoCPFService:
 # ============================================================================
 # SERPRO Cache Service (uses MongoDB)
 # ============================================================================
+
+class SerproSimplesCAEPFService:
+    """
+    SERPRO Simples Nacional e CAEPF Service
+    Consulta dados fiscais de empresas (Simples/MEI) e CAEPF de pessoas físicas
+    
+    APIs:
+    - Simples Nacional: https://gateway.apiserpro.serpro.gov.br/consulta-sn/v1/simples/{cnpj}
+    - CAEPF: https://gateway.apiserpro.serpro.gov.br/consulta-caepf/v1/caepf/{cpf}
+    """
+    
+    def __init__(self, environment: str = "production"):
+        self.environment = environment
+        # Usa as mesmas credenciais do CNPJ (confirmado funcionando)
+        self.token_manager = SerproTokenManager(
+            service_type="SERPRO_CAEPF",
+            environment=environment
+        )
+        
+        # URLs das APIs SERPRO
+        self.simples_url = "https://gateway.apiserpro.serpro.gov.br/consulta-sn/v1/simples"
+        self.caepf_url = "https://gateway.apiserpro.serpro.gov.br/consulta-caepf/v1/caepf"
+        
+        logger.info(f"Initialized Simples/CAEPF Service for {environment}")
+    
+    async def _make_request(self, url: str, retries: int = 3) -> Dict[str, Any]:
+        """Make HTTP request to SERPRO API"""
+        import httpx
+        
+        token = await self.token_manager.get_token()
+        
+        for attempt in range(retries):
+            try:
+                async with httpx.AsyncClient(timeout=30.0) as client:
+                    response = await client.get(
+                        url,
+                        headers={"Authorization": f"Bearer {token}"}
+                    )
+                    
+                    if response.status_code == 200:
+                        return response.json()
+                    elif response.status_code == 401:
+                        # Token expired, get new one and retry
+                        self.token_manager.token = None
+                        token = await self.token_manager.get_token()
+                        continue
+                    elif response.status_code == 404:
+                        return {"erro": "nao_encontrado", "status": 404}
+                    elif response.status_code == 400:
+                        return {"erro": "invalido", "status": 400}
+                    else:
+                        return {"erro": f"status_{response.status_code}", "status": response.status_code}
+                        
+            except httpx.TimeoutException:
+                if attempt < retries - 1:
+                    continue
+                return {"erro": "timeout", "status": 408}
+            except httpx.RequestError as e:
+                return {"erro": str(e), "status": 500}
+        
+        return {"erro": "max_retries", "status": 500}
+    
+    async def consultar_simples(self, cnpj: str) -> Dict[str, Any]:
+        """
+        Consulta Simples Nacional por CNPJ
+        
+        Args:
+            cnpj: CNPJ (14 dígitos, com ou sem formatação)
+        
+        Returns:
+            Dict com dados do Simples Nacional:
+            {
+                "ni": "34238864000168",
+                "dataOpcaoSimples": "2018-02-01",
+                "dataBaixaSimples": null,
+                "dataExclusaoSimples": null,
+                "dataOpcaoSimei": "2018-02-01",
+                "dataBaixaSimei": null,
+                "situacaoSimples": "OPTANTE",
+                "situacaoSimei": "ENQUADRADO"
+            }
+        """
+        cnpj_clean = "".join(c for c in cnpj if c.isdigit())
+        
+        if len(cnpj_clean) != 14:
+            return {"erro": "CNPJ deve ter 14 dígitos", "status": 400}
+        
+        logger.info(f"Consultando Simples Nacional para CNPJ: {cnpj_clean[:8]}***")
+        url = f"{self.simples_url}/{cnpj_clean}"
+        
+        result = await self._make_request(url)
+        
+        if result.get("erro") == "nao_encontrado":
+            # CNPJ não encontrado pode significar que não é optante
+            return {
+                "ni": cnpj_clean,
+                "optante_simples": False,
+                "optante_mei": False,
+                "situacao_simples": "NAO_OPTANTE",
+                "situacao_mei": "NAO_ENQUADRADO",
+                "data_consulta": datetime.utcnow().isoformat(),
+                "from_serpro": True
+            }
+        
+        if result.get("erro"):
+            return result
+        
+        # Processar resposta do SERPRO
+        return {
+            "ni": result.get("ni", cnpj_clean),
+            "optante_simples": result.get("situacaoSimples") == "OPTANTE",
+            "optante_mei": result.get("situacaoSimei") == "ENQUADRADO",
+            "situacao_simples": result.get("situacaoSimples", ""),
+            "situacao_mei": result.get("situacaoSimei", ""),
+            "data_opcao_simples": result.get("dataOpcaoSimples"),
+            "data_baixa_simples": result.get("dataBaixaSimples"),
+            "data_exclusao_simples": result.get("dataExclusaoSimples"),
+            "data_opcao_mei": result.get("dataOpcaoSimei"),
+            "data_baixa_mei": result.get("dataBaixaSimei"),
+            "data_consulta": datetime.utcnow().isoformat(),
+            "from_serpro": True
+        }
+    
+    async def consultar_caepf(self, cpf: str) -> Dict[str, Any]:
+        """
+        Consulta CAEPF por CPF
+        
+        CAEPF = Cadastro de Atividade Econômica da Pessoa Física
+        Substitui o antigo CEI para produtores rurais, segurados especiais, etc.
+        
+        Args:
+            cpf: CPF (11 dígitos, com ou sem formatação)
+        
+        Returns:
+            Dict com inscrições CAEPF encontradas
+        """
+        cpf_clean = "".join(c for c in cpf if c.isdigit())
+        
+        if len(cpf_clean) != 11:
+            return {"erro": "CPF deve ter 11 dígitos", "status": 400}
+        
+        logger.info(f"Consultando CAEPF para CPF: {cpf_clean[:3]}***{cpf_clean[-2:]}")
+        url = f"{self.caepf_url}/{cpf_clean}"
+        
+        result = await self._make_request(url)
+        
+        if result.get("erro") == "nao_encontrado":
+            return {
+                "cpf": cpf_clean,
+                "tem_inscricao": False,
+                "inscricoes": [],
+                "data_consulta": datetime.utcnow().isoformat(),
+                "from_serpro": True
+            }
+        
+        if result.get("erro"):
+            return result
+        
+        # Processar resposta CAEPF
+        inscricoes = result.get("inscricoes", []) or [result] if result.get("numeroInscricao") else []
+        
+        return {
+            "cpf": cpf_clean,
+            "tem_inscricao": len(inscricoes) > 0,
+            "inscricoes": inscricoes,
+            "data_consulta": datetime.utcnow().isoformat(),
+            "from_serpro": True
+        }
+
 
 class SerproCacheService:
     """

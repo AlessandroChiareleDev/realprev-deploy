@@ -43,6 +43,13 @@ class IdeEmpregador(database.Base):
     pj = Column(String(1), default='N')       # Pessoa Jurídica
     agro = Column(String(1), default='N')
     user_id = Column(Integer, ForeignKey('users.id'), nullable=True)  # Usuário dono da empresa
+    
+    # DADOS SIMPLES NACIONAL (cache do SERPRO)
+    optante_simples = Column(Boolean, nullable=True)  # É optante do Simples Nacional?
+    optante_mei = Column(Boolean, nullable=True)      # É MEI?
+    data_opcao_simples = Column(String, nullable=True)  # Data de opção pelo Simples
+    data_opcao_mei = Column(String, nullable=True)      # Data de enquadramento MEI
+    simples_consultado_em = Column(DateTime, nullable=True)  # Quando foi consultado
     evtContProcs = relationship("EvtContProc", back_populates="ideEmpregador")
     fae = relationship("Fae", back_populates="ideEmpregadors", foreign_keys=[fae_id])
     user = relationship("User", backref="empresas", foreign_keys=[user_id])
@@ -98,6 +105,12 @@ class IdeTrab(database.Base):
     num_installments = Column(Integer, nullable=True)
     manual_entry_mode = Column(String, nullable=True)  # 'sim', 'nao', or null
     data_nascimento = Column(String, nullable=True)  # Data de nascimento
+    
+    # DADOS CAEPF (cache do SERPRO)
+    tem_caepf = Column(Boolean, nullable=True)  # Tem inscrição CAEPF?
+    caepf_numero = Column(String, nullable=True)  # Número da inscrição CAEPF
+    caepf_tipo = Column(String, nullable=True)    # Tipo (produtor rural, empregador doméstico, etc)
+    caepf_consultado_em = Column(DateTime, nullable=True)  # Quando foi consultado
     
     # EMPRESA DO FUNCIONÁRIO
     company_id = Column(Integer, ForeignKey("ide_empregadors.id"), nullable=True)

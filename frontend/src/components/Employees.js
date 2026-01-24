@@ -40,6 +40,10 @@ export default function Employees() {
   const [editingEmployee, setEditingEmployee] = useState(null);
   const [serproLoading, setSerproLoading] = useState(false);
   
+  // Dados do CAEPF
+  const [caepfData, setCaepfData] = useState(null);
+  const [caepfLoading, setCaepfLoading] = useState(false);
+  
   // Form state
   const [formData, setFormData] = useState({
     cpf: '',
@@ -148,9 +152,11 @@ export default function Employees() {
     }
     
     setSerproLoading(true);
+    setCaepfData(null);
     setMessage({ type: '', text: '' });
     
     try {
+      // 1. Consultar dados básicos do CPF
       const resp = await axios.get(`${API_URL}/api/serpro/cpf/${cpf}`, { headers: getHeaders() });
       const data = resp.data;
       
@@ -164,6 +170,22 @@ export default function Employees() {
         type: 'success', 
         text: data.from_cache ? '✅ Dados do cache SERPRO' : '✅ Dados obtidos do SERPRO!'
       });
+      
+      // 2. Consultar CAEPF em paralelo
+      try {
+        setCaepfLoading(true);
+        const caepfResp = await axios.get(`${API_URL}/api/serpro/caepf/${cpf}`, { 
+          headers: getHeaders(),
+          params: { company_id: selectedCompany?.id }
+        });
+        setCaepfData(caepfResp.data);
+      } catch (caepfErr) {
+        console.warn('Erro ao consultar CAEPF:', caepfErr);
+        // Não bloqueia o fluxo principal
+      } finally {
+        setCaepfLoading(false);
+      }
+      
     } catch (err) {
       if (err?.response?.status === 404) {
         setMessage({ type: 'warning', text: '⚠️ CPF não encontrado no SERPRO. Preencha manualmente.' });
@@ -186,6 +208,7 @@ export default function Employees() {
 
   const resetForm = () => {
     setFormData({ cpf: '', nome: '', data_nascimento: '' });
+    setCaepfData(null);
     setEditingEmployee(null);
     setShowForm(false);
   };
@@ -693,6 +716,9 @@ export default function Employees() {
               <th style={styles.th}>CPF</th>
               <th style={styles.th}>Nome</th>
               <th style={styles.th}>Data Nasc.</th>
+              <th style={styles.th} title={"CAEPF - Cadastro de Atividade Econômica da Pessoa Física\n\n🌾 SIM = Tem inscrição (produtor rural, empregador doméstico, etc)\n❌ NÃO = Não possui inscrição CAEPF\n⏳ NC = Não Consultado (clique em Editar → SERPRO)"}>
+                CAEPF <span style={{ fontSize: '10px', cursor: 'help' }}>ℹ️</span>
+              </th>
               <th style={styles.th}>Processos</th>
               <th style={styles.th}>Ações</th>
             </tr>
@@ -708,6 +734,60 @@ export default function Employees() {
                   {emp.serpro_data && <span style={{ marginLeft: '8px', color: '#28a745', fontSize: '12px' }}>✓ SERPRO</span>}
                 </td>
                 <td style={styles.td}>{emp.data_nascimento || '-'}</td>
+                <td style={styles.td}>
+                  {emp.tem_caepf === true ? (
+                    <span 
+                      title={`Inscrição CAEPF: ${emp.caepf_numero || 'N/A'}${emp.caepf_tipo ? ` (${emp.caepf_tipo})` : ''}`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '4px 10px',
+                        borderRadius: '12px',
+                        fontSize: '11px',
+                        fontWeight: '700',
+                        backgroundColor: '#f59e0b',
+                        color: 'white',
+                        cursor: 'help'
+                      }}>
+                      🌾 SIM
+                    </span>
+                  ) : emp.tem_caepf === false ? (
+                    <span 
+                      title="CPF não possui inscrição CAEPF"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '4px 10px',
+                        borderRadius: '12px',
+                        fontSize: '11px',
+                        fontWeight: '700',
+                        backgroundColor: '#6b7280',
+                        color: 'white',
+                        cursor: 'help'
+                      }}>
+                      ❌ NÃO
+                    </span>
+                  ) : (
+                    <span 
+                      title="Não consultado ainda. Clique em Editar → SERPRO para consultar."
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '4px 10px',
+                        borderRadius: '12px',
+                        fontSize: '11px',
+                        fontWeight: '700',
+                        backgroundColor: '#e5e7eb',
+                        color: '#6b7280',
+                        cursor: 'help'
+                      }}>
+                      ⏳ NC
+                    </span>
+                  )}
+                </td>
                 <td style={styles.td}>
                   <div style={styles.btnGroup}>
                     <button style={styles.btn2500} onClick={() => handleStartS2500(emp)}>
@@ -776,6 +856,57 @@ export default function Employees() {
                     </button>
                   )}
                 </div>
+                
+                {/* Badge de CAEPF */}
+                {(caepfData || caepfLoading) && (
+                  <div style={{
+                    marginTop: '10px',
+                    padding: '10px 14px',
+                    borderRadius: '8px',
+                    backgroundColor: caepfData?.tem_inscricao ? '#fef3c7' : '#f3f4f6',
+                    border: `1px solid ${caepfData?.tem_inscricao ? '#fcd34d' : '#e5e7eb'}`
+                  }}>
+                    {caepfLoading ? (
+                      <span style={{ color: '#6b7280', fontSize: '13px' }}>🔄 Consultando CAEPF...</span>
+                    ) : caepfData && (
+                      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+                        {/* Badge CAEPF */}
+                        <span style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          padding: '4px 10px',
+                          borderRadius: '14px',
+                          fontSize: '12px',
+                          fontWeight: '600',
+                          backgroundColor: caepfData.tem_inscricao ? '#f59e0b' : '#9ca3af',
+                          color: 'white'
+                        }}>
+                          {caepfData.tem_inscricao ? '🌾' : '—'} CAEPF
+                        </span>
+                        
+                        {/* Detalhes se tiver */}
+                        {caepfData.tem_inscricao && caepfData.inscricoes?.length > 0 && (
+                          <span style={{ fontSize: '12px', color: '#92400e' }}>
+                            📋 {caepfData.inscricoes.length} inscrição(ões) - Produtor Rural / Empregador
+                          </span>
+                        )}
+                        
+                        {!caepfData.tem_inscricao && (
+                          <span style={{ fontSize: '12px', color: '#6b7280' }}>
+                            Sem atividade rural/doméstica
+                          </span>
+                        )}
+                        
+                        {caepfData.from_cache && (
+                          <span style={{ fontSize: '11px', color: '#9ca3af', marginLeft: 'auto' }}>
+                            (cache)
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
               
               <div style={styles.formGroup}>

@@ -42,6 +42,10 @@ export default function Companies() {
   const [editingCompany, setEditingCompany] = useState(null);
   const [serproLoading, setSerproLoading] = useState(false);
   
+  // Dados do Simples Nacional
+  const [simplesData, setSimplesData] = useState(null);
+  const [simplesLoading, setSimplesLoading] = useState(false);
+  
   // Delete confirmation modal
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [companyToDelete, setCompanyToDelete] = useState(null);
@@ -91,6 +95,7 @@ export default function Companies() {
       ind_coop: '', ind_constr: '', logradouro: '', numero: '', complemento: '',
       bairro: '', cidade: '', uf: '', cep: '', telefone: '', email: ''
     });
+    setSimplesData(null);
     setEditingCompany(null);
     setShowForm(false);
   };
@@ -112,7 +117,10 @@ export default function Companies() {
     }
     
     setSerproLoading(true);
+    setSimplesData(null);
+    
     try {
+      // Consultar dados básicos do CNPJ
       const resp = await axios.get(`${API_URL}/api/serpro/cnpj/${cnpj}`, { headers: getHeaders() });
       const data = resp.data;
       const nomeEmpresa = data.nome_fantasia || data.razao_social || '';
@@ -134,6 +142,19 @@ export default function Companies() {
       }));
       
       showToast(data.from_cache ? 'Dados carregados do cache SERPRO' : 'Dados obtidos do SERPRO!');
+      
+      // Consultar Simples Nacional em paralelo
+      try {
+        setSimplesLoading(true);
+        const simplesResp = await axios.get(`${API_URL}/api/serpro/simples/${cnpj}`, { headers: getHeaders() });
+        setSimplesData(simplesResp.data);
+      } catch (simplesErr) {
+        console.warn('Erro ao consultar Simples Nacional:', simplesErr);
+        // Não bloqueia o fluxo principal
+      } finally {
+        setSimplesLoading(false);
+      }
+      
     } catch (err) {
       showToast(err?.response?.data?.detail || 'Erro ao consultar SERPRO', 'error');
     } finally {
@@ -336,6 +357,7 @@ export default function Companies() {
                     <th>CNPJ</th>
                     <th>CNAE</th>
                     <th>Localização</th>
+                    <th>Simples Nacional</th>
                     <th>Status</th>
                     <th>Ações</th>
                   </tr>
@@ -359,6 +381,15 @@ export default function Companies() {
                       </td>
                       <td>{company.cod_cnae || '—'}</td>
                       <td>{company.cidade ? `${company.cidade}/${company.uf}` : '—'}</td>
+                      <td>
+                        {company.optante_simples === true ? (
+                          <span className="status-badge simples-sim">✓ Optante</span>
+                        ) : company.optante_simples === false ? (
+                          <span className="status-badge simples-nao">✗ Não Optante</span>
+                        ) : (
+                          <span className="status-badge pending">— Não consultado</span>
+                        )}
+                      </td>
                       <td>
                         {company.nome ? (
                           <span className="status-badge active">✓ Completo</span>
@@ -463,6 +494,66 @@ export default function Companies() {
                       </>
                     )}
                   </div>
+                  
+                  {/* Badge de Simples Nacional / MEI */}
+                  {(simplesData || simplesLoading) && (
+                    <div className="simples-status-card" style={{
+                      marginTop: '12px',
+                      padding: '12px 16px',
+                      borderRadius: '8px',
+                      backgroundColor: simplesData?.optante_simples ? '#dcfce7' : simplesData?.optante_mei ? '#dbeafe' : '#f3f4f6',
+                      border: `1px solid ${simplesData?.optante_simples ? '#86efac' : simplesData?.optante_mei ? '#93c5fd' : '#e5e7eb'}`
+                    }}>
+                      {simplesLoading ? (
+                        <span style={{ color: '#6b7280', fontSize: '14px' }}>🔄 Consultando Simples Nacional...</span>
+                      ) : simplesData && (
+                        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
+                          {/* Simples Nacional */}
+                          <span style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '4px 12px',
+                            borderRadius: '16px',
+                            fontSize: '13px',
+                            fontWeight: '600',
+                            backgroundColor: simplesData.optante_simples ? '#22c55e' : '#ef4444',
+                            color: 'white'
+                          }}>
+                            {simplesData.optante_simples ? '✓' : '✕'} Simples Nacional
+                          </span>
+                          
+                          {/* MEI */}
+                          <span style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '4px 12px',
+                            borderRadius: '16px',
+                            fontSize: '13px',
+                            fontWeight: '600',
+                            backgroundColor: simplesData.optante_mei ? '#3b82f6' : '#9ca3af',
+                            color: 'white'
+                          }}>
+                            {simplesData.optante_mei ? '✓' : '—'} MEI
+                          </span>
+                          
+                          {/* Datas */}
+                          {simplesData.data_opcao_simples && (
+                            <span style={{ fontSize: '12px', color: '#6b7280' }}>
+                              📅 Opção: {simplesData.data_opcao_simples}
+                            </span>
+                          )}
+                          
+                          {simplesData.from_cache && (
+                            <span style={{ fontSize: '11px', color: '#9ca3af', marginLeft: 'auto' }}>
+                              (cache)
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Dados da Empresa */}

@@ -29,18 +29,33 @@ Base.metadata.create_all(bind=engine)
 
 app = FastAPI()
 
+# --- Rotas Modulares ---
+from routes.consulta_extra import router as consulta_extra_router
+app.include_router(consulta_extra_router)
+
 # --- Scheduler S-5501 Automático ---
 from scheduler_s5501 import iniciar_scheduler, parar_scheduler, status_scheduler
 
+# --- MongoDB Setup ---
+from mongodb_config import startup_mongodb, shutdown_mongodb, ensure_indexes
+
 @app.on_event("startup")
 async def startup_event():
-    """Iniciar scheduler ao subir o backend"""
+    """Iniciar scheduler e MongoDB ao subir o backend"""
     iniciar_scheduler()
+    # Iniciar MongoDB e criar índices
+    await startup_mongodb()
+    # Criar índice para consultas extras
+    from mongodb_config import get_async_db
+    db = await get_async_db()
+    await db.cpf_consultas_extras.create_index("cpf", unique=True)
+    await db.cpf_consultas_extras.create_index([("cache_valido_ate", 1)])
 
 @app.on_event("shutdown")
 async def shutdown_event():
-    """Parar scheduler ao desligar o backend"""
+    """Parar scheduler e MongoDB ao desligar o backend"""
     parar_scheduler()
+    await shutdown_mongodb()
 
 # --- Database Session Dependency ---
 def get_db():
@@ -1962,7 +1977,11 @@ def get_companies(
                     "cod_cnae": c.codCNAE or '',
                     "nat_jur": c.natJur or '',
                     "ind_coop": c.coop or 'N',
-                    "ind_constr": c.op_port or 'N'
+                    "ind_constr": c.op_port or 'N',
+                    "optante_simples": c.optante_simples,
+                    "optante_mei": c.optante_mei,
+                    "data_opcao_simples": c.data_opcao_simples,
+                    "data_opcao_mei": c.data_opcao_mei
                 } for c in companies
             ],
             "total": total,
@@ -2120,7 +2139,10 @@ def get_employees(
                     "data_nascimento": e.data_nascimento or '',
                     "has_installment": e.has_installment or False,
                     "installment_type": e.installment_type or '',
-                    "num_installments": e.num_installments or 0
+                    "num_installments": e.num_installments or 0,
+                    "tem_caepf": e.tem_caepf,
+                    "caepf_numero": e.caepf_numero or '',
+                    "caepf_tipo": e.caepf_tipo or ''
                 } for e in employees
             ],
             "total": total,
@@ -2344,10 +2366,12 @@ def save_s2500_draft(
     """
     Salva um rascunho de S-2500 no MongoDB
     OBRIGATÓRIO: company_id e employee_id para garantir unicidade por empresa/funcionário
+    
+    TAMBÉM ATUALIZA O CACHE s2500_worker_cache para compartilhar dados com S-2501
     """
     try:
-        from mongodb_config import get_sync_db
-        from datetime import datetime
+        from mongodb_config import get_sync_db, Collections
+        from datetime import datetime, timedelta
         from bson import ObjectId
         
         mongo_db = get_sync_db()
@@ -2400,6 +2424,66 @@ def save_s2500_draft(
             result = collection.insert_one(doc)
             draft_id = str(result.inserted_id)
             logging.info(f"Rascunho S-2500 criado: {draft_id}")
+        
+        # ========================================
+        # ATUALIZAR CACHE S-2500 → S-2501
+        # Compartilha codCateg e outros dados com S-2501
+        # ========================================
+        if cpf_trab and company_id:
+            try:
+                cache_collection = mongo_db[Collections.S2500_WORKER_CACHE]
+                
+                # Extrair dados do formulário para cache
+                info_contr = form_data.get("infoContr", {})
+                ide_trab = form_data.get("ideTrab", {})
+                info_processo = form_data.get("infoProcesso", {})
+                ide_empregador = form_data.get("ideEmpregador", {})
+                
+                # Dados para o cache
+                cache_doc = {
+                    # Chaves
+                    "cpf": cpf_trab,
+                    "company_id": company_id,
+                    
+                    # Dados do Contrato (Step 5) - 🎯 PRINCIPAL: codCateg
+                    "codCateg": info_contr.get("codCateg", ""),
+                    "tpContr": info_contr.get("tpContr", ""),
+                    "indContr": info_contr.get("indContr", ""),
+                    "matricula": info_contr.get("matricula", ""),
+                    "dtInicio": info_contr.get("dtInicio", ""),
+                    
+                    # Dados do Trabalhador (Step 4)
+                    "nmTrab": ide_trab.get("nmTrab", ""),
+                    "dtNascto": ide_trab.get("dtNascto", ""),
+                    
+                    # Dados do Processo (Step 3)
+                    "nrProcTrab": info_processo.get("nrProcTrab", ""),
+                    "tpTrib": info_processo.get("tpTrib", ""),
+                    "origem": info_processo.get("origem", ""),
+                    
+                    # Dados do Empregador (Step 2)
+                    "nrInscEmpregador": ide_empregador.get("nrInsc", ""),
+                    
+                    # Metadados
+                    "source": "S-2500",
+                    "draft_id": draft_id,
+                    "cached_at": datetime.utcnow(),
+                    "expires_at": datetime.utcnow() + timedelta(days=90),
+                    "cached_by": current_user.username
+                }
+                
+                # Upsert: atualiza se existe, cria se não existe
+                cache_collection.update_one(
+                    {"cpf": cpf_trab, "company_id": company_id},
+                    {"$set": cache_doc},
+                    upsert=True
+                )
+                
+                logging.info(f"Cache S-2500→S-2501 atualizado para CPF {cpf_trab[:3]}***")
+                
+            except Exception as cache_err:
+                # Não falhar o salvamento do draft por erro no cache
+                logging.warning(f"Erro ao atualizar cache S-2500→S-2501: {cache_err}")
         
         return {"success": True, "id": draft_id, "message": "Rascunho salvo com sucesso"}
     except HTTPException:
@@ -2477,6 +2561,192 @@ def delete_s2500_draft(
     except Exception as e:
         logging.error(f"Erro ao remover rascunho: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Erro ao remover rascunho: {str(e)}")
+
+
+# ============================================================================
+# CACHE S-2500 → S-2501
+# Endpoints para compartilhar dados do S-2500 com o S-2501
+# ============================================================================
+
+@app.get("/api/s2500/cache/{cpf}")
+def get_s2500_worker_cache(
+    cpf: str,
+    company_id: int = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Busca dados em cache do trabalhador do S-2500
+    Usado pelo S-2501 para auto-preencher campos (especialmente codCateg)
+    
+    Args:
+        cpf: CPF do trabalhador (11 dígitos)
+        company_id: ID da empresa (opcional, filtra por empresa)
+    
+    Returns:
+        Dados em cache ou {"found": false}
+    """
+    try:
+        from mongodb_config import get_sync_db, Collections
+        
+        mongo_db = get_sync_db()
+        if mongo_db is None:
+            return {"found": False, "error": "MongoDB não disponível"}
+        
+        cpf_clean = "".join(c for c in cpf if c.isdigit())
+        if len(cpf_clean) != 11:
+            raise HTTPException(status_code=400, detail="CPF deve ter 11 dígitos")
+        
+        cache_collection = mongo_db[Collections.S2500_WORKER_CACHE]
+        
+        # Construir query
+        query = {"cpf": cpf_clean}
+        if company_id:
+            query["company_id"] = company_id
+        
+        # Buscar cache (ordenado por mais recente se houver múltiplos)
+        cache = cache_collection.find_one(
+            query,
+            sort=[("cached_at", -1)]
+        )
+        
+        if not cache:
+            return {
+                "found": False,
+                "message": f"Nenhum cache encontrado para CPF {cpf_clean[:3]}***"
+            }
+        
+        # Retornar dados relevantes (sem _id do Mongo)
+        return {
+            "found": True,
+            "data": {
+                "cpf": cache.get("cpf"),
+                "company_id": cache.get("company_id"),
+                # 🎯 PRINCIPAL: codCateg
+                "codCateg": cache.get("codCateg", ""),
+                # Outros dados do contrato
+                "tpContr": cache.get("tpContr", ""),
+                "indContr": cache.get("indContr", ""),
+                "matricula": cache.get("matricula", ""),
+                "dtInicio": cache.get("dtInicio", ""),
+                # Trabalhador
+                "nmTrab": cache.get("nmTrab", ""),
+                "dtNascto": cache.get("dtNascto", ""),
+                # Processo
+                "nrProcTrab": cache.get("nrProcTrab", ""),
+                "tpTrib": cache.get("tpTrib", ""),
+                "origem": cache.get("origem", ""),
+                # Empregador
+                "nrInscEmpregador": cache.get("nrInscEmpregador", ""),
+                # Metadados
+                "source": cache.get("source", "S-2500"),
+                "cached_at": cache.get("cached_at").isoformat() if cache.get("cached_at") else None,
+                "expires_at": cache.get("expires_at").isoformat() if cache.get("expires_at") else None,
+                "draft_id": cache.get("draft_id", "")
+            }
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao buscar cache S-2500: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao buscar cache: {str(e)}")
+
+
+@app.get("/api/s2500/cache")
+def list_s2500_worker_cache(
+    company_id: int = None,
+    limit: int = 50,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Lista todos os trabalhadores em cache de uma empresa
+    
+    Args:
+        company_id: ID da empresa (obrigatório para filtrar)
+        limit: Máximo de resultados (default: 50)
+    
+    Returns:
+        Lista de trabalhadores com codCateg em cache
+    """
+    try:
+        from mongodb_config import get_sync_db, Collections
+        
+        mongo_db = get_sync_db()
+        if mongo_db is None:
+            return {"workers": [], "total": 0, "error": "MongoDB não disponível"}
+        
+        cache_collection = mongo_db[Collections.S2500_WORKER_CACHE]
+        
+        # Query (por empresa se informado)
+        query = {}
+        if company_id:
+            query["company_id"] = company_id
+        
+        # Buscar com limite
+        cursor = cache_collection.find(query).sort("cached_at", -1).limit(limit)
+        
+        workers = []
+        for doc in cursor:
+            workers.append({
+                "cpf": doc.get("cpf"),
+                "nmTrab": doc.get("nmTrab", ""),
+                "codCateg": doc.get("codCateg", ""),
+                "nrProcTrab": doc.get("nrProcTrab", ""),
+                "cached_at": doc.get("cached_at").isoformat() if doc.get("cached_at") else None
+            })
+        
+        return {
+            "workers": workers,
+            "total": len(workers),
+            "company_id": company_id
+        }
+    except Exception as e:
+        logging.error(f"Erro ao listar cache S-2500: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao listar cache: {str(e)}")
+
+
+@app.delete("/api/s2500/cache/{cpf}")
+def delete_s2500_worker_cache(
+    cpf: str,
+    company_id: int = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Remove um trabalhador do cache S-2500
+    
+    Args:
+        cpf: CPF do trabalhador
+        company_id: ID da empresa (se não informado, remove de todas)
+    """
+    try:
+        from mongodb_config import get_sync_db, Collections
+        
+        mongo_db = get_sync_db()
+        if mongo_db is None:
+            raise HTTPException(status_code=500, detail="MongoDB não disponível")
+        
+        cpf_clean = "".join(c for c in cpf if c.isdigit())
+        
+        cache_collection = mongo_db[Collections.S2500_WORKER_CACHE]
+        
+        query = {"cpf": cpf_clean}
+        if company_id:
+            query["company_id"] = company_id
+        
+        result = cache_collection.delete_many(query)
+        
+        return {
+            "success": True,
+            "deleted_count": result.deleted_count,
+            "message": f"Cache removido para CPF {cpf_clean[:3]}***"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao remover cache S-2500: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao remover cache: {str(e)}")
 
 
 @app.get("/api/serpro/cpf/{cpf}")
@@ -2653,6 +2923,239 @@ async def consultar_cnpj_serpro(
         raise HTTPException(status_code=500, detail=f"Erro ao consultar SERPRO: {str(e)}")
 
 
+@app.get("/api/serpro/simples/{cnpj}")
+async def consultar_simples_nacional(
+    cnpj: str,
+    salvar_empresa: bool = True,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Consulta Simples Nacional por CNPJ no SERPRO com cache MongoDB
+    
+    Retorna:
+    - optante_simples: se é optante do Simples Nacional
+    - optante_mei: se é MEI (SIMEI)
+    - data_opcao_simples: data de opção pelo Simples
+    - situacao_simples: situação atual (OPTANTE, NAO_OPTANTE, etc)
+    """
+    try:
+        from services.serpro_service import SerproSimplesCAEPFService
+        from mongodb_config import get_sync_db
+        from datetime import datetime, timedelta
+        
+        cnpj_clean = "".join(c for c in cnpj if c.isdigit())
+        
+        # Tentar buscar do cache primeiro (90 dias)
+        mongo_db = get_sync_db()
+        if mongo_db is not None:
+            try:
+                cache_collection = mongo_db.serpro_simples_cache
+                cached = cache_collection.find_one({
+                    "cnpj": cnpj_clean,
+                    "expires_at": {"$gt": datetime.utcnow()}
+                })
+                if cached and cached.get("data"):
+                    logging.info(f"SERPRO Simples {cnpj_clean}: CACHE HIT")
+                    data = cached["data"]
+                    data["from_cache"] = True
+                    
+                    # SALVAR NA TABELA SQL TAMBÉM QUANDO VIER DO CACHE
+                    if salvar_empresa:
+                        try:
+                            empresa = db.query(models.IdeEmpregador).filter(
+                                models.IdeEmpregador.nrinsc.like(f"%{cnpj_clean}%")
+                            ).first()
+                            if empresa and empresa.optante_simples is None:
+                                empresa.optante_simples = data.get("optante_simples", data.get("situacao_simples") == "OPTANTE")
+                                empresa.optante_mei = data.get("optante_mei", data.get("situacao_mei") == "ENQUADRADO")
+                                empresa.data_opcao_simples = data.get("data_opcao_simples")
+                                empresa.data_opcao_mei = data.get("data_opcao_mei")
+                                empresa.simples_consultado_em = datetime.utcnow()
+                                db.commit()
+                                logging.info(f"SERPRO Simples {cnpj_clean}: CACHE -> SALVO NA TABELA ide_empregadors")
+                        except Exception as sql_err:
+                            logging.warning(f"Erro ao salvar Simples do cache na empresa: {sql_err}")
+                    
+                    return data
+            except Exception as cache_err:
+                logging.warning(f"Cache error: {cache_err}")
+        
+        # Não tem cache, consulta SERPRO
+        logging.info(f"SERPRO Simples {cnpj_clean}: CONSULTANDO API...")
+        service = SerproSimplesCAEPFService()
+        data = await service.consultar_simples(cnpj)
+        
+        # Verificar erros
+        if data.get("erro") and data.get("status", 0) >= 400:
+            if data.get("erro") == "nao_encontrado":
+                data = {
+                    "cnpj": cnpj_clean,
+                    "optante_simples": False,
+                    "optante_mei": False,
+                    "situacao_simples": "NAO_OPTANTE",
+                    "situacao_mei": "NAO_ENQUADRADO",
+                    "from_cache": False
+                }
+            else:
+                raise HTTPException(status_code=data.get("status", 500), detail=data.get("erro", "Erro desconhecido"))
+        
+        # Salvar no cache MongoDB (90 dias)
+        if mongo_db is not None:
+            try:
+                cache_collection = mongo_db.serpro_simples_cache
+                cache_collection.update_one(
+                    {"cnpj": cnpj_clean},
+                    {
+                        "$set": {
+                            "cnpj": cnpj_clean,
+                            "data": data,
+                            "cached_at": datetime.utcnow(),
+                            "expires_at": datetime.utcnow() + timedelta(days=90),
+                            "cached_by": current_user.username
+                        }
+                    },
+                    upsert=True
+                )
+                logging.info(f"SERPRO Simples {cnpj_clean}: SALVO NO CACHE MongoDB")
+            except Exception as cache_err:
+                logging.warning(f"Erro ao salvar cache: {cache_err}")
+        
+        # TAMBÉM SALVAR NA TABELA DE EMPRESAS (SQL)
+        if salvar_empresa:
+            try:
+                empresa = db.query(models.IdeEmpregador).filter(
+                    models.IdeEmpregador.nrinsc.like(f"%{cnpj_clean}%")
+                ).first()
+                if empresa:
+                    empresa.optante_simples = data.get("optante_simples", False)
+                    empresa.optante_mei = data.get("optante_mei", False)
+                    empresa.data_opcao_simples = data.get("data_opcao_simples")
+                    empresa.data_opcao_mei = data.get("data_opcao_mei")
+                    empresa.simples_consultado_em = datetime.utcnow()
+                    db.commit()
+                    logging.info(f"SERPRO Simples {cnpj_clean}: SALVO NA TABELA ide_empregadors")
+            except Exception as sql_err:
+                logging.warning(f"Erro ao salvar Simples na empresa: {sql_err}")
+        
+        data["from_cache"] = False
+        return data
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao consultar Simples Nacional: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao consultar Simples Nacional: {str(e)}")
+
+
+@app.get("/api/serpro/caepf/{cpf}")
+async def consultar_caepf(
+    cpf: str,
+    salvar_funcionario: bool = True,
+    company_id: int = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Consulta CAEPF por CPF no SERPRO
+    
+    CAEPF = Cadastro de Atividade Econômica da Pessoa Física
+    (substitui o antigo CEI para produtores rurais, etc)
+    """
+    try:
+        from services.serpro_service import SerproSimplesCAEPFService
+        from mongodb_config import get_sync_db
+        from datetime import datetime, timedelta
+        
+        cpf_clean = "".join(c for c in cpf if c.isdigit())
+        
+        # Tentar cache MongoDB
+        mongo_db = get_sync_db()
+        if mongo_db is not None:
+            try:
+                cache_collection = mongo_db.serpro_caepf_cache
+                cached = cache_collection.find_one({
+                    "cpf": cpf_clean,
+                    "expires_at": {"$gt": datetime.utcnow()}
+                })
+                if cached and cached.get("data"):
+                    logging.info(f"SERPRO CAEPF {cpf_clean[:3]}***: CACHE HIT")
+                    data = cached["data"]
+                    data["from_cache"] = True
+                    return data
+            except Exception as cache_err:
+                logging.warning(f"Cache error: {cache_err}")
+        
+        # Consultar SERPRO
+        logging.info(f"SERPRO CAEPF {cpf_clean[:3]}***: CONSULTANDO API...")
+        service = SerproSimplesCAEPFService()
+        data = await service.consultar_caepf(cpf)
+        
+        if data.get("erro") and data.get("status", 0) >= 400:
+            if data.get("erro") == "nao_encontrado":
+                data = {
+                    "cpf": cpf_clean,
+                    "tem_inscricao": False,
+                    "inscricoes": [],
+                    "from_cache": False
+                }
+            else:
+                raise HTTPException(status_code=data.get("status", 500), detail=data.get("erro"))
+        
+        # Salvar cache MongoDB
+        if mongo_db is not None:
+            try:
+                cache_collection = mongo_db.serpro_caepf_cache
+                cache_collection.update_one(
+                    {"cpf": cpf_clean},
+                    {
+                        "$set": {
+                            "cpf": cpf_clean,
+                            "data": data,
+                            "cached_at": datetime.utcnow(),
+                            "expires_at": datetime.utcnow() + timedelta(days=90),
+                            "cached_by": current_user.username
+                        }
+                    },
+                    upsert=True
+                )
+                logging.info(f"SERPRO CAEPF {cpf_clean[:3]}***: SALVO NO CACHE MongoDB")
+            except Exception as cache_err:
+                logging.warning(f"Erro ao salvar cache CAEPF: {cache_err}")
+        
+        # TAMBÉM SALVAR NA TABELA DE FUNCIONÁRIOS (SQL)
+        if salvar_funcionario:
+            try:
+                # Buscar funcionário(s) com esse CPF
+                query = db.query(models.IdeTrab).filter(models.IdeTrab.cpfTrab == cpf_clean)
+                if company_id:
+                    query = query.filter(models.IdeTrab.company_id == company_id)
+                funcionarios = query.all()
+                
+                for func in funcionarios:
+                    func.tem_caepf = data.get("tem_inscricao", False)
+                    if data.get("inscricoes") and len(data["inscricoes"]) > 0:
+                        primeira = data["inscricoes"][0]
+                        func.caepf_numero = primeira.get("numeroInscricao", "")
+                        func.caepf_tipo = primeira.get("tipoInscricao", "")
+                    func.caepf_consultado_em = datetime.utcnow()
+                
+                if funcionarios:
+                    db.commit()
+                    logging.info(f"SERPRO CAEPF {cpf_clean[:3]}***: SALVO EM {len(funcionarios)} funcionário(s)")
+            except Exception as sql_err:
+                logging.warning(f"Erro ao salvar CAEPF no funcionário: {sql_err}")
+        
+        data["from_cache"] = False
+        return data
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao consultar CAEPF: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao consultar CAEPF: {str(e)}")
+
+
 @app.post("/api/companies/from-serpro/{cnpj}")
 async def criar_empresa_serpro(
     cnpj: str,
@@ -2692,7 +3195,8 @@ async def criar_empresa_serpro(
                 razao_social=data.get("nomeEmpresarial", ""),
                 nome_fantasia=data.get("nomeFantasia", ""),
                 codCNAE=data.get("cnaePrincipal", {}).get("codigo", ""),
-                natJur=data.get("naturezaJuridica", {}).get("codigo", "")
+                natJur=data.get("naturezaJuridica", {}).get("codigo", ""),
+                user_id=current_user.id  # CORRIGIDO: atribuir user_id do usuário logado
             )
             db.add(new_company)
             db.commit()
