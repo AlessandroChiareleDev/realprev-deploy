@@ -519,11 +519,12 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
         
         # Agora atualizar/criar o empregador
         db_empregador = db.query(models.IdeEmpregador).filter(models.IdeEmpregador.nrinsc == data.ideEmpregador.nrinsc).first()
+        # Excluir campos que não existem no modelo
+        empregador_data = {k: v for k, v in data.ideEmpregador.dict().items() if k not in ('setor',)}
         if not db_empregador:
-            db_empregador = models.IdeEmpregador(**data.ideEmpregador.dict())
+            db_empregador = models.IdeEmpregador(**empregador_data)
             db.add(db_empregador)
         else:
-            empregador_data = data.ideEmpregador.dict()
             for key, value in empregador_data.items():
                 setattr(db_empregador, key, value)
         
@@ -1111,6 +1112,8 @@ def delete_calculation(cpf: str, db: Session = Depends(get_db), current_user: mo
                 subqueryload(models.IdeTrab.ajuste_gilrat),
                 subqueryload(models.IdeTrab.result_calcs),
                 subqueryload(models.IdeTrab.parcelamentos),
+                subqueryload(models.IdeTrab.parcelamentos_crirrf),  # info_crirfs_p
+                subqueryload(models.IdeTrab.parcelamentos_ir),      # info_irs_p
             )
             .first()
         )
@@ -1122,6 +1125,19 @@ def delete_calculation(cpf: str, db: Session = Depends(get_db), current_user: mo
         logging.info(f"Found worker with CPF {cpf}. Deleting worker and all associated data.")
         
         evt_cont_proc = ide_trab.evtContProc
+        
+        # Excluir tabelas de parcelamento IRRF (info_crirfs_p e info_irs_p)
+        parcelamentos_crirrf_count = db.query(models.ParcelamentoCRIRRF).filter(
+            models.ParcelamentoCRIRRF.ide_trab_id == ide_trab.id
+        ).delete(synchronize_session=False)
+        if parcelamentos_crirrf_count > 0:
+            logging.info(f"Deleted {parcelamentos_crirrf_count} records from info_crirfs_p")
+        
+        parcelamentos_ir_count = db.query(models.ParcelamentoIR).filter(
+            models.ParcelamentoIR.ide_trab_id == ide_trab.id
+        ).delete(synchronize_session=False)
+        if parcelamentos_ir_count > 0:
+            logging.info(f"Deleted {parcelamentos_ir_count} records from info_irs_p")
         
         db.delete(ide_trab)
         
@@ -1211,13 +1227,34 @@ def delete_calculation(cpf: str, db: Session = Depends(get_db), current_user: mo
                 logging.info(f"Deleting orphan IdeProc ID: {orphan.id}")
                 db.delete(orphan)
         
+        # Limpar registros da tabela repos_web_service para o CPF
+        repos_records = db.query(models.ReposWebService).filter(
+            models.ReposWebService.cpfTrab == cleaned_cpf
+        ).all()
+        
+        if repos_records:
+            for repo in repos_records:
+                # Se houver retorno S-5501 associado, excluir primeiro
+                if repo.retorno_s5501:
+                    logging.info(f"Deleting RetornoS5501 ID: {repo.retorno_s5501.id} for ReposWebService ID: {repo.id}")
+                    db.delete(repo.retorno_s5501)
+                logging.info(f"Deleting ReposWebService ID: {repo.id} for CPF: {cleaned_cpf}")
+                db.delete(repo)
+            logging.info(f"Deleted {len(repos_records)} records from repos_web_service for CPF: {cleaned_cpf}")
+        
+        # Marcar todos os logs anteriores deste CPF como permanentes (não podem ser excluídos)
+        db.query(models.UserLog).filter(
+            models.UserLog.description.like(f"%{cleaned_cpf}%")
+        ).update({"is_permanent": True}, synchronize_session=False)
+        
         db.commit()
         
-        # Log de auditoria
+        # Log de auditoria PERMANENTE para exclusão
         log_entry = models.UserLog(
             username=current_user.username,
             action="delete",
-            description=f"Todos os dados excluídos para CPF: {cpf}"
+            description=f"Todos os dados excluídos para CPF: {cpf}",
+            is_permanent=True  # Log de exclusão é permanente
         )
         db.add(log_entry)
         db.commit()
@@ -1976,12 +2013,9 @@ def get_companies(
                     "nome_fantasia": c.nome_fantasia or '',
                     "cod_cnae": c.codCNAE or '',
                     "nat_jur": c.natJur or '',
-                    "ind_coop": c.coop or 'N',
-                    "ind_constr": c.op_port or 'N',
-                    "optante_simples": c.optante_simples,
-                    "optante_mei": c.optante_mei,
-                    "data_opcao_simples": c.data_opcao_simples,
-                    "data_opcao_mei": c.data_opcao_mei
+                    "coop": c.coop or 'N',
+                    "ccp": c.ccp or 'N',
+                    "agro": c.agro or 'N'
                 } for c in companies
             ],
             "total": total,
@@ -2020,8 +2054,9 @@ def create_company(
             nome_fantasia=company.get('nome_fantasia', ''),
             codCNAE=company.get('cod_cnae', ''),
             natJur=company.get('nat_jur', ''),
-            coop=company.get('ind_coop', 'N'),
-            op_port=company.get('ind_constr', 'N'),
+            coop=company.get('coop', 'N'),
+            ccp=company.get('ccp', 'N'),
+            agro=company.get('agro', 'N'),
             user_id=current_user.id  # SALVAR USUARIO CRIADOR
         )
         db.add(new_company)
@@ -2061,10 +2096,12 @@ def update_company(
             db_company.codCNAE = company['cod_cnae']
         if 'nat_jur' in company:
             db_company.natJur = company['nat_jur']
-        if 'ind_coop' in company:
-            db_company.coop = company['ind_coop']
-        if 'ind_constr' in company:
-            db_company.op_port = company['ind_constr']
+        if 'coop' in company:
+            db_company.coop = company['coop']
+        if 'ccp' in company:
+            db_company.ccp = company['ccp']
+        if 'agro' in company:
+            db_company.agro = company['agro']
         
         db.commit()
         return {"message": "Empresa atualizada com sucesso"}
@@ -5013,9 +5050,7 @@ def listar_fpas(
                 "ini_per": r.ini_per.isoformat() if r.ini_per else None,
                 "fim_per": r.fim_per.isoformat() if r.fim_per else None,
                 "coop": r.coop,
-                "op_port": r.op_port,
-                "se_pf": r.se_pf,
-                "pj": r.pj,
+                "ccp": r.ccp,
                 "agro": r.agro
             }
             for r in registros
@@ -5047,9 +5082,7 @@ def historico_fpas(
         "ini_per": registro.ini_per.isoformat() if registro.ini_per else None,
         "fim_per": registro.fim_per.isoformat() if registro.fim_per else None,
         "coop": registro.coop,
-        "op_port": registro.op_port,
-        "se_pf": registro.se_pf,
-        "pj": registro.pj,
+        "ccp": registro.ccp,
         "agro": registro.agro
     }
 
@@ -5086,11 +5119,9 @@ def criar_fpas(
         cod_terc=data.get('cod_terc'),
         ini_per=ini_per,
         fim_per=fim_per,
-        coop=data.get('coop'),
-        op_port=data.get('op_port'),
-        se_pf=data.get('se_pf'),
-        pj=data.get('pj'),
-        agro=data.get('agro')
+        coop=data.get('coop', 'N'),
+        ccp=data.get('ccp', 'N'),
+        agro=data.get('agro', 'N')
     )
     db.add(novo_fpas)
     
@@ -5160,12 +5191,8 @@ def alterar_fpas(
         registro_atual.fim_per = fim_per
     if 'coop' in data:
         registro_atual.coop = data['coop']
-    if 'op_port' in data:
-        registro_atual.op_port = data['op_port']
-    if 'se_pf' in data:
-        registro_atual.se_pf = data['se_pf']
-    if 'pj' in data:
-        registro_atual.pj = data['pj']
+    if 'ccp' in data:
+        registro_atual.ccp = data['ccp']
     if 'agro' in data:
         registro_atual.agro = data['agro']
     
@@ -5446,6 +5473,164 @@ def calcular_parcelamento_irrf(
         grupos=grupos,
         total_geral=total_geral
     )
+
+
+@app.post("/api/parcelamento/calcular-preview")
+def calcular_parcelamento_irrf_preview(
+    request: schemas.ParcelamentoPreviewRequest,
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Calcula o parcelamento IRRF com dados do formulário (sem buscar do banco).
+    Útil para pré-visualização antes de salvar.
+    """
+    # Definir número de parcelas
+    if request.tipo_parcelamento == "art916":
+        num_parcelas = 7
+        calc_func = calcular_parcelas_art916
+    else:
+        num_parcelas = request.num_parcelas or 12
+        calc_func = lambda v: calcular_parcelas_judicial(v, num_parcelas)
+    
+    # Processar cada grupo
+    grupos = []
+    total_geral_vrCR = 0.0
+    total_geral_vrCR13 = 0.0
+    total_geral_vrRendTrib = 0.0
+    total_geral_vrRendTrib13 = 0.0
+    total_geral_vrRendMoleGrave = 0.0
+    total_geral_vrRendMoleGrave13 = 0.0
+    total_geral_vrRendIsen65 = 0.0
+    total_geral_vrRendIsen65Dec = 0.0
+    total_geral_vrJurosMora = 0.0
+    total_geral_vrJurosMora13 = 0.0
+    total_geral_vlrRendIsenNTrib = 0.0
+    total_geral_vrPrevOficial = 0.0
+    total_geral_vrPrevOficial13 = 0.0
+    
+    for idx, grupo in enumerate(request.grupos):
+        crirrf = grupo.infoCRIRRF
+        info_ir = grupo.infoIR
+        
+        # Calcular parcelas para InfoCRIRRF
+        parcelas_vrcr = calc_func(float(crirrf.vrCR or 0))
+        parcelas_vrcr13 = calc_func(float(crirrf.vrCR13 or 0))
+        
+        # Calcular parcelas para InfoIR (se existir)
+        if info_ir:
+            parcelas_rendtrib = calc_func(float(info_ir.vrRendTrib or 0))
+            parcelas_rendtrib13 = calc_func(float(info_ir.vrRendTrib13 or 0))
+            parcelas_molegrave = calc_func(float(info_ir.vrRendMoleGrave or 0))
+            parcelas_molegrave13 = calc_func(float(info_ir.vrRendMoleGrave13 or 0))
+            parcelas_isen65 = calc_func(float(info_ir.vrRendIsen65 or 0))
+            parcelas_isen65dec = calc_func(float(info_ir.vrRendIsen65Dec or 0))
+            parcelas_jurosmora = calc_func(float(info_ir.vrJurosMora or 0))
+            parcelas_jurosmora13 = calc_func(float(info_ir.vrJurosMora13 or 0))
+            parcelas_isenntrib = calc_func(float(info_ir.vlrRendIsenNTrib or 0))
+            parcelas_prevoficial = calc_func(float(info_ir.vrPrevOficial or 0))
+            parcelas_prevoficial13 = calc_func(float(info_ir.vrPrevOficial13 or 0))
+        else:
+            parcelas_rendtrib = [0.0] * num_parcelas
+            parcelas_rendtrib13 = [0.0] * num_parcelas
+            parcelas_molegrave = [0.0] * num_parcelas
+            parcelas_molegrave13 = [0.0] * num_parcelas
+            parcelas_isen65 = [0.0] * num_parcelas
+            parcelas_isen65dec = [0.0] * num_parcelas
+            parcelas_jurosmora = [0.0] * num_parcelas
+            parcelas_jurosmora13 = [0.0] * num_parcelas
+            parcelas_isenntrib = [0.0] * num_parcelas
+            parcelas_prevoficial = [0.0] * num_parcelas
+            parcelas_prevoficial13 = [0.0] * num_parcelas
+        
+        # Montar lista de parcelas para este grupo
+        parcelas_grupo = []
+        for i in range(num_parcelas):
+            per_apur = incrementar_mes(request.per_apur_pgto, i)
+            parcela = schemas.ParcelaItem(
+                nro_parcela=i + 1,
+                per_apur_pgto=per_apur,
+                vrRendTrib=parcelas_rendtrib[i] if i < len(parcelas_rendtrib) else 0.0,
+                vrRendTrib13=parcelas_rendtrib13[i] if i < len(parcelas_rendtrib13) else 0.0,
+                vrRendMoleGrave=parcelas_molegrave[i] if i < len(parcelas_molegrave) else 0.0,
+                vrRendMoleGrave13=parcelas_molegrave13[i] if i < len(parcelas_molegrave13) else 0.0,
+                vrRendIsen65=parcelas_isen65[i] if i < len(parcelas_isen65) else 0.0,
+                vrRendIsen65Dec=parcelas_isen65dec[i] if i < len(parcelas_isen65dec) else 0.0,
+                vrJurosMora=parcelas_jurosmora[i] if i < len(parcelas_jurosmora) else 0.0,
+                vrJurosMora13=parcelas_jurosmora13[i] if i < len(parcelas_jurosmora13) else 0.0,
+                vlrRendIsenNTrib=parcelas_isenntrib[i] if i < len(parcelas_isenntrib) else 0.0,
+                descRendimentoIsenNTrib=info_ir.descRedimentolsenNTrib if info_ir and info_ir.vlrRendIsenNTrib else None,
+                vrPrevOficial=parcelas_prevoficial[i] if i < len(parcelas_prevoficial) else 0.0,
+                vrPrevOficial13=parcelas_prevoficial13[i] if i < len(parcelas_prevoficial13) else 0.0,
+                vrCR=parcelas_vrcr[i] if i < len(parcelas_vrcr) else 0.0,
+                vrCR13=parcelas_vrcr13[i] if i < len(parcelas_vrcr13) else 0.0,
+                tpCR=crirrf.tpCR
+            )
+            parcelas_grupo.append(parcela)
+        
+        # Calcular totais do grupo
+        totais_grupo = {
+            "vrRendTrib": sum(p.vrRendTrib for p in parcelas_grupo),
+            "vrRendTrib13": sum(p.vrRendTrib13 for p in parcelas_grupo),
+            "vrRendMoleGrave": sum(p.vrRendMoleGrave for p in parcelas_grupo),
+            "vrRendMoleGrave13": sum(p.vrRendMoleGrave13 for p in parcelas_grupo),
+            "vrRendIsen65": sum(p.vrRendIsen65 for p in parcelas_grupo),
+            "vrRendIsen65Dec": sum(p.vrRendIsen65Dec for p in parcelas_grupo),
+            "vrJurosMora": sum(p.vrJurosMora for p in parcelas_grupo),
+            "vrJurosMora13": sum(p.vrJurosMora13 for p in parcelas_grupo),
+            "vlrRendIsenNTrib": sum(p.vlrRendIsenNTrib for p in parcelas_grupo),
+            "vrPrevOficial": sum(p.vrPrevOficial for p in parcelas_grupo),
+            "vrPrevOficial13": sum(p.vrPrevOficial13 for p in parcelas_grupo),
+            "vrCR": sum(p.vrCR for p in parcelas_grupo),
+            "vrCR13": sum(p.vrCR13 for p in parcelas_grupo)
+        }
+        
+        # Acumular totais gerais
+        total_geral_vrCR += totais_grupo["vrCR"]
+        total_geral_vrCR13 += totais_grupo["vrCR13"]
+        total_geral_vrRendTrib += totais_grupo["vrRendTrib"]
+        total_geral_vrRendTrib13 += totais_grupo["vrRendTrib13"]
+        total_geral_vrRendMoleGrave += totais_grupo["vrRendMoleGrave"]
+        total_geral_vrRendMoleGrave13 += totais_grupo["vrRendMoleGrave13"]
+        total_geral_vrRendIsen65 += totais_grupo["vrRendIsen65"]
+        total_geral_vrRendIsen65Dec += totais_grupo["vrRendIsen65Dec"]
+        total_geral_vrJurosMora += totais_grupo["vrJurosMora"]
+        total_geral_vrJurosMora13 += totais_grupo["vrJurosMora13"]
+        total_geral_vlrRendIsenNTrib += totais_grupo["vlrRendIsenNTrib"]
+        total_geral_vrPrevOficial += totais_grupo["vrPrevOficial"]
+        total_geral_vrPrevOficial13 += totais_grupo["vrPrevOficial13"]
+        
+        grupos.append(schemas.GrupoParcelamento(
+            grupo_id=idx + 1,
+            tpCR=crirrf.tpCR,
+            descricao_cr=None,
+            parcelas=parcelas_grupo,
+            totais=totais_grupo
+        ))
+    
+    # Montar total geral
+    total_geral = {
+        "vrCR": total_geral_vrCR,
+        "vrCR13": total_geral_vrCR13,
+        "vrRendTrib": total_geral_vrRendTrib,
+        "vrRendTrib13": total_geral_vrRendTrib13,
+        "vrRendMoleGrave": total_geral_vrRendMoleGrave,
+        "vrRendMoleGrave13": total_geral_vrRendMoleGrave13,
+        "vrRendIsen65": total_geral_vrRendIsen65,
+        "vrRendIsen65Dec": total_geral_vrRendIsen65Dec,
+        "vrJurosMora": total_geral_vrJurosMora,
+        "vrJurosMora13": total_geral_vrJurosMora13,
+        "vlrRendIsenNTrib": total_geral_vlrRendIsenNTrib,
+        "vrPrevOficial": total_geral_vrPrevOficial,
+        "vrPrevOficial13": total_geral_vrPrevOficial13,
+        "num_grupos": len(grupos)
+    }
+    
+    return {
+        "tipo_parcelamento": request.tipo_parcelamento,
+        "num_parcelas": num_parcelas,
+        "grupos": grupos,
+        "total_geral": total_geral
+    }
 
 
 @app.post("/api/parcelamento/salvar")

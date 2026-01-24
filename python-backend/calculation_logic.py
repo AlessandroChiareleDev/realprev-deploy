@@ -192,7 +192,7 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
         fpas_contribuicoes = db.query(models.Fpas).filter(
             models.Fpas.codfpas == cod_fpas,
             models.Fpas.coop == coop,
-            models.Fpas.op_port == ccp,
+            models.Fpas.ccp == ccp,
             models.Fpas.agro == agro
         ).all()
         
@@ -584,7 +584,7 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
         fpas_contribuicoes = db.query(models.Fpas).filter(
             models.Fpas.codfpas == cod_fpas,
             models.Fpas.coop == coop,
-            models.Fpas.op_port == ccp,
+            models.Fpas.ccp == ccp,
             models.Fpas.agro == agro
         ).all()
         if not fpas_contribuicoes:

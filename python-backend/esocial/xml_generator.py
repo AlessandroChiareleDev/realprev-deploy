@@ -253,28 +253,54 @@ def generate_s2501_xml(cpf_trab: str, processo: str, db: Session, ind_retif: str
     has_parcelamento = trabalhador.has_installment
     
     # Determinar qual parcela estamos gerando
-    parcela_atual = nro_parcela if nro_parcela else 1
+    # NOTA: nro_parcela vem da tabela parcelamento (INSS) onde 1 = primeira parcela (base-1)
+    # Todas as tabelas de parcelamento usam base-1 (1, 2, 3...)
+    parcela_atual = nro_parcela if nro_parcela is not None else 1
+    # A primeira parcela é quando parcela_atual == 1 (base-1 da tabela parcelamento)
     is_primeira_parcela = parcela_atual == 1
+    # Para exibição e busca, usamos o mesmo valor (já é base-1)
+    parcela_irrf = parcela_atual  # Já está em base-1
     
     # Buscar dados de IRRF - depende se há parcelamento ou não
+    # Limpar CPF para busca na tabela parcelamento
+    cpf_limpo = format_cpf(cpf_trab)
+    
     if has_parcelamento:
-        # PARCELAMENTO: Usar tabelas info_crirfs_p e info_irs_p
-        # Buscar parcelas da tabela de parcelamento para a parcela atual
+        # PARCELAMENTO: Buscar período de pagamento da tabela parcelamento (INSS)
+        # que contém o campo mesano_pagto correto para cada parcela
+        parcela_inss = db.query(models.parcelamento).filter(
+            models.parcelamento.cpf == cpf_limpo,
+            models.parcelamento.proceso == processo,
+            models.parcelamento.parcela == parcela_atual
+        ).first()
+        
+        # Obter período de pagamento da parcela da tabela parcelamento
+        if parcela_inss and parcela_inss.mesano_pagto:
+            # mesano_pagto é date, converter para string YYYY-MM
+            if hasattr(parcela_inss.mesano_pagto, 'strftime'):
+                per_apur_pgto_parcela = parcela_inss.mesano_pagto.strftime('%Y-%m')
+            else:
+                per_apur_pgto_parcela = str(parcela_inss.mesano_pagto)[:7]
+        else:
+            per_apur_pgto_parcela = evt_cont_proc.perApurPgto if evt_cont_proc else None
+        
+        # Buscar dados de IRRF parcelados (se existirem)
         cr_irrf_parcelamento = db.query(models.ParcelamentoCRIRRF).filter(
             models.ParcelamentoCRIRRF.ide_trab_id == trabalhador.id,
             models.ParcelamentoCRIRRF.nro_parcela == parcela_atual
         ).all()
         
-        # Obter período de pagamento da parcela
-        if cr_irrf_parcelamento:
-            per_apur_pgto_parcela = cr_irrf_parcelamento[0].per_apur_pgto
-        else:
-            per_apur_pgto_parcela = evt_cont_proc.perApurPgto if evt_cont_proc else None
-        
         # Buscar códigos originais para dados complementares (infoRRA, dedDepen, etc.)
         cr_irrf_list_original = db.query(models.InfoCRIRRF).filter(
             models.InfoCRIRRF.ide_trab_id == trabalhador.id
         ).all()
+        
+        # Calcular total de parcelas para divisão dos valores de IRRF
+        from sqlalchemy import func
+        total_parcelas = db.query(func.max(models.parcelamento.parcela)).filter(
+            models.parcelamento.cpf == cpf_limpo,
+            models.parcelamento.proceso == processo
+        ).scalar() or 1
     else:
         # SEM PARCELAMENTO: Usar tabelas info_crirfs e info_irs (comportamento padrão)
         cr_irrf_parcelamento = None
@@ -302,7 +328,8 @@ def generate_s2501_xml(cpf_trab: str, processo: str, db: Session, ind_retif: str
     root = etree.Element("eSocial", nsmap=nsmap)
     
     # Gerar ID único do evento (incluir número da parcela para diferenciar)
-    parcela_suffix = f"P{parcela_atual:02d}" if has_parcelamento else ""
+    # Usar parcela_irrf (base-1) para exibição
+    parcela_suffix = f"P{parcela_irrf:02d}" if has_parcelamento else ""
     evento_id = f"ID{format_cpf(cpf_trab)}{datetime.now().strftime('%Y%m%d%H%M%S')}{parcela_suffix}"
     
     # evtInfoContribProc
@@ -341,9 +368,9 @@ def generate_s2501_xml(cpf_trab: str, processo: str, db: Session, ind_retif: str
             
             # Se há parcelamento, adicionar informação da parcela
             if has_parcelamento:
-                # Determinar ordinal da parcela (1ª, 2ª, 3ª, etc.)
+                # Determinar ordinal da parcela (1ª, 2ª, 3ª, etc.) - usar parcela_irrf (base-1)
                 ordinal_map = {1: "1ª", 2: "2ª", 3: "3ª", 4: "4ª", 5: "5ª", 6: "6ª", 7: "7ª", 8: "8ª", 9: "9ª", 10: "10ª", 11: "11ª", 12: "12ª"}
-                ordinal = ordinal_map.get(parcela_atual, f"{parcela_atual}ª")
+                ordinal = ordinal_map.get(parcela_irrf, f"{parcela_irrf}ª")
                 
                 # Verificar tipo de parcelamento (judicial ou acordo trabalhista)
                 installment_type = trabalhador.installment_type or "acordo"
@@ -368,19 +395,17 @@ def generate_s2501_xml(cpf_trab: str, processo: str, db: Session, ind_retif: str
     # COM PARCELAMENTO: Buscar da tabela parcelamento filtrado por nro_parcela, agrupar por periodo
     # SEM PARCELAMENTO: Usar tabela CalcTrib e ResultCalc
     
-    # NOTA: Na tabela parcelamento, o campo 'parcela' começa em 0
-    # parcela 0 = 1ª parcela, parcela 1 = 2ª parcela, etc.
-    parcela_indice_tabela = parcela_atual - 1  # Converter para índice da tabela (base 0)
-    
-    # Limpar CPF para busca na tabela parcelamento
-    cpf_limpo = format_cpf(cpf_trab)
+    # NOTA: Na tabela parcelamento (INSS), o campo 'parcela' começa em 1
+    # parcela 1 = 1ª parcela, parcela 2 = 2ª parcela, etc.
+    # parcela_atual já está em base-1, então usamos diretamente
+    parcela_indice_tabela = parcela_atual  # Já está em base-1
     
     if has_parcelamento:
         # === COM PARCELAMENTO ===
         # Buscar todos os registros desta parcela, agrupados por período
         from sqlalchemy import distinct
         
-        # Buscar períodos distintos para esta parcela (usando índice base 0)
+        # Buscar períodos distintos para esta parcela (usando índice base-1)
         parcelas_desta_parcela = db.query(models.parcelamento).filter(
             models.parcelamento.cpf == cpf_limpo,
             models.parcelamento.proceso == processo,
@@ -526,10 +551,11 @@ def generate_s2501_xml(cpf_trab: str, processo: str, db: Session, ind_retif: str
         # === PARCELAMENTO: Usar tabelas info_crirfs_p e info_irs_p ===
         for parcela_cr in cr_irrf_parcelamento:
             # Buscar InfoIR parcelado correspondente
+            # NOTA: ParcelamentoIR usa nro_parcela base-1 (1, 2, 3...)
             parcela_ir = db.query(models.ParcelamentoIR).filter(
                 models.ParcelamentoIR.ide_trab_id == trabalhador.id,
                 models.ParcelamentoIR.info_crirrf_id == parcela_cr.info_crirrf_id,
-                models.ParcelamentoIR.nro_parcela == parcela_atual
+                models.ParcelamentoIR.nro_parcela == parcela_irrf
             ).first()
             
             info_cr_irrf_elem = etree.SubElement(
@@ -586,49 +612,65 @@ def generate_s2501_xml(cpf_trab: str, processo: str, db: Session, ind_retif: str
                     _add_info_proc_ret(info_cr_irrf_elem, cr_irrf_original)
     
     elif cr_irrf_list_original:
-        # === SEM PARCELAMENTO: Usar tabelas info_crirfs e info_irs (comportamento original) ===
+        # === SEM PARCELAMENTO ou COM PARCELAMENTO SEM DADOS DE IRRF PARCELADOS ===
+        # Usar tabelas info_crirfs e info_irs (comportamento original)
+        # MAS: Se há parcelamento, dividir valores pelo total de parcelas
+        # E só adiciona infoRRA, dedDepen, penAlim, infoProcRet na 1ª parcela
+        
+        # Fator de divisão: se há parcelamento, dividir pelo total; caso contrário, usar valor total
+        fator_divisao = total_parcelas if has_parcelamento else 1
+        
         for cr_irrf in cr_irrf_list_original:
+            # Dividir vrCR pelo número de parcelas
+            vrCR_dividido = float(cr_irrf.vrCR) / fator_divisao if cr_irrf.vrCR else 0
+            
             info_cr_irrf_elem = etree.SubElement(
                 ide_trab,
                 "infoCRIRRF",
                 tpCR=format_tpcr_s2501(cr_irrf.tpCR),
-                vrCR=format_decimal(cr_irrf.vrCR)
+                vrCR=format_decimal(vrCR_dividido)
             )
             
-            # infoIR
+            # infoIR - dividir valores pelo número de parcelas
             if cr_irrf.infoIR:
                 info_ir = cr_irrf.infoIR
                 info_ir_elem = etree.SubElement(info_cr_irrf_elem, "infoIR")
                 
-                # Adicionar todos os campos do infoIR (apenas se não forem None/vazios)
-                if info_ir.vrJurosMora is not None:
-                    info_ir_elem.set("vrJurosMora", format_decimal(info_ir.vrJurosMora))
-                if info_ir.vrJurosMora13 is not None:
-                    info_ir_elem.set("vrJurosMora13", format_decimal(info_ir.vrJurosMora13))
-                if info_ir.vrPrevOficial is not None:
-                    info_ir_elem.set("vrPrevOficial", format_decimal(info_ir.vrPrevOficial))
-                if info_ir.vrPrevOficial13 is not None:
-                    info_ir_elem.set("vrPrevOficial13", format_decimal(info_ir.vrPrevOficial13))
-                if info_ir.vrRendTrib is not None:
-                    info_ir_elem.set("vrRendTrib", format_decimal(info_ir.vrRendTrib))
-                if info_ir.vrRendTrib13 is not None:
-                    info_ir_elem.set("vrRendTrib13", format_decimal(info_ir.vrRendTrib13))
-                if info_ir.vrRendMoleGrave is not None:
-                    info_ir_elem.set("vrRendMoleGrave", format_decimal(info_ir.vrRendMoleGrave))
-                if info_ir.vrRendMoleGrave13 is not None:
-                    info_ir_elem.set("vrRendMoleGrave13", format_decimal(info_ir.vrRendMoleGrave13))
-                if info_ir.vrRendIsen65 is not None:
-                    info_ir_elem.set("vrRendIsen65", format_decimal(info_ir.vrRendIsen65))
-                if info_ir.vrRendIsen65Dec is not None:
-                    info_ir_elem.set("vrRendIsen65Dec", format_decimal(info_ir.vrRendIsen65Dec))
+                # Função auxiliar para dividir valor
+                def dividir_valor(valor):
+                    if valor is None:
+                        return None
+                    return float(valor) / fator_divisao
                 
-                # Outros Rendimentos Isentos e Descrição
+                # Adicionar todos os campos do infoIR (divididos pelo número de parcelas)
+                if info_ir.vrJurosMora is not None:
+                    info_ir_elem.set("vrJurosMora", format_decimal(dividir_valor(info_ir.vrJurosMora)))
+                if info_ir.vrJurosMora13 is not None:
+                    info_ir_elem.set("vrJurosMora13", format_decimal(dividir_valor(info_ir.vrJurosMora13)))
+                if info_ir.vrPrevOficial is not None:
+                    info_ir_elem.set("vrPrevOficial", format_decimal(dividir_valor(info_ir.vrPrevOficial)))
+                if info_ir.vrPrevOficial13 is not None:
+                    info_ir_elem.set("vrPrevOficial13", format_decimal(dividir_valor(info_ir.vrPrevOficial13)))
+                if info_ir.vrRendTrib is not None:
+                    info_ir_elem.set("vrRendTrib", format_decimal(dividir_valor(info_ir.vrRendTrib)))
+                if info_ir.vrRendTrib13 is not None:
+                    info_ir_elem.set("vrRendTrib13", format_decimal(dividir_valor(info_ir.vrRendTrib13)))
+                if info_ir.vrRendMoleGrave is not None:
+                    info_ir_elem.set("vrRendMoleGrave", format_decimal(dividir_valor(info_ir.vrRendMoleGrave)))
+                if info_ir.vrRendMoleGrave13 is not None:
+                    info_ir_elem.set("vrRendMoleGrave13", format_decimal(dividir_valor(info_ir.vrRendMoleGrave13)))
+                if info_ir.vrRendIsen65 is not None:
+                    info_ir_elem.set("vrRendIsen65", format_decimal(dividir_valor(info_ir.vrRendIsen65)))
+                if info_ir.vrRendIsen65Dec is not None:
+                    info_ir_elem.set("vrRendIsen65Dec", format_decimal(dividir_valor(info_ir.vrRendIsen65Dec)))
+                
+                # Outros Rendimentos Isentos e Descrição (também divididos)
                 if info_ir.vlrRendIsenNTrib is not None and float(info_ir.vlrRendIsenNTrib) > 0:
-                    info_ir_elem.set("vlrRendIsenNTrib", format_decimal(info_ir.vlrRendIsenNTrib))
+                    info_ir_elem.set("vlrRendIsenNTrib", format_decimal(dividir_valor(info_ir.vlrRendIsenNTrib)))
                 if info_ir.descRedimentolsenNTrib:
                     info_ir_elem.set("descRedimentolsenNTrib", str(info_ir.descRedimentolsenNTrib))
                 
-                # rendIsen0561 (se houver valores)
+                # rendIsen0561 (se houver valores) - também divididos pelo fator
                 if info_ir.rendIsen0561:
                     rend_isen = info_ir.rendIsen0561
                     # Verificar se há pelo menos um valor > 0
@@ -643,139 +685,142 @@ def generate_s2501_xml(cpf_trab: str, processo: str, db: Session, ind_retif: str
                     if tem_valores:
                         rend_isen_elem = etree.SubElement(info_ir_elem, "rendIsen0561")
                         if rend_isen.vlrDiarias and float(rend_isen.vlrDiarias) > 0:
-                            rend_isen_elem.set("vlrDiarias", format_decimal(rend_isen.vlrDiarias))
+                            rend_isen_elem.set("vlrDiarias", format_decimal(dividir_valor(rend_isen.vlrDiarias)))
                         if rend_isen.vlrAjudaCusto and float(rend_isen.vlrAjudaCusto) > 0:
-                            rend_isen_elem.set("vlrAjudaCusto", format_decimal(rend_isen.vlrAjudaCusto))
+                            rend_isen_elem.set("vlrAjudaCusto", format_decimal(dividir_valor(rend_isen.vlrAjudaCusto)))
                         if rend_isen.vlrindResContrato and float(rend_isen.vlrindResContrato) > 0:
-                            rend_isen_elem.set("vlrindResContrato", format_decimal(rend_isen.vlrindResContrato))
+                            rend_isen_elem.set("vlrindResContrato", format_decimal(dividir_valor(rend_isen.vlrindResContrato)))
                         if rend_isen.vlrAbonoPec and float(rend_isen.vlrAbonoPec) > 0:
-                            rend_isen_elem.set("vlrAbonoPec", format_decimal(rend_isen.vlrAbonoPec))
+                            rend_isen_elem.set("vlrAbonoPec", format_decimal(dividir_valor(rend_isen.vlrAbonoPec)))
                         if rend_isen.vlrAuxMoradia and float(rend_isen.vlrAuxMoradia) > 0:
-                            rend_isen_elem.set("vlrAuxMoradia", format_decimal(rend_isen.vlrAuxMoradia))
+                            rend_isen_elem.set("vlrAuxMoradia", format_decimal(dividir_valor(rend_isen.vlrAuxMoradia)))
             
-            # infoRRA
-            if cr_irrf.infoRRA:
-                info_rra = cr_irrf.infoRRA
-                info_rra_elem = etree.SubElement(info_cr_irrf_elem, "infoRRA")
-                
-                if info_rra.descRRA:
-                    info_rra_elem.set("descRRA", str(info_rra.descRRA))
-                if info_rra.qtdMesesRRA is not None:
-                    info_rra_elem.set("qtdMesesRRA", str(info_rra.qtdMesesRRA))
-                
-                # despProcJud
-                if info_rra.despProcJud:
-                    desp_proc = info_rra.despProcJud
-                    desp_proc_elem = etree.SubElement(info_rra_elem, "despProcJud")
+            # infoRRA, dedDepen, penAlim, infoProcRet - só na 1ª parcela quando há parcelamento
+            # Esses campos NÃO são parcelados e devem aparecer apenas uma vez
+            if not has_parcelamento or is_primeira_parcela:
+                # infoRRA
+                if cr_irrf.infoRRA:
+                    info_rra = cr_irrf.infoRRA
+                    info_rra_elem = etree.SubElement(info_cr_irrf_elem, "infoRRA")
                     
-                    if desp_proc.vlrDespAdvogados is not None:
-                        desp_proc_elem.set("vlrDespAdvogados", format_decimal(desp_proc.vlrDespAdvogados))
-                    if desp_proc.vlrDespCustas is not None:
-                        desp_proc_elem.set("vlrDespCustas", format_decimal(desp_proc.vlrDespCustas))
-                
-                # ideAdv - incluir apenas se vlrDespAdvogados > 0
-                if info_rra.ideAdv and info_rra.despProcJud and info_rra.despProcJud.vlrDespAdvogados:
-                    if float(info_rra.despProcJud.vlrDespAdvogados) > 0:
-                        for adv in info_rra.ideAdv:
-                            ide_adv_elem = etree.SubElement(info_rra_elem, "ideAdv")
-                            
-                            if adv.tplnsc is not None:
-                                ide_adv_elem.set("tpInsc", str(adv.tplnsc))
-                            if adv.nrlnsc:
-                                # Remover formatação do CPF/CNPJ
-                                ide_adv_elem.set("nrInsc", format_cpf(adv.nrlnsc))
-                            if adv.vlrAdv is not None:
-                                ide_adv_elem.set("vlrAdv", format_decimal(adv.vlrAdv))
-            
-            # rendIsen0561
-            if cr_irrf.infoIR and cr_irrf.infoIR.rendIsen0561:
-                rend_isen = cr_irrf.infoIR.rendIsen0561
-                rend_isen_elem = etree.SubElement(info_cr_irrf_elem, "rendIsen0561")
-                
-                if rend_isen.vlrDiarias is not None:
-                    rend_isen_elem.set("vlrDiarias", format_decimal(rend_isen.vlrDiarias))
-                if rend_isen.vlrAjudaCusto is not None:
-                    rend_isen_elem.set("vlrAjudaCusto", format_decimal(rend_isen.vlrAjudaCusto))
-                if rend_isen.vlrindResContrato is not None:
-                    rend_isen_elem.set("vlrindResContrato", format_decimal(rend_isen.vlrindResContrato))
-                if rend_isen.vlrAbonoPec is not None:
-                    rend_isen_elem.set("vlrAbonoPec", format_decimal(rend_isen.vlrAbonoPec))
-                if rend_isen.vlrAuxMoradia is not None:
-                    rend_isen_elem.set("vlrAuxMoradia", format_decimal(rend_isen.vlrAuxMoradia))
-            
-            # dedDepen
-            if cr_irrf.dedDepen:
-                ded_depen = cr_irrf.dedDepen
-                ded_depen_elem = etree.SubElement(info_cr_irrf_elem, "dedDepen")
-                
-                if ded_depen.tpRend is not None:
-                    ded_depen_elem.set("tpRend", str(ded_depen.tpRend))
-                if ded_depen.cpfDep:
-                    ded_depen_elem.set("cpfDep", format_cpf(ded_depen.cpfDep))
-                if ded_depen.vlrDeducao is not None:
-                    ded_depen_elem.set("vlrDeducao", format_decimal(ded_depen.vlrDeducao))
-            
-            # penAlim
-            if cr_irrf.penAlim:
-                pen_alim = cr_irrf.penAlim
-                pen_alim_elem = etree.SubElement(info_cr_irrf_elem, "penAlim")
-                
-                if pen_alim.tpRend is not None:
-                    pen_alim_elem.set("tpRend", str(pen_alim.tpRend))
-                if pen_alim.cpfDep:
-                    pen_alim_elem.set("cpfDep", format_cpf(pen_alim.cpfDep))
-                if pen_alim.vlrPensao is not None:
-                    pen_alim_elem.set("vlrPensao", format_decimal(pen_alim.vlrPensao))
-            
-            # infoProcRet e infoValores
-            if cr_irrf.infoProcRet:
-                info_proc_ret = cr_irrf.infoProcRet
-                info_proc_ret_elem = etree.SubElement(info_cr_irrf_elem, "infoProcRet")
-                
-                if info_proc_ret.tpProcRet is not None:
-                    info_proc_ret_elem.set("tpProcRet", str(info_proc_ret.tpProcRet))
-                if info_proc_ret.nrProcRet:
-                    info_proc_ret_elem.set("nrProcRet", str(info_proc_ret.nrProcRet))
-                if info_proc_ret.codSusp:
-                    info_proc_ret_elem.set("codSusp", str(info_proc_ret.codSusp))
-                
-                # infoValores
-                if info_proc_ret.infoValores:
-                    info_valores = info_proc_ret.infoValores
-                    info_valores_elem = etree.SubElement(info_proc_ret_elem, "infoValores")
+                    if info_rra.descRRA:
+                        info_rra_elem.set("descRRA", str(info_rra.descRRA))
+                    if info_rra.qtdMesesRRA is not None:
+                        info_rra_elem.set("qtdMesesRRA", str(info_rra.qtdMesesRRA))
                     
-                    if info_valores.indApuracao is not None:
-                        info_valores_elem.set("indApuracao", str(info_valores.indApuracao))
-                    if info_valores.vlrNRetido is not None:
-                        info_valores_elem.set("vlrNRetido", format_decimal(info_valores.vlrNRetido))
-                    if info_valores.vlrDepJud is not None:
-                        info_valores_elem.set("vlrDepJud", format_decimal(info_valores.vlrDepJud))
-                    if info_valores.vlrCmpAnoCal is not None:
-                        info_valores_elem.set("vlrCmpAnoCal", format_decimal(info_valores.vlrCmpAnoCal))
-                    if info_valores.vlrCmpAnoAnt is not None:
-                        info_valores_elem.set("vlrCmpAnoAnt", format_decimal(info_valores.vlrCmpAnoAnt))
-                    if info_valores.vlrRendSusp is not None:
-                        info_valores_elem.set("vlrRendSusp", format_decimal(info_valores.vlrRendSusp))
+                    # despProcJud
+                    if info_rra.despProcJud:
+                        desp_proc = info_rra.despProcJud
+                        desp_proc_elem = etree.SubElement(info_rra_elem, "despProcJud")
+                        
+                        if desp_proc.vlrDespAdvogados is not None:
+                            desp_proc_elem.set("vlrDespAdvogados", format_decimal(desp_proc.vlrDespAdvogados))
+                        if desp_proc.vlrDespCustas is not None:
+                            desp_proc_elem.set("vlrDespCustas", format_decimal(desp_proc.vlrDespCustas))
                     
-                    # dedSusp
-                    if info_valores.dedSusp:
-                        for ded_susp in info_valores.dedSusp:
-                            ded_susp_elem = etree.SubElement(info_valores_elem, "dedSusp")
-                            
-                            if ded_susp.indTpDeducao is not None:
-                                ded_susp_elem.set("indTpDeducao", str(ded_susp.indTpDeducao))
-                            if ded_susp.vlrDedSusp is not None:
-                                ded_susp_elem.set("vlrDedSusp", format_decimal(ded_susp.vlrDedSusp))
-                            
-                            # benefPen
-                            if ded_susp.benefPen:
-                                for benef_pen in ded_susp.benefPen:
-                                    benef_pen_elem = etree.SubElement(ded_susp_elem, "benefPen")
-                                    
-                                    if benef_pen.cpfDep:
-                                        benef_pen_elem.set("cpfDep", format_cpf(benef_pen.cpfDep))
-                                    if benef_pen.vlrDepenSusp is not None:
-                                        benef_pen_elem.set("vlrDepenSusp", format_decimal(benef_pen.vlrDepenSusp))
+                    # ideAdv - incluir apenas se vlrDespAdvogados > 0
+                    if info_rra.ideAdv and info_rra.despProcJud and info_rra.despProcJud.vlrDespAdvogados:
+                        if float(info_rra.despProcJud.vlrDespAdvogados) > 0:
+                            for adv in info_rra.ideAdv:
+                                ide_adv_elem = etree.SubElement(info_rra_elem, "ideAdv")
+                                
+                                if adv.tplnsc is not None:
+                                    ide_adv_elem.set("tpInsc", str(adv.tplnsc))
+                                if adv.nrlnsc:
+                                    # Remover formatação do CPF/CNPJ
+                                    ide_adv_elem.set("nrInsc", format_cpf(adv.nrlnsc))
+                                if adv.vlrAdv is not None:
+                                    ide_adv_elem.set("vlrAdv", format_decimal(adv.vlrAdv))
+                
+                # rendIsen0561
+                if cr_irrf.infoIR and cr_irrf.infoIR.rendIsen0561:
+                    rend_isen = cr_irrf.infoIR.rendIsen0561
+                    rend_isen_elem = etree.SubElement(info_cr_irrf_elem, "rendIsen0561")
+                    
+                    if rend_isen.vlrDiarias is not None:
+                        rend_isen_elem.set("vlrDiarias", format_decimal(rend_isen.vlrDiarias))
+                    if rend_isen.vlrAjudaCusto is not None:
+                        rend_isen_elem.set("vlrAjudaCusto", format_decimal(rend_isen.vlrAjudaCusto))
+                    if rend_isen.vlrindResContrato is not None:
+                        rend_isen_elem.set("vlrindResContrato", format_decimal(rend_isen.vlrindResContrato))
+                    if rend_isen.vlrAbonoPec is not None:
+                        rend_isen_elem.set("vlrAbonoPec", format_decimal(rend_isen.vlrAbonoPec))
+                    if rend_isen.vlrAuxMoradia is not None:
+                        rend_isen_elem.set("vlrAuxMoradia", format_decimal(rend_isen.vlrAuxMoradia))
+                
+                # dedDepen
+                if cr_irrf.dedDepen:
+                    ded_depen = cr_irrf.dedDepen
+                    ded_depen_elem = etree.SubElement(info_cr_irrf_elem, "dedDepen")
+                    
+                    if ded_depen.tpRend is not None:
+                        ded_depen_elem.set("tpRend", str(ded_depen.tpRend))
+                    if ded_depen.cpfDep:
+                        ded_depen_elem.set("cpfDep", format_cpf(ded_depen.cpfDep))
+                    if ded_depen.vlrDeducao is not None:
+                        ded_depen_elem.set("vlrDeducao", format_decimal(ded_depen.vlrDeducao))
+                
+                # penAlim
+                if cr_irrf.penAlim:
+                    pen_alim = cr_irrf.penAlim
+                    pen_alim_elem = etree.SubElement(info_cr_irrf_elem, "penAlim")
+                    
+                    if pen_alim.tpRend is not None:
+                        pen_alim_elem.set("tpRend", str(pen_alim.tpRend))
+                    if pen_alim.cpfDep:
+                        pen_alim_elem.set("cpfDep", format_cpf(pen_alim.cpfDep))
+                    if pen_alim.vlrPensao is not None:
+                        pen_alim_elem.set("vlrPensao", format_decimal(pen_alim.vlrPensao))
+                
+                # infoProcRet e infoValores
+                if cr_irrf.infoProcRet:
+                    info_proc_ret = cr_irrf.infoProcRet
+                    info_proc_ret_elem = etree.SubElement(info_cr_irrf_elem, "infoProcRet")
+                    
+                    if info_proc_ret.tpProcRet is not None:
+                        info_proc_ret_elem.set("tpProcRet", str(info_proc_ret.tpProcRet))
+                    if info_proc_ret.nrProcRet:
+                        info_proc_ret_elem.set("nrProcRet", str(info_proc_ret.nrProcRet))
+                    if info_proc_ret.codSusp:
+                        info_proc_ret_elem.set("codSusp", str(info_proc_ret.codSusp))
+                    
+                    # infoValores
+                    if info_proc_ret.infoValores:
+                        info_valores = info_proc_ret.infoValores
+                        info_valores_elem = etree.SubElement(info_proc_ret_elem, "infoValores")
+                        
+                        if info_valores.indApuracao is not None:
+                            info_valores_elem.set("indApuracao", str(info_valores.indApuracao))
+                        if info_valores.vlrNRetido is not None:
+                            info_valores_elem.set("vlrNRetido", format_decimal(info_valores.vlrNRetido))
+                        if info_valores.vlrDepJud is not None:
+                            info_valores_elem.set("vlrDepJud", format_decimal(info_valores.vlrDepJud))
+                        if info_valores.vlrCmpAnoCal is not None:
+                            info_valores_elem.set("vlrCmpAnoCal", format_decimal(info_valores.vlrCmpAnoCal))
+                        if info_valores.vlrCmpAnoAnt is not None:
+                            info_valores_elem.set("vlrCmpAnoAnt", format_decimal(info_valores.vlrCmpAnoAnt))
+                        if info_valores.vlrRendSusp is not None:
+                            info_valores_elem.set("vlrRendSusp", format_decimal(info_valores.vlrRendSusp))
+                        
+                        # dedSusp
+                        if info_valores.dedSusp:
+                            for ded_susp in info_valores.dedSusp:
+                                ded_susp_elem = etree.SubElement(info_valores_elem, "dedSusp")
+                                
+                                if ded_susp.indTpDeducao is not None:
+                                    ded_susp_elem.set("indTpDeducao", str(ded_susp.indTpDeducao))
+                                if ded_susp.vlrDedSusp is not None:
+                                    ded_susp_elem.set("vlrDedSusp", format_decimal(ded_susp.vlrDedSusp))
+                                
+                                # benefPen
+                                if ded_susp.benefPen:
+                                    for benef_pen in ded_susp.benefPen:
+                                        benef_pen_elem = etree.SubElement(ded_susp_elem, "benefPen")
+                                        
+                                        if benef_pen.cpfDep:
+                                            benef_pen_elem.set("cpfDep", format_cpf(benef_pen.cpfDep))
+                                        if benef_pen.vlrDepenSusp is not None:
+                                            benef_pen_elem.set("vlrDepenSusp", format_decimal(benef_pen.vlrDepenSusp))
     
     # infoIRComplem - SOMENTE NA 1ª PARCELA (quando há parcelamento)
     if (not has_parcelamento or is_primeira_parcela) and trabalhador.infoIRComplem:
@@ -823,7 +868,7 @@ def generate_s2501_xml(cpf_trab: str, processo: str, db: Session, ind_retif: str
         "total_periodos": len(periodos),
         "total_cr_irrf": total_cr_irrf,
         "has_parcelamento": has_parcelamento,
-        "nro_parcela": parcela_atual if has_parcelamento else None,
+        "nro_parcela": parcela_irrf if has_parcelamento else None,  # Retorna base-1 para exibição
         "per_apur_pgto": per_apur_pgto_parcela if has_parcelamento else (evt_cont_proc.perApurPgto if evt_cont_proc else None)
     }
     

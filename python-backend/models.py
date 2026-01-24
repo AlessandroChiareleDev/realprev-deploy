@@ -37,11 +37,9 @@ class IdeEmpregador(database.Base):
     razao_social = Column(String, nullable=True)
     nome_fantasia = Column(String, nullable=True)
     fae_id = Column(String(2), ForeignKey('fae.id'), nullable=True) # Added fae_id
-    coop = Column(String(1), default='N')
-    op_port = Column(String(1), default='N')  # Operador Portuário
-    se_pf = Column(String(1), default='N')    # Segurado Especial PF
-    pj = Column(String(1), default='N')       # Pessoa Jurídica
-    agro = Column(String(1), default='N')
+    coop = Column(String(1), default='N')  # Cooperativa
+    ccp = Column(String(1), default='N')   # Rural (Folha de Pagamento)
+    agro = Column(String(1), default='N')  # Agroindústria Dec. 1.146
     user_id = Column(Integer, ForeignKey('users.id'), nullable=True)  # Usuário dono da empresa
     
     # DADOS SIMPLES NACIONAL (cache do SERPRO)
@@ -406,11 +404,9 @@ class Fpas(database.Base):
     cod_terc = Column(String(4))
     ini_per = Column(Date)
     fim_per = Column(Date)
-    coop = Column(String(1), nullable=False)
-    op_port = Column(String(1), nullable=False)
-    se_pf = Column(String(1), nullable=False)
-    pj = Column(String(1), nullable=False)
-    agro = Column(String(1), nullable=False)
+    coop = Column(String(1), nullable=False)  # Cooperativa
+    ccp = Column(String(1), nullable=False)   # Rural (Folha de Pagamento)
+    agro = Column(String(1), nullable=False)  # Agroindústria Dec. 1.146
     dtinicio = Column(Date)  # Data de início da vigência (padrão: 01/01/2013)
     dtfim = Column(Date)     # Data de fim da vigência
 

@@ -149,20 +149,20 @@ const formatBackendData = (data) => {
     const d = (val) => toDateString(val);
 
     const emptyForm = {
-        ideEmpregador: { tplnsc: '1', nrinsc: '', codCNAE: '', natJur: '', fae_id: '' },
-        evtContProc: { tpProc: '1', nrProcTrab: '', perApurPgto: '', ideSeqProc: '', obs: '', perprocini: '', perprocfim: '' },
+        ideEmpregador: { tplnsc: '', nrinsc: '', codCNAE: '', natJur: '', fae_id: '' },
+        evtContProc: { tpProc: '', nrProcTrab: '', perApurPgto: '', ideSeqProc: '', obs: '', perprocini: '', perprocfim: '' },
         ideTrab: { cpfTrab: '', observacao: '' },
         calculoTributos: [],
         infoCRIRRF: [{ tpCR: '', vrCR: '', vrCR13: '' }],
         infoIR: [{ vrRendTrib: '', vrRendTrib13: '', vrRendMoleGrave: '', vrRendMoleGrave13: '', vrRendIsen65: '', vrRendIsen65Dec: '', vrPrevOficial: '', vrPrevOficial13: '', vrJurosMora: '', vrJurosMora13: '', vlrRendIsenNTrib: '', descRedimentolsenNTrib: '' }],
         infoRRA: { descRRA: '', qtdMesesRRA: '' },
         despProcJud: { vlrDespCustas: '', vlrDespAdvogados: '' },
-        ideAdv: { tplnsc: '1', nrlnsc: '', vlrAdv: '' },
+        ideAdv: { tplnsc: '', nrlnsc: '', vlrAdv: '' },
         rendIsen0561: { vlrDiarias: '', vlrAjudaCusto: '', vlrindResContrato: '', vlrAbonoPec: '', vlrAuxMoradia: '' },
         dedDepen: [{ tpRend: '', cpfDep: '', vlrDeducao: '' }],
         penAlim: [{ tpRend: '', cpfDep: '', vlrPensao: '' }],
-        infoProcRet: { tpProcRet: '1', nrProcRet: '', codSusp: '' },
-        infoValores: { indApuracao: '1', vlrNRetido: '', vlrDepJud: '', vlrCmpAnoCal: '', vlrCmpAnoAnt: '', vlrRendSusp: '' },
+        infoProcRet: { tpProcRet: '', nrProcRet: '', codSusp: '' },
+        infoValores: { indApuracao: '', vlrNRetido: '', vlrDepJud: '', vlrCmpAnoCal: '', vlrCmpAnoAnt: '', vlrRendSusp: '' },
         dedSusp: [],
         benefPen: [],
         infoIRComplem: { dtLaudo: '', infoDep: [] },
@@ -400,13 +400,24 @@ const FormEditContext = React.createContext(true);
 const InputField = React.forwardRef(({ label, name, value, onChange, section, index, subindex, containerClassName, error, onBlur, required, ...props }, ref) => {
     const isEditable = React.useContext(FormEditContext);
     return (
-        <div className={`form-group ${containerClassName || ''} ${error ? 'has-error' : ''}`}>
+        <div className={`form-group ${containerClassName || ''} ${error ? 'has-error' : ''}`} title={error || ''}>
             <label>
                 {label}
                 {required && <span className="required-asterisk" style={{ color: 'red', marginLeft: '4px' }}>*</span>}
             </label>
-            <input ref={ref} name={name} value={value || ''} onChange={onChange} data-section={section} data-index={index} data-subindex={subindex} onBlur={onBlur} disabled={!isEditable} {...props} />
-            {error && <div className="error-message" style={{ color: 'red', fontSize: '12px', marginTop: '4px' }}>{error}</div>}
+            <input 
+                ref={ref} 
+                name={name} 
+                value={value || ''} 
+                onChange={onChange} 
+                data-section={section} 
+                data-index={index} 
+                data-subindex={subindex} 
+                onBlur={onBlur} 
+                disabled={!isEditable}
+                style={error ? { borderColor: '#e74c3c', boxShadow: '0 0 5px rgba(231, 76, 60, 0.5)' } : {}}
+                {...props} 
+            />
         </div>
     );
 });
@@ -414,15 +425,23 @@ const InputField = React.forwardRef(({ label, name, value, onChange, section, in
 const SelectField = memo(({ label, name, value, onChange, section, index, children, error, required, ...props }) => {
     const isEditable = React.useContext(FormEditContext);
     return (
-        <div className={`form-group ${error ? 'has-error' : ''}`}>
+        <div className={`form-group ${error ? 'has-error' : ''}`} title={error || ''}>
             <label>
                 {label}
                 {required && <span className="required-asterisk" style={{ color: 'red', marginLeft: '4px' }}>*</span>}
             </label>
-            <select name={name} value={value || ''} onChange={onChange} data-section={section} data-index={index} disabled={!isEditable} {...props}>
+            <select 
+                name={name} 
+                value={value || ''} 
+                onChange={onChange} 
+                data-section={section} 
+                data-index={index} 
+                disabled={!isEditable}
+                style={error ? { borderColor: '#e74c3c', boxShadow: '0 0 5px rgba(231, 76, 60, 0.5)' } : {}}
+                {...props}
+            >
                 {children}
             </select>
-            {error && <div className="error-message" style={{ color: 'red', fontSize: '12px', marginTop: '4px' }}>{error}</div>}
         </div>
     );
 });
@@ -857,7 +876,7 @@ const ParcelamentoModal = ({ data, onClose, title }) => {
 };
 
 // Modal para exibir resultado do parcelamento IRRF
-const ParcelamentoIRRFModal = ({ data, onClose, title, onSave, isSaving }) => {
+const ParcelamentoIRRFModal = ({ data, onClose, title }) => {
     if (!data) {
         return (
             <div className="modal-overlay">
@@ -894,23 +913,9 @@ const ParcelamentoIRRFModal = ({ data, onClose, title, onSave, isSaving }) => {
                     <button onClick={onClose} className="modal-close-button" style={{ position: 'relative', top: 'auto', right: 'auto' }}>
                         Fechar
                     </button>
-                    {onSave && hasGrupos && (
-                        <button 
-                            onClick={onSave} 
-                            disabled={isSaving}
-                            style={{ 
-                                padding: '8px 16px', 
-                                backgroundColor: isSaving ? '#6c757d' : '#28a745', 
-                                color: 'white', 
-                                border: 'none', 
-                                borderRadius: '4px',
-                                cursor: isSaving ? 'not-allowed' : 'pointer',
-                                fontWeight: 'bold'
-                            }}
-                        >
-                            {isSaving ? 'Salvando...' : '💾 Salvar Parcelamento'}
-                        </button>
-                    )}
+                    <span style={{ color: '#666', fontSize: '0.9em', alignSelf: 'center' }}>
+                        (O parcelamento será salvo automaticamente ao salvar os dados do formulário)
+                    </span>
                 </div>
                 
                 <div className="modal-body" style={{ overflowX: 'auto' }}>
@@ -1247,6 +1252,16 @@ function MainForm() {
     const [isSaving, setIsSaving] = useState(false); // Flag para prevenir salvamentos simultâneos
     const bcCpMensalRef = React.useRef(null);
     const receitaRefs = React.useRef([]);
+    const manualEntrySimRef = React.useRef(null);
+    const manualEntryNaoRef = React.useRef(null);
+    const calcularBtnRef = React.useRef(null);
+    const visualizarParcelamentoBtnRef = React.useRef(null);
+    const consultarTributosBtnRef = React.useRef(null);
+    const excluirCalculoBtnRef = React.useRef(null);
+    const hasInstallmentRef = React.useRef(null);
+    const installmentTypeRef = React.useRef(null);
+    const gilratFirstRef = React.useRef(null);
+    const proximoBtnRef = React.useRef(null);
     const [formData, setFormData] = useState({
         ideEmpregador: { tplnsc: '', nrinsc: '', codCNAE: '', natJur: '', fae_id: '' },
         evtContProc: { tpProc: '', nrProcTrab: '', perApurPgto: '', ideSeqProc: '', obs: '', perprocini: '', perprocfim: '' },
@@ -1300,6 +1315,7 @@ function MainForm() {
     
     // Estados para parcelamento IRRF
     const [isParcelamentoIRRFModalOpen, setIsParcelamentoIRRFModalOpen] = useState(false);
+    
     const [parcelamentoIRRFData, setParcelamentoIRRFData] = useState(null);
     const [isCalculatingIRRF, setIsCalculatingIRRF] = useState(false);
     const [isSavingParcelamento, setIsSavingParcelamento] = useState(false);
@@ -1335,15 +1351,50 @@ function MainForm() {
     const goToNextTab = () => {
         const currentIndex = tabs.findIndex(t => t.key === activeTab);
         if (currentIndex < tabs.length - 1) {
-            setActiveTab(tabs[currentIndex + 1].key);
+            handleTabChange(tabs[currentIndex + 1].key);
         }
     };
 
     const goToPreviousTab = () => {
         const currentIndex = tabs.findIndex(t => t.key === activeTab);
         if (currentIndex > 0) {
-            setActiveTab(tabs[currentIndex - 1].key);
+            handleTabChange(tabs[currentIndex - 1].key);
         }
+    };
+
+    // Função para trocar de aba e focar no primeiro campo
+    const handleTabChange = (tabKey) => {
+        setActiveTab(tabKey);
+        // Focar no primeiro campo da aba após a renderização
+        setTimeout(() => {
+            // Para aba de cálculos, focar no botão SIM de lançamentos manuais
+            if (tabKey === 'calculos') {
+                if (manualEntrySimRef.current) {
+                    manualEntrySimRef.current.focus();
+                }
+                return;
+            }
+            
+            const firstFieldSelectors = {
+                'empregador': '[name="tplnsc"][data-section="ideEmpregador"]',
+                'processo': '[name="tpProc"]',
+                'trabalhador': '[name="cpfTrab"]',
+                'ir': '[name="tpCR"][data-section="infoCRIRRF"]',
+                'rra': '[name="descRRA"]',
+                'isentos': '[name="vlrDiarias"]',
+                'deducoes': '[name="tpRend"][data-section="dedDepen"]',
+                'pensao': '[name="tpRend"][data-section="penAlim"]',
+                'naoRetencao': '[name="tpProcRet"]',
+                'dependentes': '[name="dtLaudo"]',
+                'certificado': 'input[type="file"]',
+                'repos': 'input, select, textarea'
+            };
+            const selector = firstFieldSelectors[tabKey];
+            if (selector) {
+                const field = document.querySelector(selector);
+                if (field) field.focus();
+            }
+        }, 100);
     };
 
     const isFirstTab = tabs.findIndex(t => t.key === activeTab) === 0;
@@ -1365,6 +1416,14 @@ function MainForm() {
         
         // Focus on first visible input field of the active tab
         setTimeout(() => {
+            // Para a tab de cálculos, focar no botão SIM da opção de lançamentos manuais
+            if (activeTab === 'calculos') {
+                if (manualEntrySimRef.current) {
+                    manualEntrySimRef.current.focus();
+                    return;
+                }
+            }
+            
             // Get all input/select/textarea fields that are visible (including checkboxes and radios)
             const allInputs = Array.from(
                 document.querySelectorAll(`fieldset input:not([type="hidden"]), fieldset select, fieldset textarea`)
@@ -1663,6 +1722,19 @@ function MainForm() {
             } catch (error) {
                 console.error('Erro ao registrar log de lançamento manual:', error);
             }
+            // Se selecionou SIM, foco vai para BC CP Mensal
+            setTimeout(() => {
+                if (bcCpMensalRef.current) {
+                    bcCpMensalRef.current.focus();
+                }
+            }, 100);
+        } else if (option === 'nao') {
+            // Se selecionou NÃO, foco vai para checkbox de Parcelamento
+            setTimeout(() => {
+                if (hasInstallmentRef.current) {
+                    hasInstallmentRef.current.focus();
+                }
+            }, 100);
         }
         setManualEntryMode(option);
     };
@@ -2836,7 +2908,8 @@ function MainForm() {
                         if (Object.values(newDespProcJud).some(val => val !== '')) {
                             newInfoRRA.despProcJud = newDespProcJud;
                         }
-                        if (Object.values(ideAdv).some(val => val !== '')) {
+                        // Só incluir ideAdv se nrlnsc E vlrAdv estiverem preenchidos
+                        if (ideAdv.nrlnsc && ideAdv.nrlnsc !== '' && ideAdv.vlrAdv && ideAdv.vlrAdv !== '') {
                             newInfoRRA.ideAdv = [ideAdv];
                         } else {
                             newInfoRRA.ideAdv = [];
@@ -3143,7 +3216,19 @@ function MainForm() {
         setCalculationResults([]);
         setIsEditing(true);
         setOriginalFormData(null);
+        // Limpar estados de lançamentos manuais e parcelamento
+        setManualEntryMode(null);
+        setHasInstallment(false);
+        setInstallmentType('');
+        setNumInstallments('');
         setMessage('Formulário limpo para novo lançamento.');
+    };
+
+    const handleClearForm = () => {
+        if (!window.confirm('Deseja limpar o formulário para um novo lançamento? Os dados salvos no sistema permanecem intactos.')) return;
+        clearForm();
+        // Ir para aba Empregador e focar no campo Tipo de Inscrição
+        handleTabChange('empregador');
     };
 
     const handleEditToggle = () => {
@@ -3169,6 +3254,34 @@ function MainForm() {
             setMessage('Por favor, informe o CPF do Trabalhador para excluir os dados.');
             return;
         }
+
+        // Verificar se existe envio com sucesso no Repositório WebService (PS ou RS)
+        try {
+            const cleanCpf = cpfToDelete.replace(/\D/g, '');
+            const reposResponse = await axios.get(
+                `http://localhost:8001/repos-webservice/${cleanCpf}`,
+                { headers: getAuthHeaders() }
+            );
+            
+            if (reposResponse.data && reposResponse.data.length > 0) {
+                // Verificar se algum registro tem status PS (Processado com Sucesso) ou RS (Retificado com Sucesso)
+                const hasSuccessfulSubmission = reposResponse.data.some(item => 
+                    item.status === 'PS' || item.status === 'RS'
+                );
+                
+                if (hasSuccessfulSubmission) {
+                    setMessage('⚠️ O registro não pode ser excluído!!! Há um envio e retorno do e-Social com SUCESSO!!!');
+                    alert('⚠️ O registro não pode ser excluído!!!\n\nHá um envio e retorno do e-Social com SUCESSO!!!\n\nPara excluir, primeiro é necessário enviar um evento de exclusão (S-3500) ao eSocial.');
+                    return;
+                }
+            }
+        } catch (error) {
+            // Se der erro na consulta (404 = não existe registro), continuar com a exclusão
+            if (error.response?.status !== 404) {
+                console.error('Erro ao verificar Repositório WebService:', error);
+            }
+        }
+
         if (!window.confirm(`Tem certeza que deseja EXCLUIR TODOS os dados cadastrados para o CPF ${cpfToDelete}? Esta ação não pode ser desfeita.`)) return;
         try {
             setMessage('Excluindo todos os dados do trabalhador...');
@@ -3262,6 +3375,34 @@ function MainForm() {
             setMessage('Por favor, informe o CPF do Trabalhador para excluir o cálculo.');
             return;
         }
+        
+        // Verificar se existe envio com sucesso no Repositório WebService
+        try {
+            const cleanCpf = cpfToDelete.replace(/\D/g, '');
+            const reposResponse = await axios.get(
+                `http://localhost:8001/repos-webservice/${cleanCpf}`,
+                { headers: getAuthHeaders() }
+            );
+            
+            if (reposResponse.data && reposResponse.data.length > 0) {
+                // Verificar se algum registro tem status PS (Processado com Sucesso) ou RS (Retificado com Sucesso)
+                const hasSuccessfulSubmission = reposResponse.data.some(item => 
+                    item.status === 'PS' || item.status === 'RS'
+                );
+                
+                if (hasSuccessfulSubmission) {
+                    setMessage('⚠️ O registro não pode ser excluído!!! Há um envio e retorno do e-Social com SUCESSO!!!');
+                    alert('⚠️ O registro não pode ser excluído!!!\n\nHá um envio e retorno do e-Social com SUCESSO!!!\n\nPara excluir, primeiro é necessário enviar um evento de exclusão (S-3500) ao eSocial.');
+                    return;
+                }
+            }
+        } catch (error) {
+            // Se der erro na consulta (404 = não existe registro), continuar com a exclusão
+            if (error.response?.status !== 404) {
+                console.error('Erro ao verificar Repositório WebService:', error);
+            }
+        }
+        
         if (window.confirm(`Tem certeza que deseja excluir todos os resultados de cálculo para o CPF ${cpfToDelete}?`)) {
             try {
                 setMessage('Excluindo cálculo...');
@@ -3283,8 +3424,12 @@ function MainForm() {
 
     // Função para calcular parcelamento IRRF
     const handleCalculateParcelamentoIRRF = async () => {
-        if (!formData.ideTrab.cpfTrab) {
-            setMessage('Por favor, informe o CPF do Trabalhador.');
+        // Validar se há dados de InfoCRIRRF
+        const infoCRIRRFArray = Array.isArray(formData.infoCRIRRF) ? formData.infoCRIRRF : [formData.infoCRIRRF];
+        const hasValidCRIRRF = infoCRIRRFArray.some(cr => cr && (cr.vrCR || cr.vrCR13));
+        
+        if (!hasValidCRIRRF) {
+            setMessage('Por favor, preencha os valores de Imposto de Renda (Valor do IR ou Valor do IR 13°) antes de calcular o parcelamento.');
             return;
         }
 
@@ -3305,20 +3450,66 @@ function MainForm() {
         setMessage('Calculando parcelamento IRRF...');
 
         try {
+            // Montar os grupos a partir dos dados do formulário
+            const infoIRArray = Array.isArray(formData.infoIR) ? formData.infoIR : [formData.infoIR];
+            
+            const grupos = infoCRIRRFArray.map((crirrf, idx) => {
+                const infoIR = infoIRArray[idx] || {};
+                
+                // Função helper para converter valor monetário para número
+                const parseValue = (val) => {
+                    if (!val || val === '') return 0;
+                    if (typeof val === 'number') return val;
+                    return parseFloat(val.replace(/\./g, '').replace(',', '.')) || 0;
+                };
+                
+                return {
+                    infoCRIRRF: {
+                        tpCR: parseInt(crirrf.tpCR) || null,
+                        vrCR: parseValue(crirrf.vrCR),
+                        vrCR13: parseValue(crirrf.vrCR13)
+                    },
+                    infoIR: {
+                        vrRendTrib: parseValue(infoIR.vrRendTrib),
+                        vrRendTrib13: parseValue(infoIR.vrRendTrib13),
+                        vrRendMoleGrave: parseValue(infoIR.vrRendMoleGrave),
+                        vrRendMoleGrave13: parseValue(infoIR.vrRendMoleGrave13),
+                        vrRendIsen65: parseValue(infoIR.vrRendIsen65),
+                        vrRendIsen65Dec: parseValue(infoIR.vrRendIsen65Dec),
+                        vrJurosMora: parseValue(infoIR.vrJurosMora),
+                        vrJurosMora13: parseValue(infoIR.vrJurosMora13),
+                        vlrRendIsenNTrib: parseValue(infoIR.vlrRendIsenNTrib),
+                        descRedimentolsenNTrib: infoIR.descRedimentolsenNTrib || null,
+                        vrPrevOficial: parseValue(infoIR.vrPrevOficial),
+                        vrPrevOficial13: parseValue(infoIR.vrPrevOficial13)
+                    }
+                };
+            }).filter(g => g.infoCRIRRF.vrCR > 0 || g.infoCRIRRF.vrCR13 > 0);
+
+            if (grupos.length === 0) {
+                setMessage('Nenhum valor de Imposto de Renda preenchido para calcular o parcelamento.');
+                setIsCalculatingIRRF(false);
+                return;
+            }
+
+            // Obter período base (perApurPgto)
+            const perApurPgto = formData.evtContProc.perApurPgto || new Date().toISOString().slice(0, 7).replace('-', '/');
+
             const response = await axios.post(
-                'http://localhost:8001/api/parcelamento/calcular',
+                'http://localhost:8001/api/parcelamento/calcular-preview',
                 {
-                    cpfTrab: formData.ideTrab.cpfTrab.replace(/\D/g, ''),
                     tipo_parcelamento: tipoParcelamento,
-                    num_parcelas: qtdParcelas
+                    num_parcelas: qtdParcelas,
+                    per_apur_pgto: perApurPgto,
+                    grupos: grupos
                 },
                 { headers: getAuthHeaders() }
             );
 
             if (response.status === 200 && response.data) {
                 setParcelamentoIRRFData(response.data);
-                // Não abre a modal automaticamente - usuário usa o botão Visualizar
-                setMessage('Parcelamento IRRF calculado com sucesso! Clique em "Visualizar" para ver os resultados.');
+                setIsParcelamentoIRRFModalOpen(true);
+                setMessage('Parcelamento IRRF calculado com sucesso!');
             }
         } catch (error) {
             console.error('Erro ao calcular parcelamento IRRF:', error);
@@ -3476,6 +3667,13 @@ function MainForm() {
                 const formattedData = formatBackendData({ parcelamentos: response.data.parcelamentos });
                 setFormData(prev => ({ ...prev, parcelamentos: formattedData.parcelamentos }));
 
+                // Após o cálculo, foco vai para o botão "Próximo"
+                setTimeout(() => {
+                    if (proximoBtnRef.current) {
+                        proximoBtnRef.current.focus();
+                    }
+                }, 100);
+
             } else {
                 setMessage(`Erro no cálculo: ${response.status} - ${response.statusText}`);
             }
@@ -3543,6 +3741,11 @@ function MainForm() {
                         🗑️
                     </button>
                 )}
+                {formData.ideTrab.cpfTrab && (
+                    <button type="button" onClick={handleClearForm} className="gradient-button icon-btn" title="Limpar formulário para novo lançamento" style={{ background: 'linear-gradient(135deg, #17a2b8 0%, #138496 100%)' }}>
+                        ✨
+                    </button>
+                )}
             </div>
 
             <div className="tabs">
@@ -3551,7 +3754,7 @@ function MainForm() {
                         key={t.key}
                         type="button"
                         className={`tab-btn ${activeTab === t.key ? 'active' : ''}`}
-                        onClick={() => setActiveTab(t.key)}
+                        onClick={() => handleTabChange(t.key)}
                     >
                         {t.label}
                     </button>
@@ -3740,6 +3943,7 @@ function MainForm() {
                 <div className="form-row" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                     <label style={{ marginRight: '10px' }}>Deseja a opção por lançamentos manuais?</label>
                     <button
+                        ref={manualEntrySimRef}
                         type="button"
                         onClick={() => handleManualEntryChange('sim')}
                         disabled={!isEditing}
@@ -3768,6 +3972,7 @@ function MainForm() {
                         SIM
                     </button>
                     <button
+                        ref={manualEntryNaoRef}
                         type="button"
                         onClick={() => handleManualEntryChange('nao')}
                         onKeyDown={(e) => {
@@ -3845,11 +4050,34 @@ function MainForm() {
                 <div className="form-row">
                     <label>
                         <input
+                            ref={hasInstallmentRef}
                             type="checkbox"
                             checked={hasInstallment}
                             onChange={(e) => {
                                 const checked = e.target.checked;
                                 setHasInstallment(checked);
+                                // Se marcou, focar no Tipo de Parcelamento
+                                if (checked) {
+                                    setTimeout(() => {
+                                        if (installmentTypeRef.current) {
+                                            installmentTypeRef.current.focus();
+                                        }
+                                    }, 100);
+                                }
+                            }}
+                            onKeyDown={(e) => {
+                                // Tab vai para Tipo de Parcelamento se marcado, ou GILRAT/BC CP Mensal se não
+                                if (e.key === 'Tab' && !e.shiftKey) {
+                                    if (!hasInstallment) {
+                                        e.preventDefault();
+                                        if (gilratFirstRef.current) {
+                                            gilratFirstRef.current.focus();
+                                        } else if (bcCpMensalRef.current) {
+                                            bcCpMensalRef.current.focus();
+                                        }
+                                    }
+                                    // Se hasInstallment=true, deixa o Tab natural ir para Tipo de Parcelamento
+                                }
                             }}
                             disabled={!isEditing}
                         />
@@ -3859,25 +4087,38 @@ function MainForm() {
 
                 {hasInstallment && (
                     <div className="form-row">
-                        <SelectField
-                            label="Tipo de Parcelamento"
-                            name="installmentType"
-                            section="parcelamento"
-                            value={installmentType}
-                            onChange={(e) => {
-                                const newType = e.target.value;
-                                setInstallmentType(newType);
-                                // Para CPC916 (Art. 916), usar 6 parcelas automaticamente (30% + 6x = 7 total)
-                                if (newType === 'cpc916') {
-                                    setNumInstallments(6);
-                                }
-                            }}
-                            disabled={!isEditing}
-                        >
-                            <option value="none">Selecione</option>
-                            <option value="cpc916">Artigo 916 do CPC</option>
-                            <option value="judicial">Parcelamento Judicial</option>
-                        </SelectField>
+                        <div className="form-group">
+                            <label>Tipo de Parcelamento</label>
+                            <select
+                                ref={installmentTypeRef}
+                                name="installmentType"
+                                value={installmentType}
+                                onChange={(e) => {
+                                    const newType = e.target.value;
+                                    setInstallmentType(newType);
+                                    // Para CPC916 (Art. 916), usar 6 parcelas automaticamente (30% + 6x = 7 total)
+                                    if (newType === 'cpc916') {
+                                        setNumInstallments(6);
+                                    }
+                                }}
+                                onKeyDown={(e) => {
+                                    // Tab vai para GILRAT ou BC CP Mensal
+                                    if (e.key === 'Tab' && !e.shiftKey && installmentType !== 'judicial') {
+                                        e.preventDefault();
+                                        if (gilratFirstRef.current) {
+                                            gilratFirstRef.current.focus();
+                                        } else if (bcCpMensalRef.current) {
+                                            bcCpMensalRef.current.focus();
+                                        }
+                                    }
+                                }}
+                                disabled={!isEditing}
+                            >
+                                <option value="none">Selecione</option>
+                                <option value="cpc916">Artigo 916 do CPC</option>
+                                <option value="judicial">Parcelamento Judicial</option>
+                            </select>
+                        </div>
 
                         {installmentType === 'judicial' && (
                             <InputField
@@ -3886,6 +4127,17 @@ function MainForm() {
                                 section="parcelamento"
                                 value={numInstallments}
                                 onChange={(e) => setNumInstallments(e.target.value)}
+                                onKeyDown={(e) => {
+                                    // Tab vai para GILRAT ou BC CP Mensal
+                                    if (e.key === 'Tab' && !e.shiftKey) {
+                                        e.preventDefault();
+                                        if (gilratFirstRef.current) {
+                                            gilratFirstRef.current.focus();
+                                        } else if (bcCpMensalRef.current) {
+                                            bcCpMensalRef.current.focus();
+                                        }
+                                    }
+                                }}
                                 type="number"
                                 min="1"
                                 disabled={!isEditing}
@@ -3900,14 +4152,24 @@ function MainForm() {
             <fieldset>
                 <legend>Ajustes GILRAT por Ano</legend>
                 <div className="form-row">
-                    {Object.keys(gilratAdjustments).map(year => (
+                    {Object.keys(gilratAdjustments).map((year, idx) => (
                         <InputField
                             key={year}
+                            ref={idx === 0 ? gilratFirstRef : null}
                             label={`Ajuste GILRAT ${year}`}
                             name={year}
                             value={gilratAdjustments[year]}
                             onChange={handleGilratChange}
                             containerClassName="form-group-gilrat-adjustment"
+                            onKeyDown={(e) => {
+                                // Se for o último campo GILRAT e Tab, vai para BC CP Mensal
+                                if (e.key === 'Tab' && !e.shiftKey && idx === Object.keys(gilratAdjustments).length - 1) {
+                                    e.preventDefault();
+                                    if (bcCpMensalRef.current) {
+                                        bcCpMensalRef.current.focus();
+                                    }
+                                }
+                            }}
                         />
                     ))}
                 </div>
@@ -3923,38 +4185,94 @@ function MainForm() {
                     </button>
                 </legend>
                 <div className="button-group" style={{ marginBottom: '15px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                    <button 
-                        type="button" 
-                        onClick={toggleResultadosModal} 
-                        className="gradient-button"
-                        disabled={manualEntryMode === 'sim'}
-                    >
-                        Consultar Tributos
-                    </button>
-                    <button 
-                        type="button" 
-                        onClick={toggleParcelamentoModal} 
-                        className="gradient-button"
-                        disabled={manualEntryMode === 'sim' || !formData.parcelamentos || formData.parcelamentos.length === 0}
-                    >
-                        Visualizar Parcelamento
-                    </button>
                     {perms.canCalculate && (
                         <button 
+                            ref={calcularBtnRef}
                             type="button" 
                             onClick={handleCalculate} 
                             className="gradient-button"
                             disabled={manualEntryMode === 'sim'}
+                            onKeyDown={(e) => {
+                                // Tab vai para Visualizar Parcelamento (se houver) ou Consultar Tributos
+                                if (e.key === 'Tab' && !e.shiftKey) {
+                                    e.preventDefault();
+                                    if (formData.parcelamentos && formData.parcelamentos.length > 0 && visualizarParcelamentoBtnRef.current) {
+                                        visualizarParcelamentoBtnRef.current.focus();
+                                    } else if (consultarTributosBtnRef.current) {
+                                        consultarTributosBtnRef.current.focus();
+                                    }
+                                }
+                            }}
                         >
                             Calcular
                         </button>
                     )}
+                    {/* Botão Visualizar Parcelamento - disponível sempre que há parcelamentos existentes */}
+                    {formData.parcelamentos && formData.parcelamentos.length > 0 && (
+                        <button 
+                            ref={visualizarParcelamentoBtnRef}
+                            type="button" 
+                            onClick={toggleParcelamentoModal} 
+                            className="gradient-button"
+                            onKeyDown={(e) => {
+                                // Tab vai para Consultar Tributos
+                                if (e.key === 'Tab' && !e.shiftKey) {
+                                    e.preventDefault();
+                                    if (consultarTributosBtnRef.current) {
+                                        consultarTributosBtnRef.current.focus();
+                                    }
+                                }
+                            }}
+                        >
+                            Visualizar Parcelamento
+                        </button>
+                    )}
+                    <button 
+                        ref={consultarTributosBtnRef}
+                        type="button" 
+                        onClick={toggleResultadosModal} 
+                        className="gradient-button"
+                        disabled={manualEntryMode === 'sim'}
+                        onKeyDown={(e) => {
+                            // Tab vai para Excluir Cálculo (se disponível) ou Próximo ►
+                            if (e.key === 'Tab' && !e.shiftKey) {
+                                e.preventDefault();
+                                setTimeout(() => {
+                                    if (perms.canDelete && excluirCalculoBtnRef.current) {
+                                        excluirCalculoBtnRef.current.focus();
+                                    } else {
+                                        const proximoBtn = document.querySelector('button[title="Próxima Aba"]');
+                                        if (proximoBtn) proximoBtn.focus();
+                                    }
+                                }, 0);
+                            }
+                        }}
+                    >
+                        Consultar Tributos
+                    </button>
                     {perms.canDelete && (
                         <button 
+                            ref={excluirCalculoBtnRef}
                             type="button" 
                             onClick={handleDeleteCalculation} 
                             className="gradient-button delete-button"
                             disabled={manualEntryMode === 'sim'}
+                            onKeyDown={(e) => {
+                                // Tab vai para o botão Próximo ►
+                                if (e.key === 'Tab' && !e.shiftKey) {
+                                    e.preventDefault();
+                                    // Usar setTimeout para garantir que o DOM está atualizado
+                                    setTimeout(() => {
+                                        if (proximoBtnRef.current) {
+                                            proximoBtnRef.current.focus();
+                                        } else {
+                                            // Fallback: buscar o botão pelo texto
+                                            const proximoBtn = document.querySelector('button[title="Próxima Aba"]');
+                                            if (proximoBtn) proximoBtn.focus();
+                                        }
+                                    }, 0);
+                                }
+                            }}
                         >
                             Excluir Cálculo
                         </button>
@@ -3970,7 +4288,25 @@ function MainForm() {
                                     <InputField ref={bcCpMensalRef} label="BC CP Mensal" name="vrBcCpMensal" section="calculoTributos" index={currentPeriodIndex} value={currentPeriod.vrBcCpMensal} onChange={handleInputChange} maxLength="14" />
                                     <InputField label="INSS SAL" name="vrinss" section="calculoTributos" index={currentPeriodIndex} value={currentPeriod.vrinss} onChange={handleInputChange} maxLength="14" disabled={manualEntryMode === 'sim'} />
                                     <InputField label="BC CP 13°" name="vrBcCp13" section="calculoTributos" index={currentPeriodIndex} value={currentPeriod.vrBcCp13} onChange={handleInputChange} maxLength="14" />
-                                    <InputField label="INSS 13°" name="vrinss13" section="calculoTributos" index={currentPeriodIndex} value={currentPeriod.vrinss13} onChange={handleInputChange} maxLength="14" disabled={manualEntryMode === 'sim'} />									
+                                    <InputField 
+                                        label="INSS 13°" 
+                                        name="vrinss13" 
+                                        section="calculoTributos" 
+                                        index={currentPeriodIndex} 
+                                        value={currentPeriod.vrinss13} 
+                                        onChange={handleInputChange} 
+                                        maxLength="14" 
+                                        disabled={manualEntryMode === 'sim'}
+                                        onKeyDown={(e) => {
+                                            // Quando NÃO for lançamento manual, Tab vai para o botão Calcular
+                                            if (e.key === 'Tab' && !e.shiftKey && manualEntryMode === 'nao') {
+                                                e.preventDefault();
+                                                if (calcularBtnRef.current) {
+                                                    calcularBtnRef.current.focus();
+                                                }
+                                            }
+                                        }}
+                                    />									
                                 </div>
                                 {manualEntryMode === 'sim' && (
                                 <fieldset>
@@ -4408,6 +4744,7 @@ function MainForm() {
                                     index={dedIndex}
                                     value={dedItem.tpRend} 
                                     onChange={handleFieldChange}
+                                    error={validationErrors[`dedDepen_tpRend_${dedIndex}`] || validationErrors[`dedDepen_notAllowed_${dedIndex}`]}
                                 >
                                     <option value="">Selecione</option>
                                     <option value="11">Remuneração Mensal</option>
@@ -4422,7 +4759,7 @@ function MainForm() {
                                     onChange={handleInputChange} 
                                     onBlur={handleBlur}
                                     maxLength="14" 
-                                    error={cpfCnpjErrors[`cpfDep_dedDepen_${dedIndex}`]}
+                                    error={cpfCnpjErrors[`cpfDep_dedDepen_${dedIndex}`] || validationErrors[`dedDepen_notAllowed_${dedIndex}`]}
                                 />
                                 <InputField 
                                     label="Valor da Dedução" 
@@ -4430,7 +4767,8 @@ function MainForm() {
                                     section="dedDepen" 
                                     index={dedIndex}
                                     value={dedItem.vlrDeducao} 
-                                    onChange={handleInputChange} 
+                                    onChange={handleInputChange}
+                                    error={validationErrors[`dedDepen_vlrDeducao_${dedIndex}`] || validationErrors[`dedDepen_notAllowed_${dedIndex}`]}
                                 />
                             </div>
                         </div>
@@ -4480,6 +4818,7 @@ function MainForm() {
                                     index={penIndex}
                                     value={penItem.tpRend} 
                                     onChange={handleFieldChange}
+                                    error={validationErrors[`penAlim_tpRend_${penIndex}`]}
                                 >
                                     <option value="">Selecione</option>
                                     <option value="11">Remuneração Mensal</option>
@@ -4496,7 +4835,7 @@ function MainForm() {
                                     onChange={handleInputChange} 
                                     onBlur={handleBlur}
                                     maxLength="14" 
-                                    error={cpfCnpjErrors[`cpfDep_penAlim_${penIndex}`] || validationErrors.cpfDep} 
+                                    error={cpfCnpjErrors[`cpfDep_penAlim_${penIndex}`]}
                                 />
                                 <InputField 
                                     label="Valor da Pensão" 
@@ -4504,8 +4843,8 @@ function MainForm() {
                                     section="penAlim" 
                                     index={penIndex}
                                     value={penItem.vlrPensao} 
-                                    onChange={handleInputChange} 
-                                    error={validationErrors.vlrPensao} 
+                                    onChange={handleInputChange}
+                                    error={validationErrors[`penAlim_vlrPensao_${penIndex}`]}
                                     onBlur={handleBlur} 
                                 />
                             </div>
@@ -4536,13 +4875,13 @@ function MainForm() {
                 {!isProcNaoRetencaoCollapsed && (
                     <>
                         <div className="form-row">
-                            <SelectField label="Tipo de Processo" name="tpProcRet" section="infoProcRet" value={formData.infoProcRet.tpProcRet} onChange={handleFieldChange}>
+                            <SelectField label="Tipo de Processo" name="tpProcRet" section="infoProcRet" value={formData.infoProcRet.tpProcRet} onChange={handleFieldChange} error={validationErrors.tpProcRet || validationErrors.infoProcRet_notAllowed}>
                                 <option value="">Selecione</option>
                                 <option value="1">Administrativo</option>
                                 <option value="2">Judicial</option>
                             </SelectField>
-                            <InputField label="Número do Processo" name="nrProcRet" section="infoProcRet" value={formData.infoProcRet.nrProcRet} onChange={handleInputChange} maxLength={formData.infoProcRet.tpProcRet === '1' ? '20' : '25'} />
-                            <InputField label="Código de Suspensão" name="codSusp" section="infoProcRet" value={formData.infoProcRet.codSusp} onChange={handleInputChange} maxLength="14" />
+                            <InputField label="Número do Processo" name="nrProcRet" section="infoProcRet" value={formData.infoProcRet.nrProcRet} onChange={handleInputChange} maxLength={formData.infoProcRet.tpProcRet === '1' ? '20' : '25'} error={validationErrors.infoProcRet_notAllowed} />
+                            <InputField label="Código de Suspensão" name="codSusp" section="infoProcRet" value={formData.infoProcRet.codSusp} onChange={handleInputChange} maxLength="14" error={validationErrors.infoProcRet_notAllowed} />
                         </div>
                         <fieldset>
                             <legend>
@@ -4554,18 +4893,18 @@ function MainForm() {
                             {!isValoresCollapsed && (
                                 <>
                                     <div className="form-row">
-                                        <SelectField label="Indicador de Apuração" name="indApuracao" section="infoValores" value={formData.infoValores.indApuracao} onChange={handleFieldChange}>
+                                        <SelectField label="Indicador de Apuração" name="indApuracao" section="infoValores" value={formData.infoValores.indApuracao} onChange={handleFieldChange} error={validationErrors.indApuracao || validationErrors.infoProcRet_notAllowed}>
                                             <option value="">Selecione</option>
                                             <option value="1">Mensal</option>
                                             <option value="2">Anual (13º Salário)</option>
                                         </SelectField>
-                                        <InputField label="Valor Não Retido" name="vlrNRetido" section="infoValores" value={formData.infoValores.vlrNRetido} onChange={handleInputChange} />
-                                        <InputField label="Depósito Judicial" name="vlrDepJud" section="infoValores" value={formData.infoValores.vlrDepJud} onChange={handleInputChange} />
+                                        <InputField label="Valor Não Retido" name="vlrNRetido" section="infoValores" value={formData.infoValores.vlrNRetido} onChange={handleInputChange} error={validationErrors.infoProcRet_notAllowed} />
+                                        <InputField label="Depósito Judicial" name="vlrDepJud" section="infoValores" value={formData.infoValores.vlrDepJud} onChange={handleInputChange} error={validationErrors.infoProcRet_notAllowed} />
                                     </div>
                                     <div className="form-row">
-                                        <InputField label="Valor Comp. Ano Calendário" name="vlrCmpAnoCal" section="infoValores" value={formData.infoValores.vlrCmpAnoCal} onChange={handleInputChange} />
-                                        <InputField label="Valor Comp. Ano Anterior" name="vlrCmpAnoAnt" section="infoValores" value={formData.infoValores.vlrCmpAnoAnt} onChange={handleInputChange} />
-                                        <InputField label="Valor Rendimento Suspenso" name="vlrRendSusp" section="infoValores" value={formData.infoValores.vlrRendSusp} onChange={handleInputChange} />
+                                        <InputField label="Valor Comp. Ano Calendário" name="vlrCmpAnoCal" section="infoValores" value={formData.infoValores.vlrCmpAnoCal} onChange={handleInputChange} error={validationErrors.infoProcRet_notAllowed} />
+                                        <InputField label="Valor Comp. Ano Anterior" name="vlrCmpAnoAnt" section="infoValores" value={formData.infoValores.vlrCmpAnoAnt} onChange={handleInputChange} error={validationErrors.infoProcRet_notAllowed} />
+                                        <InputField label="Valor Rendimento Suspenso" name="vlrRendSusp" section="infoValores" value={formData.infoValores.vlrRendSusp} onChange={handleInputChange} error={validationErrors.infoProcRet_notAllowed} />
                                     </div>
                                 </>
                             )}
@@ -4720,6 +5059,7 @@ function MainForm() {
                     ◀ Anterior
                 </button>
                 <button 
+                    ref={proximoBtnRef}
                     type="button" 
                     className="gradient-button" 
                     onClick={goToNextTab} 
@@ -4760,9 +5100,7 @@ function MainForm() {
                         const firstIRField = document.querySelector('[name="tpCR"][data-section="infoCRIRRF"]');
                         if (firstIRField) firstIRField.focus();
                     }}
-                    onSave={handleSalvarParcelamento}
-                    isSaving={isSavingParcelamento}
-                    title="Resultado do Parcelamento IRRF"
+                    title="Prévia do Parcelamento IRRF"
                 />
             )}
             

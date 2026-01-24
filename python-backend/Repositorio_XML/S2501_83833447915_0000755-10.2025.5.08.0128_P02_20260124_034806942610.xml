@@ -1,0 +1,39 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<eSocial xmlns="http://www.esocial.gov.br/schema/evt/evtInfoContribProc/v_S_01_03_00" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <evtInfoContribProc Id="ID8383344791520260124034806P02">
+    <ideEvento>
+      <indRetif>1</indRetif>
+      <nrRecibo></nrRecibo>
+      <tpAmb>2</tpAmb>
+      <procEmi>1</procEmi>
+      <verProc>1.0</verProc>
+    </ideEvento>
+    <ideEmpregador>
+      <tpInsc>1</tpInsc>
+      <nrInsc>95591723000119</nrInsc>
+    </ideEmpregador>
+    <ideProc>
+      <nrProcTrab>0000755-10.2025.5.08.0128</nrProcTrab>
+      <perApurPgto>2026-01</perApurPgto>
+    </ideProc>
+    <ideTrab cpfTrab="83833447915">
+      <calcTrib perRef="2026-01" vrBcCp13="500.00" vrBcCpMensal="750.00">
+        <infoCRContrib tpCR="108201" vrCR="397.50"/>
+        <infoCRContrib tpCR="164651" vrCR="37.50"/>
+        <infoCRContrib tpCR="113851" vrCR="250.00"/>
+        <infoCRContrib tpCR="117051" vrCR="31.25"/>
+        <infoCRContrib tpCR="117651" vrCR="2.50"/>
+        <infoCRContrib tpCR="118151" vrCR="12.50"/>
+        <infoCRContrib tpCR="118451" vrCR="18.75"/>
+        <infoCRContrib tpCR="120051" vrCR="7.50"/>
+      </calcTrib>
+      <infoCRIRRF tpCR="188951" vrCR="100.00">
+        <infoIR vrJurosMora="1500.00" vrJurosMora13="750.00" vrPrevOficial="700.00" vrPrevOficial13="350.00" vrRendTrib="150.00" vrRendTrib13="0.00" vrRendMoleGrave="0.00" vrRendMoleGrave13="0.00" vrRendIsen65="0.00" vrRendIsen65Dec="0.00"/>
+        <infoRRA descRRA="Horas extras" qtdMesesRRA="1">
+          <despProcJud vlrDespAdvogados="1037.27" vlrDespCustas="150.00"/>
+          <ideAdv tpInsc="2" nrInsc="12645881866" vlrAdv="1000.00"/>
+        </infoRRA>
+      </infoCRIRRF>
+    </ideTrab>
+  </evtInfoContribProc>
+</eSocial>

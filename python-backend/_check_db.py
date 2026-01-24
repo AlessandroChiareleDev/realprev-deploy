@@ -1,44 +1,33 @@
-#!/usr/bin/env python3
-"""Script para verificar banco de dados"""
 import sqlite3
+c = sqlite3.connect('s2501.db')
+cur = c.cursor()
 
-conn = sqlite3.connect('/app/s2501.db')
-cursor = conn.cursor()
+# Verificar parcelamento completo
+print("=== PARCELAMENTO (INSS) - TODOS OS CAMPOS ===")
+cur.execute("PRAGMA table_info(parcelamento)")
+cols = [r[1] for r in cur.fetchall()]
+print(f"Colunas: {cols[:10]}...")  # Primeiras 10 colunas
 
-# Listar tabelas
-cursor.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
-tables = cursor.fetchall()
-print("\n=== TABELAS SQLite (s2501.db) ===")
-for t in tables:
-    print(f"  - {t[0]}")
+cur.execute("SELECT parcela, mesano_pagto, cpf, proceso, basecal, basecaldec FROM parcelamento ORDER BY parcela")
+for r in cur.fetchall():
+    print(f"  parcela={r[0]}, mesano={r[1]}, cpf={r[2]}, basecal={r[4]}, basecaldec={r[5]}")
 
-# Contar registros principais
-print("\n=== CONTAGEM DE REGISTROS ===")
-main_tables = ['users', 'ide_empregadors', 'ide_trabs', 'cnae', 'fpas', 'fae', 'gilrat']
-for tbl in main_tables:
-    try:
-        cursor.execute(f"SELECT COUNT(*) FROM {tbl}")
-        count = cursor.fetchone()[0]
-        print(f"  {tbl}: {count} registros")
-    except:
-        print(f"  {tbl}: N/A")
+# Verificar info_crirfs (original)
+print("\n=== INFO_CRIRFS (original) ===")
+cur.execute("SELECT id, ide_trab_id, tpCR, vrCR FROM info_crirfs LIMIT 5")
+for r in cur.fetchall():
+    print(f"  id={r[0]}, ide_trab_id={r[1]}, tpCR={r[2]}, vrCR={r[3]}")
 
-# Usuarios
-print("\n=== USUARIOS ===")
-cursor.execute("SELECT id, username, role, disabled, force_password_change FROM users")
-for u in cursor.fetchall():
-    print(f"  ID:{u[0]} | User: {u[1]} | Role: {u[2]} | Disabled: {u[3]} | ForceChange: {u[4]}")
+# Verificar info_irs (infoIR original)
+print("\n=== INFO_IRS (infoIR original) ===")
+cur.execute("SELECT id, info_crirrf_id, vrRendTrib, vrJurosMora FROM info_irs LIMIT 5")
+for r in cur.fetchall():
+    print(f"  id={r[0]}, info_crirrf_id={r[1]}, vrRendTrib={r[2]}, vrJurosMora={r[3]}")
 
-# Empresas
-print("\n=== EMPRESAS (ide_empregadors) ===")
-cursor.execute("SELECT id, nrinsc, nome, razao_social, codCNAE FROM ide_empregadors LIMIT 5")
-for e in cursor.fetchall():
-    print(f"  ID:{e[0]} | CNPJ:{e[1]} | Nome:{e[2]} | Razao:{e[3]} | CNAE:{e[4]}")
+# Verificar info_rras
+print("\n=== INFO_RRAS ===")
+cur.execute("SELECT id, info_crirrf_id, descRRA, qtdMesesRRA FROM info_rras LIMIT 5")
+for r in cur.fetchall():
+    print(f"  id={r[0]}, info_crirrf_id={r[1]}, descRRA={r[2]}, qtdMeses={r[3]}")
 
-# Funcionarios
-print("\n=== FUNCIONARIOS (ide_trabs) ===")
-cursor.execute("SELECT id, cpfTrab, company_id, data_nascimento FROM ide_trabs LIMIT 5")
-for f in cursor.fetchall():
-    print(f"  ID:{f[0]} | CPF:{f[1]} | EmpresaID:{f[2]} | Nasc:{f[3]}")
-
-conn.close()
+c.close()
