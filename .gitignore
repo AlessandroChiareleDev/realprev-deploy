@@ -31,6 +31,15 @@ s5501_scheduler_resumo.json
 # Test artifacts
 playwright-report/
 test-results/
+*.spec.js-snapshots/
+test-output*.txt
+test-output*.log
+
+# E2E Tests - ignorar pasta completa
+e2e-tests/
+
+# Antigravity Kit - agentes IA
+.agent/
 
 # Python virtual environment
 venv/
