@@ -600,20 +600,26 @@ export default function Step5ContractInfo() {
         </h3>
 
         <div style={styles.grid3}>
-          <div style={styles.formGroup}>
-            <label style={styles.label}>Reintegração?</label>
-            <select
-              style={styles.select}
-              value={data.indReint || ''}
-              onChange={(e) => handleChange('indReint', e.target.value)}
-            >
-              <option value="">Selecione...</option>
-              {SIM_NAO_OPTIONS.map(opt => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
-            </select>
-            <span style={styles.hint}>Houve reintegração no processo?</span>
-          </div>
+          {/* indReint - Obrigatório e exclusivo se: tpContr ≠ 6 E indContr = S */}
+          {data.tpContr !== '6' && data.indContr === 'S' && (
+            <div style={styles.formGroup}>
+              <label style={styles.label}>
+                Reintegração? <span style={styles.required}>*</span>
+              </label>
+              <select
+                style={styles.select}
+                value={data.indReint || ''}
+                onChange={(e) => handleChange('indReint', e.target.value)}
+                required
+              >
+                <option value="">Selecione...</option>
+                {SIM_NAO_OPTIONS.map(opt => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+              <span style={styles.hint}>Houve reintegração determinada judicialmente? (Obrigatório para vínculo existente)</span>
+            </div>
+          )}
 
           <div style={styles.formGroup}>
             <label style={styles.label}>Mudança de Categoria?</label>
@@ -1343,6 +1349,72 @@ export default function Step5ContractInfo() {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* SEÇÃO 8: INFORMAÇÕES DE TÉRMINO TSVE (infoTerm) - Só para tpContr=6 */}
+      {data.tpContr === '6' && showInfoCompl && (
+        <div style={styles.section}>
+          <h3 style={styles.sectionTitle}>
+            📋 Término do TSVE (infoTerm)
+            <span style={{ fontSize: '12px', fontWeight: 'normal', color: '#666', marginLeft: '10px' }}>
+              (Opcional - para encerramento de Trabalhador Sem Vínculo)
+            </span>
+          </h3>
+          
+          <div style={styles.infoBox}>
+            <span style={{ fontSize: '20px' }}>ℹ️</span>
+            <div>
+              <p style={{ fontSize: '14px', fontWeight: '500', color: '#1565c0', margin: 0 }}>
+                Informações de término para TSVE (categoria {data.codCateg})
+              </p>
+              <p style={{ fontSize: '13px', color: '#555', margin: '4px 0 0 0' }}>
+                Preencha se o contrato TSVE (Diretor, Estagiário, Bolsista, etc.) foi encerrado.
+              </p>
+            </div>
+          </div>
+
+          <div style={styles.grid}>
+            <div style={styles.formGroup}>
+              <label style={styles.label}>
+                Data de Término <span style={styles.required}>*</span>
+              </label>
+              <input
+                type="date"
+                style={styles.input}
+                value={infoCompl.infoTerm?.dtTerm || ''}
+                onChange={(e) => handleInfoComplChange('infoTerm', { 
+                  ...infoCompl.infoTerm, 
+                  dtTerm: e.target.value 
+                })}
+              />
+              <span style={styles.hint}>Data do término do TSVE</span>
+            </div>
+
+            {/* mtvDesligTSV - Obrigatório e exclusivo para codCateg = 721 (Diretor não empregado) */}
+            {data.codCateg === '721' && (
+              <div style={styles.formGroup}>
+                <label style={styles.label}>
+                  Motivo do Término <span style={styles.required}>*</span>
+                </label>
+                <select
+                  style={styles.select}
+                  value={infoCompl.infoTerm?.mtvDesligTSV || ''}
+                  onChange={(e) => handleInfoComplChange('infoTerm', { 
+                    ...infoCompl.infoTerm, 
+                    mtvDesligTSV: e.target.value 
+                  })}
+                  required
+                >
+                  <option value="">Selecione...</option>
+                  {MTV_DESLIG_TSV_OPTIONS.map(opt => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+                <span style={styles.hint}>Tabela 25 - Obrigatório para Diretor não empregado (721)</span>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
