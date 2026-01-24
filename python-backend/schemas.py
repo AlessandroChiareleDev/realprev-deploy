@@ -944,3 +944,49 @@ class SalvarParcelamentoRequest(BaseModel):
             if not is_valid:
                 raise ValueError(error_msg)
         return v
+
+
+# --- Cálculo Prévio de Parcelamento IRRF ---
+
+class InfoCRIRRFPreview(BaseModel):
+    """Dados de InfoCRIRRF para cálculo prévio"""
+    tpCR: Optional[int] = None
+    vrCR: Optional[float] = 0.0
+    vrCR13: Optional[float] = 0.0
+
+
+class InfoIRPreview(BaseModel):
+    """Dados de InfoIR para cálculo prévio"""
+    vrRendTrib: Optional[float] = 0.0
+    vrRendTrib13: Optional[float] = 0.0
+    vrRendMoleGrave: Optional[float] = 0.0
+    vrRendMoleGrave13: Optional[float] = 0.0
+    vrRendIsen65: Optional[float] = 0.0
+    vrRendIsen65Dec: Optional[float] = 0.0
+    vrJurosMora: Optional[float] = 0.0
+    vrJurosMora13: Optional[float] = 0.0
+    vlrRendIsenNTrib: Optional[float] = 0.0
+    descRedimentolsenNTrib: Optional[str] = None
+    vrPrevOficial: Optional[float] = 0.0
+    vrPrevOficial13: Optional[float] = 0.0
+
+
+class GrupoCRIRRFPreview(BaseModel):
+    """Um grupo de InfoCRIRRF com seu InfoIR para cálculo prévio"""
+    infoCRIRRF: InfoCRIRRFPreview
+    infoIR: Optional[InfoIRPreview] = None
+
+
+class ParcelamentoPreviewRequest(BaseModel):
+    """Request para cálculo prévio de parcelamento IRRF (sem buscar do banco)"""
+    tipo_parcelamento: str  # 'art916' ou 'judicial'
+    num_parcelas: Optional[int] = 7
+    per_apur_pgto: str  # Período base MM/YYYY
+    grupos: List[GrupoCRIRRFPreview]
+    
+    @field_validator('tipo_parcelamento')
+    @classmethod
+    def validate_tipo(cls, v):
+        if v not in ['art916', 'judicial']:
+            raise ValueError("tipo_parcelamento deve ser 'art916' ou 'judicial'")
+        return v

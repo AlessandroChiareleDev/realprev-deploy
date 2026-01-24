@@ -978,6 +978,30 @@ button.gradient-button.delete-button.collapse-btn:hover {
 
 .form-group.has-error label {
     color: #e74c3c !important;
+    font-weight: 600;
+}
+
+/* Indicador visual de erro (ícone) */
+.form-group.has-error {
+    position: relative;
+}
+
+.form-group.has-error::after {
+    content: '⚠';
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #e74c3c;
+    font-size: 16px;
+    pointer-events: none;
+}
+
+/* Cursor de ajuda para indicar tooltip */
+.form-group.has-error input,
+.form-group.has-error select,
+.form-group.has-error textarea {
+    cursor: help;
 }
 
 .form-group .error-message {
