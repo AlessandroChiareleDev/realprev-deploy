@@ -4,6 +4,60 @@ Validador de XML para eventos eSocial
 
 from lxml import etree
 import os
+import logging
+from pathlib import Path
+
+# Diretório dos arquivos XSD
+XSD_DIR = Path(__file__).parent.parent.parent / "docs" / "layouts"
+
+# Cache dos schemas carregados
+_schemas_cache = {}
+
+
+def _get_xsd_path(evento_tipo: str) -> str:
+    """Retorna o caminho do XSD para um tipo de evento"""
+    xsd_mapping = {
+        # S-2501 - Informações de Contribuições Decorrentes de Processo Trabalhista
+        'evtContProc': 'evtContProc.xsd',
+        'evtInfoContribProc': 'evtContProc.xsd',
+        's2501': 'evtContProc.xsd',
+        
+        # S-2555 - Consolidação de Contribuições Decorrentes de Processo Trabalhista
+        'evtConsolidContProc': 'evtConsolidContProc.xsd',
+        's2555': 'evtConsolidContProc.xsd',
+        
+        # S-3500 - Exclusão de Eventos - Processo Trabalhista
+        'evtExcProcTrab': 'evtExcProcTrab.xsd',
+        's3500': 'evtExcProcTrab.xsd',
+        
+        # S-5501 - Informações de Tributos Decorrentes de Processo Trabalhista
+        'evtTribProcTrab': 'evtTribProcTrab.xsd',
+        's5501': 'evtTribProcTrab.xsd',
+    }
+    
+    xsd_file = xsd_mapping.get(evento_tipo)
+    if xsd_file:
+        xsd_path = XSD_DIR / xsd_file
+        if xsd_path.exists():
+            return str(xsd_path)
+    return None
+
+
+def _load_schema(xsd_path: str) -> etree.XMLSchema:
+    """Carrega e cacheia um schema XSD"""
+    if xsd_path in _schemas_cache:
+        return _schemas_cache[xsd_path]
+    
+    try:
+        with open(xsd_path, 'rb') as xsd_file:
+            xsd_doc = etree.parse(xsd_file)
+            schema = etree.XMLSchema(xsd_doc)
+            _schemas_cache[xsd_path] = schema
+            logging.info(f"[XSD-VALIDATOR] Schema carregado: {xsd_path}")
+            return schema
+    except Exception as e:
+        logging.error(f"[XSD-VALIDATOR] Erro ao carregar schema {xsd_path}: {e}")
+        return None
 
 
 def validate_xml(xml_string: str, xsd_path: str = None) -> tuple[bool, list]:
@@ -60,6 +114,83 @@ def validate_xml(xml_string: str, xsd_path: str = None) -> tuple[bool, list]:
         return False, errors
     
     return True, []
+
+
+def validate_s2501_xml(xml_string: str) -> tuple[bool, list]:
+    """
+    Valida XML S-2501 (evtContProc) contra o schema XSD oficial.
+    
+    Args:
+        xml_string: Conteúdo do XML como string
+        
+    Returns:
+        tuple: (is_valid, errors) - Boolean e lista de erros
+    """
+    xsd_path = _get_xsd_path('s2501')
+    
+    if not xsd_path:
+        logging.warning("[XSD-VALIDATOR] Schema S-2501 não encontrado, pulando validação XSD")
+        # Fazer validação básica se não tiver XSD
+        return validate_xml(xml_string, None)
+    
+    return validate_xml(xml_string, xsd_path)
+
+
+def validate_s2555_xml(xml_string: str) -> tuple[bool, list]:
+    """
+    Valida XML S-2555 (evtConsolidContProc) contra o schema XSD oficial.
+    
+    Args:
+        xml_string: Conteúdo do XML como string
+        
+    Returns:
+        tuple: (is_valid, errors) - Boolean e lista de erros
+    """
+    xsd_path = _get_xsd_path('s2555')
+    
+    if not xsd_path:
+        logging.warning("[XSD-VALIDATOR] Schema S-2555 não encontrado, pulando validação XSD")
+        return validate_xml(xml_string, None)
+    
+    return validate_xml(xml_string, xsd_path)
+
+
+def validate_s3500_xml(xml_string: str) -> tuple[bool, list]:
+    """
+    Valida XML S-3500 (evtExcProcTrab) contra o schema XSD oficial.
+    
+    Args:
+        xml_string: Conteúdo do XML como string
+        
+    Returns:
+        tuple: (is_valid, errors) - Boolean e lista de erros
+    """
+    xsd_path = _get_xsd_path('s3500')
+    
+    if not xsd_path:
+        logging.warning("[XSD-VALIDATOR] Schema S-3500 não encontrado, pulando validação XSD")
+        return validate_xml(xml_string, None)
+    
+    return validate_xml(xml_string, xsd_path)
+
+
+def validate_s5501_xml(xml_string: str) -> tuple[bool, list]:
+    """
+    Valida XML S-5501 (evtTribProcTrab) contra o schema XSD oficial.
+    
+    Args:
+        xml_string: Conteúdo do XML como string
+        
+    Returns:
+        tuple: (is_valid, errors) - Boolean e lista de erros
+    """
+    xsd_path = _get_xsd_path('s5501')
+    
+    if not xsd_path:
+        logging.warning("[XSD-VALIDATOR] Schema S-5501 não encontrado, pulando validação XSD")
+        return validate_xml(xml_string, None)
+    
+    return validate_xml(xml_string, xsd_path)
 
 
 def validate_xml_structure(xml_string: str) -> dict:

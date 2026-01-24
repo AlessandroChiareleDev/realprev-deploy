@@ -372,6 +372,9 @@ def generate_s2501_xml(cpf_trab: str, processo: str, db: Session, ind_retif: str
     # parcela 0 = 1ª parcela, parcela 1 = 2ª parcela, etc.
     parcela_indice_tabela = parcela_atual - 1  # Converter para índice da tabela (base 0)
     
+    # Limpar CPF para busca na tabela parcelamento
+    cpf_limpo = format_cpf(cpf_trab)
+    
     if has_parcelamento:
         # === COM PARCELAMENTO ===
         # Buscar todos os registros desta parcela, agrupados por período
@@ -379,7 +382,7 @@ def generate_s2501_xml(cpf_trab: str, processo: str, db: Session, ind_retif: str
         
         # Buscar períodos distintos para esta parcela (usando índice base 0)
         parcelas_desta_parcela = db.query(models.parcelamento).filter(
-            models.parcelamento.cpf == cpf_trab,
+            models.parcelamento.cpf == cpf_limpo,
             models.parcelamento.proceso == processo,
             models.parcelamento.parcela == parcela_indice_tabela
         ).order_by(models.parcelamento.periodo).all()
@@ -859,11 +862,16 @@ def generate_s2501_xml_parcelado(cpf_trab: str, processo: str, db: Session, ind_
     
     xmls_gerados = []
     
+    # Limpar CPF para busca
+    cpf_limpo = format_cpf(cpf_trab)
+    
     if trabalhador.has_installment:
-        # Descobrir quantas parcelas existem
-        parcelas_distintas = db.query(models.ParcelamentoCRIRRF.nro_parcela).filter(
-            models.ParcelamentoCRIRRF.ide_trab_id == trabalhador.id
-        ).distinct().order_by(models.ParcelamentoCRIRRF.nro_parcela).all()
+        # Descobrir quantas parcelas existem na tabela parcelamento (INSS)
+        # Buscar pela tabela parcelamento que contém os dados de parcelamento de INSS
+        parcelas_distintas = db.query(models.parcelamento.parcela).filter(
+            models.parcelamento.cpf == cpf_limpo,
+            models.parcelamento.proceso == processo
+        ).distinct().order_by(models.parcelamento.parcela).all()
         
         if parcelas_distintas:
             for (nro_parcela,) in parcelas_distintas:

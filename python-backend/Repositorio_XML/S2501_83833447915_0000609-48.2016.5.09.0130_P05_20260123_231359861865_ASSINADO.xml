@@ -1,0 +1,84 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<eSocial xmlns="http://www.esocial.gov.br/schema/evt/evtInfoContribProc/v_S_01_03_00" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <evtInfoContribProc Id="ID8383344791520260123231359P05">
+    <ideEvento>
+      <indRetif>1</indRetif>
+      <nrRecibo/>
+      <tpAmb>2</tpAmb>
+      <procEmi>1</procEmi>
+      <verProc>1.0</verProc>
+    </ideEvento>
+    <ideEmpregador>
+      <tpInsc>1</tpInsc>
+      <nrInsc>95591723000119</nrInsc>
+    </ideEmpregador>
+    <ideProc>
+      <nrProcTrab>0000609-48.2016.5.09.0130</nrProcTrab>
+      <perApurPgto>2026-01</perApurPgto>
+    </ideProc>
+    <ideTrab cpfTrab="83833447915">
+      <calcTrib perRef="2026-01" vrBcCp13="116.67" vrBcCpMensal="116.67">
+        <infoCRContrib tpCR="108201" vrCR="47.83"/>
+        <infoCRContrib tpCR="164651" vrCR="7.00"/>
+        <infoCRContrib tpCR="113851" vrCR="46.67"/>
+        <infoCRContrib tpCR="117051" vrCR="5.83"/>
+        <infoCRContrib tpCR="117651" vrCR="0.47"/>
+        <infoCRContrib tpCR="118151" vrCR="2.33"/>
+        <infoCRContrib tpCR="118451" vrCR="3.50"/>
+        <infoCRContrib tpCR="120051" vrCR="1.40"/>
+      </calcTrib>
+      <infoCRIRRF tpCR="188951" vrCR="600.00">
+        <infoIR vrJurosMora="1176.58" vrJurosMora13="71.43" vrPrevOficial="564.53" vrPrevOficial13="29.67" vrRendTrib="163.79" vrRendTrib13="0.00" vrRendMoleGrave="0.00" vrRendMoleGrave13="0.00" vrRendIsen65="0.00" vrRendIsen65Dec="0.00"/>
+        <infoRRA descRRA="Horas extras" qtdMesesRRA="1">
+          <despProcJud vlrDespAdvogados="1674.90" vlrDespCustas="150.00"/>
+          <ideAdv tpInsc="2" nrInsc="12645881866" vlrAdv="0.00"/>
+        </infoRRA>
+      </infoCRIRRF>
+      <infoCRIRRF tpCR="593656" vrCR="10.00">
+        <infoIR vrJurosMora="0.00" vrJurosMora13="0.00" vrPrevOficial="0.00" vrPrevOficial13="0.00" vrRendTrib="0.00" vrRendTrib13="0.00" vrRendMoleGrave="0.00" vrRendMoleGrave13="0.00" vrRendIsen65="0.00" vrRendIsen65Dec="0.00" vlrRendIsenNTrib="1695.73" descRedimentolsenNTrib="Verbas indenizatórias"/>
+      </infoCRIRRF>
+    </ideTrab>
+  </evtInfoContribProc>
+<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/><ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/><ds:Reference URI="#ID8383344791520260123231359P05"><ds:Transforms><ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/><ds:Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/></ds:Transforms><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><ds:DigestValue>MAoFF9UnJk9VBv/4h2NzTjcTNAhb/r2o71qtrkiMkPQ=</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>0AxFP82fKVXT15+NAOft22+pk9rmcCBSnVE467Z66ff8we1EFD/grh+JGjhDR89N46MpVr3gVhFG1vyT8vVk1Sp/3tI5zghSAauzdgau0tM55lSAJEPa4aPBN29wK+fMCYmX54R7aUxuuH0JiEHum0Q6coQ0eB8O2d1Y6+DrbnbrHbZS1bom7/XEYCy4vjZvLw7BGc79QANoLLbEAxg5C1e21mRl4s4Da1YmkglOgVhZZ981U0avOIxKm6AgW6Mn/ok3P3gBXlv/UzAkkk86+9/hgXhg9ypFsd1/pP7h9mDmBO/XrnHdGMxVF65CTn6mcWprs7zhxRbNRw/aUl/MYA==</ds:SignatureValue><ds:KeyInfo><ds:X509Data><ds:X509Certificate>MIIHsjCCBZqgAwIBAgIIVRTj+nLSnaMwDQYJKoZIhvcNAQELBQAwdjELMAkGA1UE
+BhMCQlIxEzARBgNVBAoTCklDUC1CcmFzaWwxNjA0BgNVBAsTLVNlY3JldGFyaWEg
+ZGEgUmVjZWl0YSBGZWRlcmFsIGRvIEJyYXNpbCAtIFJGQjEaMBgGA1UEAxMRQUMg
+U0FGRVdFQiBSRkIgdjUwHhcNMjUwNjExMTgyNTExWhcNMjYwNjExMTgyNTExWjCB
+7DELMAkGA1UEBhMCQlIxEzARBgNVBAoTCklDUC1CcmFzaWwxNjA0BgNVBAsTLVNl
+Y3JldGFyaWEgZGEgUmVjZWl0YSBGZWRlcmFsIGRvIEJyYXNpbCAtIFJGQjEVMBMG
+A1UECxMMUkZCIGUtQ1BGIEExMRQwEgYDVQQLEwsoRU0gQlJBTkNPKTEXMBUGA1UE
+CxMONDU5NTE1OTgwMDAxMzIxGTAXBgNVBAsTEHZpZGVvY29uZmVyZW5jaWExLzAt
+BgNVBAMTJkNZTlRISUEgTU9SQUVTIERFIENBUlZBTEhPOjA5MzMyMzM3ODcwMIIB
+IjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2sw/oozNjqA1U3awuWAj9QGP
+QYWQ1HPjkQiv/0XbbAIlVYBf2p+wrPFe0AUkLDps6RpAXSTf/fpiHNe4frTol0A7
+5WB7gg7dY0RCUtamtzrPBT+W8l5DfPzkUMm3PbjVQmRsJQtPHFFN3Yly1qFtB7tb
+X8ACpnJ6cn0dV0E1hDVCtahtPka9Z6Z6maI+o01xUVNjWqQ1rpdv7IY/nuDFLtWd
+CruGx4znyDadGran3uTDJEl/WhJRoIJqh/wl9W+LGrkLcZD4ePxMIsWUqNt8SvSi
+HOwTLcdWuxew1s9Vm/1jn6Ktdhwr8ifaJOcZ7Yw6JotFmsjhvCMh4JsBqiNeNQID
+AQABo4ICyzCCAscwHwYDVR0jBBgwFoAUKV5L1UZMu/4Wp2PBHcQm8t3Y8wUwDgYD
+VR0PAQH/BAQDAgXgMGkGA1UdIARiMGAwXgYGYEwBAgEzMFQwUgYIKwYBBQUHAgEW
+Rmh0dHA6Ly9yZXBvc2l0b3Jpby5hY3NhZmV3ZWIuY29tLmJyL2FjLXNhZmV3ZWJy
+ZmIvZHBjLWFjc2FmZXdlYnJmYi5wZGYwga4GA1UdHwSBpjCBozBPoE2gS4ZJaHR0
+cDovL3JlcG9zaXRvcmlvLmFjc2FmZXdlYi5jb20uYnIvYWMtc2FmZXdlYnJmYi9s
+Y3ItYWMtc2FmZXdlYnJmYnY1LmNybDBQoE6gTIZKaHR0cDovL3JlcG9zaXRvcmlv
+Mi5hY3NhZmV3ZWIuY29tLmJyL2FjLXNhZmV3ZWJyZmIvbGNyLWFjLXNhZmV3ZWJy
+ZmJ2NS5jcmwwgbcGCCsGAQUFBwEBBIGqMIGnMFEGCCsGAQUFBzAChkVodHRwOi8v
+cmVwb3NpdG9yaW8uYWNzYWZld2ViLmNvbS5ici9hYy1zYWZld2VicmZiL2FjLXNh
+ZmV3ZWJyZmJ2NS5wN2IwUgYIKwYBBQUHMAKGRmh0dHA6Ly9yZXBvc2l0b3JpbzIu
+YWNzYWZld2ViLmNvbS5ici9hYy1zYWZld2VicmZiL2FjLXNhZmV3ZWJyZmJ2NS5w
+N2IwgZMGA1UdEQSBizCBiIETQ1lOVEhJQUBNQ0FQLkNPTS5CUqA4BgVgTAEDAaAv
+Ey0wNzAxMTk2NzA5MzMyMzM3ODcwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDCg
+HgYFYEwBAwWgFRMTMDAwMDAwMDAwMDAwMDAwMDAwMKAXBgVgTAEDBqAOEwwwMDAw
+MDAwMDAwMDAwHQYDVR0lBBYwFAYIKwYBBQUHAwIGCCsGAQUFBwMEMAkGA1UdEwQC
+MAAwDQYJKoZIhvcNAQELBQADggIBAFw35YlMX4JUwO7iCfgtnH7QvFujsepZcbef
+3c33VVTADjK07JiHBSpGIfz75zDFGIwxL+vQLxW0n6/eroSCRLjQgsXD8DtA6cme
+jBzeehUuZ6OTmhF4WzWiGuWnFObHqRaALBXX0iNMbRv5MHLvxRak9MRfprN7ILgM
+OKN03Di8GdaYaw4+r9m2154IdZO8FcJ+Ja0CNmF0ZcChLFkmW1u+YaWjDt7PCva5
+cObuzc5ggWP4a7CX/fNAq35P7LwvyES0loWDZ5YRMf7yJeOE4pJRVxcPKLq1QK29
+t1k7DHTvbn/fBjALBOUOsFMVHv3ln8Wr0AcoVRoXaXIhgW3hlAahcBpaBpEnahdR
+vUyQXCV71UNiEbEEkTBg75ILn3t9S1rLpUwctnYWE81skiWNdfwrHzKKVUmBZbKl
+tEEgbeo/fOJFTYijNnS0puQKPF60znnNVpE0GsGS6qHCOgccZLeXGUtltYwDtY+y
+ttHXlTNLb6C1qYXufooyUjRDbJ2dqztYvCZeGinEYQ3q8vtDBpKaDBKK/srQI2mU
+iWlMlD73HXDrEQuVj2nZeMW9FUzMhLsN3CJHe5VCw7Z3mweMTNFfur6VBR8UR5PF
+m/aP8LXMUNo7d46wEPMTmBijtpOFALKR7u1Q00eZZqndYOFysfQ1S09XjmH+wLlb
+Zj9ofCDX
+</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature></eSocial>

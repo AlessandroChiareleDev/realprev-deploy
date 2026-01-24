@@ -1419,7 +1419,7 @@ def generate_s2501_xml_endpoint(
     e verifica se há alterações nos dados.
     """
     from esocial.xml_generator import generate_s2501_xml_parcelado
-    from esocial.xml_validator import validate_xml_structure
+    from esocial.xml_validator import validate_xml_structure, validate_s2501_xml
     from esocial.comparador_dados import comparar_dados_s2501
     import os
     
@@ -1484,7 +1484,7 @@ def generate_s2501_xml_endpoint(
         arquivos_salvos = []
         
         for xml_string, dados_dict in xmls_gerados:
-            # Validar estrutura
+            # Validar estrutura básica
             validacao = validate_xml_structure(xml_string)
             
             if not validacao.get('valido'):
@@ -1492,6 +1492,18 @@ def generate_s2501_xml_endpoint(
                     status_code=400,
                     detail=f"XML gerado é inválido: {validacao.get('erro')}"
                 )
+            
+            # Validar contra XSD (evita rejeição de schema pelo eSocial)
+            xsd_valido, xsd_erros = validate_s2501_xml(xml_string)
+            if not xsd_valido:
+                logging.warning(f"[S2501-GENERATE] Validação XSD falhou: {xsd_erros}")
+                # Por enquanto, apenas logar avisos - não bloquear geração
+                # raise HTTPException(
+                #     status_code=400,
+                #     detail=f"XML não passou na validação XSD: {'; '.join(xsd_erros)}"
+                # )
+            else:
+                logging.info("[S2501-GENERATE] Validação XSD passou com sucesso")
             
             # Criar nome do arquivo
             timestamp = datetime.now().strftime('%Y%m%d_%H%M%S%f')  # Incluir microsegundos para diferenciar
@@ -1608,7 +1620,7 @@ def generate_s3500_xml_endpoint(
     - ide_seq_proc: Identificador sequencial (opcional para S-2501)
     """
     from esocial.xml_generator import generate_s3500_xml
-    from esocial.xml_validator import validate_xml_structure
+    from esocial.xml_validator import validate_xml_structure, validate_s3500_xml
     import os
     from datetime import datetime
     
@@ -1626,6 +1638,14 @@ def generate_s3500_xml_endpoint(
         
         # Validar estrutura do XML
         validation_result = validate_xml_structure(xml_string)
+        
+        # Validar contra XSD (evita rejeição de schema pelo eSocial)
+        xsd_valido, xsd_erros = validate_s3500_xml(xml_string)
+        if not xsd_valido:
+            logging.warning(f"[S3500-GENERATE] Validação XSD falhou: {xsd_erros}")
+            # Por enquanto, apenas logar avisos - não bloquear geração
+        else:
+            logging.info("[S3500-GENERATE] Validação XSD passou com sucesso")
         
         # Criar diretório para repositório de XMLs se não existir
         repo_dir = os.path.join(os.path.dirname(__file__), "Repositorio_XML")
@@ -1711,6 +1731,7 @@ def generate_s2555_xml_endpoint(
     """
     from esocial.s2555_generator import S2555Generator
     from esocial.certificate_manager import CertificateManager
+    from esocial.xml_validator import validate_s2555_xml
     import os
     from datetime import datetime
     
@@ -1735,6 +1756,14 @@ def generate_s2555_xml_endpoint(
         
         # Gerar XML
         xml_content = generator.gerar_xml(dados)
+        
+        # Validar contra XSD (evita rejeição de schema pelo eSocial)
+        xsd_valido, xsd_erros = validate_s2555_xml(xml_content)
+        if not xsd_valido:
+            logging.warning(f"[S2555-GENERATE] Validação XSD falhou: {xsd_erros}")
+            # Por enquanto, apenas logar avisos - não bloquear geração
+        else:
+            logging.info("[S2555-GENERATE] Validação XSD passou com sucesso")
         
         # Salvar XML
         xml_path = generator.salvar_xml(xml_content, cpf_trab, processo)
@@ -3870,11 +3899,14 @@ async def enviar_esocial(
         # Se certificado tem CNPJ, usar CNPJ. Caso contrário, usar CPF do titular
         if certificado.cnpj:
             tp_insc_transmissor = '1'  # CNPJ
-            nr_insc_transmissor = certificado.cnpj
+            nr_insc_transmissor = ''.join(filter(str.isdigit, certificado.cnpj))  # Limpar formatação
         else:
             # Certificado é e-CPF, usar o CPF fornecido pelo usuário
             tp_insc_transmissor = '2'  # CPF
             nr_insc_transmissor = '09332337870'  # CPF do titular do certificado
+        
+        # Limpar número de inscrição do empregador (remover formatação)
+        nr_insc_empregador_limpo = ''.join(filter(str.isdigit, empregador.nrinsc)) if empregador.nrinsc else ''
         
         # Criar cliente eSocial
         client = ESocialClient(ambiente=ambiente)
@@ -3886,7 +3918,7 @@ async def enviar_esocial(
             cert_password=senha_certificado,
             grupo='1',  # Grupo 1 para eventos não periódicos
             tp_insc_empregador=str(empregador.tplnsc) if empregador.tplnsc else '1',
-            nr_insc_empregador=empregador.nrinsc,
+            nr_insc_empregador=nr_insc_empregador_limpo,
             tp_insc_transmissor=tp_insc_transmissor,
             nr_insc_transmissor=nr_insc_transmissor
         )

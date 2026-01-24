@@ -192,7 +192,7 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
         fpas_contribuicoes = db.query(models.Fpas).filter(
             models.Fpas.codfpas == cod_fpas,
             models.Fpas.coop == coop,
-            models.Fpas.ccp == ccp,
+            models.Fpas.op_port == ccp,
             models.Fpas.agro == agro
         ).all()
         
@@ -357,7 +357,9 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
                     all_installments.extend(installments_for_this_rc)
 
                 elif params.installment_type == 'cpc916':
-                    effective_num_installments_cpc = params.num_installments if params.num_installments and 1 <= params.num_installments <= 6 else 6
+                    # Para CPC916 (Art. 916), usar mínimo 6 parcelas para os 70% restantes (total 7: 30% + 6x)
+                    # Se num_installments for menor que 2, usar padrão de 6
+                    effective_num_installments_cpc = params.num_installments if params.num_installments and 2 <= params.num_installments <= 6 else 6
                     
                     # Calculate down payment (30%)
                     down_payment_parcela = {**rc_non_numeric_data, 'parcela': 0, 'mesano_pagto': start_date_for_installments}
@@ -582,7 +584,7 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
         fpas_contribuicoes = db.query(models.Fpas).filter(
             models.Fpas.codfpas == cod_fpas,
             models.Fpas.coop == coop,
-            models.Fpas.ccp == ccp,
+            models.Fpas.op_port == ccp,
             models.Fpas.agro == agro
         ).all()
         if not fpas_contribuicoes:

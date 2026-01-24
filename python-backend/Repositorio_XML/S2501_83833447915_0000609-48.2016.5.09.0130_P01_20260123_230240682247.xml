@@ -1,0 +1,42 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<eSocial xmlns="http://www.esocial.gov.br/schema/evt/evtInfoContribProc/v_S_01_03_00" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <evtInfoContribProc Id="ID8383344791520260123230240P01">
+    <ideEvento>
+      <indRetif>1</indRetif>
+      <nrRecibo></nrRecibo>
+      <tpAmb>2</tpAmb>
+      <procEmi>1</procEmi>
+      <verProc>1.0</verProc>
+    </ideEvento>
+    <ideEmpregador>
+      <tpInsc>1</tpInsc>
+      <nrInsc>95591723000119</nrInsc>
+    </ideEmpregador>
+    <ideProc>
+      <nrProcTrab>0000609-48.2016.5.09.0130</nrProcTrab>
+      <perApurPgto>2026-01</perApurPgto>
+    </ideProc>
+    <ideTrab cpfTrab="83833447915">
+      <calcTrib perRef="2026-01" vrBcCp13="300.00" vrBcCpMensal="300.00">
+        <infoCRContrib tpCR="108201" vrCR="123.00"/>
+        <infoCRContrib tpCR="164651" vrCR="18.00"/>
+        <infoCRContrib tpCR="113851" vrCR="120.00"/>
+        <infoCRContrib tpCR="117051" vrCR="15.00"/>
+        <infoCRContrib tpCR="117651" vrCR="1.20"/>
+        <infoCRContrib tpCR="118151" vrCR="6.00"/>
+        <infoCRContrib tpCR="118451" vrCR="9.00"/>
+        <infoCRContrib tpCR="120051" vrCR="3.60"/>
+      </calcTrib>
+      <infoCRIRRF tpCR="188951" vrCR="600.00">
+        <infoIR vrJurosMora="1176.58" vrJurosMora13="71.43" vrPrevOficial="564.53" vrPrevOficial13="29.67" vrRendTrib="163.79" vrRendTrib13="0.00" vrRendMoleGrave="0.00" vrRendMoleGrave13="0.00" vrRendIsen65="0.00" vrRendIsen65Dec="0.00"/>
+        <infoRRA descRRA="Horas extras" qtdMesesRRA="1">
+          <despProcJud vlrDespAdvogados="1674.90" vlrDespCustas="150.00"/>
+          <ideAdv tpInsc="2" nrInsc="12645881866" vlrAdv="0.00"/>
+        </infoRRA>
+      </infoCRIRRF>
+      <infoCRIRRF tpCR="593656" vrCR="10.00">
+        <infoIR vrJurosMora="0.00" vrJurosMora13="0.00" vrPrevOficial="0.00" vrPrevOficial13="0.00" vrRendTrib="0.00" vrRendTrib13="0.00" vrRendMoleGrave="0.00" vrRendMoleGrave13="0.00" vrRendIsen65="0.00" vrRendIsen65Dec="0.00" vlrRendIsenNTrib="1695.73" descRedimentolsenNTrib="Verbas indenizatórias"/>
+      </infoCRIRRF>
+    </ideTrab>
+  </evtInfoContribProc>
+</eSocial>

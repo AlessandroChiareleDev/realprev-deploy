@@ -165,15 +165,24 @@ const ReposWebService = () => {
         ocorr: ''
     });
 
+    // Ref para manter o valor atual do filtro de CPF durante atualizações automáticas
+    const filterCpfRef = React.useRef(filterCpf);
+    
+    // Atualizar ref quando filterCpf mudar
+    React.useEffect(() => {
+        filterCpfRef.current = filterCpf;
+    }, [filterCpf]);
+
     useEffect(() => {
         loadRecords();
         loadAvailableCpfs();
         loadSchedulerStatus();
         // Atualizar status do scheduler a cada 30 segundos
         const schedulerInterval = setInterval(loadSchedulerStatus, 30000);
-        // Atualizar lista de registros a cada 5 segundos
+        // Atualizar lista de registros a cada 5 segundos, mantendo o filtro atual
         const recordsInterval = setInterval(() => {
-            loadRecords(filterCpf.replace(/\D/g, ''));
+            const currentFilter = filterCpfRef.current.replace(/\D/g, '');
+            loadRecords(currentFilter);
         }, 5000);
         return () => {
             clearInterval(schedulerInterval);
@@ -1455,77 +1464,87 @@ const ReposWebService = () => {
                 flexWrap: 'wrap',
                 fontSize: '14px'
             }}>
-                <div style={{ position: 'relative', display: 'inline-block' }}>
-                    <input
-                        type="text"
-                        placeholder="Digite ou selecione CPF"
-                        value={filterCpf}
-                        onChange={handleCpfFilterChange}
-                        onFocus={() => setShowCpfDropdown(true)}
-                        onBlur={() => setTimeout(() => setShowCpfDropdown(false), 200)}
-                        style={{ 
-                            padding: '8px', 
-                            width: '250px',
-                            fontSize: '14px',
-                            boxSizing: 'border-box'
-                        }}
-                    />
-                    {showCpfDropdown && availableCpfs.length > 0 && (
-                        <div style={{
-                            position: 'absolute',
-                            top: '100%',
-                            left: 0,
-                            width: '250px',
-                            maxHeight: '250px',
-                            overflowY: 'auto',
-                            backgroundColor: 'white',
-                            border: '1px solid #ddd',
-                            borderRadius: '4px',
-                            boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-                            zIndex: 1000,
-                            marginTop: '2px'
-                        }}>
-                            {availableCpfs
-                                .filter(cpf => {
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <label style={{ fontWeight: 'bold', color: '#333', fontSize: '14px' }}>CPF:</label>
+                    <div style={{ position: 'relative', display: 'inline-block' }}>
+                        <input
+                            type="text"
+                            placeholder="Digite ou selecione CPF"
+                            value={filterCpf}
+                            onChange={handleCpfFilterChange}
+                            onFocus={() => setShowCpfDropdown(true)}
+                            onBlur={() => setTimeout(() => setShowCpfDropdown(false), 200)}
+                            list="cpfDatalist"
+                            autoComplete="off"
+                            style={{ 
+                                padding: '8px', 
+                                width: '250px',
+                                fontSize: '14px',
+                                boxSizing: 'border-box'
+                            }}
+                        />
+                        <datalist id="cpfDatalist">
+                            {availableCpfs.map((cpf, idx) => (
+                                <option key={idx} value={formatCpfDisplay(cpf)} />
+                            ))}
+                        </datalist>
+                        {showCpfDropdown && availableCpfs.length > 0 && (
+                            <div style={{
+                                position: 'absolute',
+                                top: '100%',
+                                left: 0,
+                                width: '250px',
+                                maxHeight: '250px',
+                                overflowY: 'auto',
+                                backgroundColor: 'white',
+                                border: '1px solid #ddd',
+                                borderRadius: '4px',
+                                boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                                zIndex: 1000,
+                                marginTop: '2px'
+                            }}>
+                                {availableCpfs
+                                    .filter(cpf => {
+                                        const searchTerm = filterCpf.replace(/\D/g, '');
+                                        return searchTerm === '' || cpf.includes(searchTerm) || cpf.replace(/\D/g, '').includes(searchTerm);
+                                    })
+                                    .slice(0, 10) // Mostrar no máximo 10 resultados
+                                    .map((cpf, idx) => (
+                                        <div
+                                            key={idx}
+                                            onClick={() => {
+                                                setFilterCpf(formatCpfDisplay(cpf));
+                                                setShowCpfDropdown(false);
+                                                loadRecords(cpf);
+                                            }}
+                                            style={{
+                                                padding: '10px',
+                                                cursor: 'pointer',
+                                                fontSize: '14px',
+                                                borderBottom: idx < 9 ? '1px solid #eee' : 'none',
+                                                display: 'flex',
+                                                justifyContent: 'space-between',
+                                                alignItems: 'center'
+                                            }}
+                                            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f0f7ff'}
+                                            onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'white'}
+                                        >
+                                            <span style={{ fontWeight: '500' }}>{formatCpfDisplay(cpf)}</span>
+                                            <span style={{ color: '#666', fontSize: '12px' }}>{cpf}</span>
+                                        </div>
+                                    ))
+                                }
+                                {availableCpfs.filter(cpf => {
                                     const searchTerm = filterCpf.replace(/\D/g, '');
-                                    return cpf.includes(searchTerm) || cpf.replace(/\D/g, '').includes(searchTerm);
-                                })
-                                .slice(0, 10) // Mostrar no máximo 10 resultados
-                                .map((cpf, idx) => (
-                                    <div
-                                        key={idx}
-                                        onClick={() => {
-                                            setFilterCpf(cpf);
-                                            setShowCpfDropdown(false);
-                                            loadRecords(cpf);
-                                        }}
-                                        style={{
-                                            padding: '10px',
-                                            cursor: 'pointer',
-                                            fontSize: '14px',
-                                            borderBottom: idx < 9 ? '1px solid #eee' : 'none',
-                                            display: 'flex',
-                                            justifyContent: 'space-between',
-                                            alignItems: 'center'
-                                        }}
-                                        onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f0f7ff'}
-                                        onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'white'}
-                                    >
-                                        <span style={{ fontWeight: '500' }}>{formatCpfDisplay(cpf)}</span>
-                                        <span style={{ color: '#666', fontSize: '12px' }}>{cpf}</span>
+                                    return searchTerm === '' || cpf.includes(searchTerm) || cpf.replace(/\D/g, '').includes(searchTerm);
+                                }).length === 0 && (
+                                    <div style={{ padding: '10px', color: '#999', fontSize: '13px', textAlign: 'center' }}>
+                                        Nenhum CPF encontrado
                                     </div>
-                                ))
-                            }
-                            {availableCpfs.filter(cpf => {
-                                const searchTerm = filterCpf.replace(/\D/g, '');
-                                return cpf.includes(searchTerm) || cpf.replace(/\D/g, '').includes(searchTerm);
-                            }).length === 0 && (
-                                <div style={{ padding: '10px', color: '#999', fontSize: '13px', textAlign: 'center' }}>
-                                    Nenhum CPF encontrado
-                                </div>
-                            )}
-                        </div>
-                    )}
+                                )}
+                            </div>
+                        )}
+                    </div>
                 </div>
                 <button onClick={handleFilter} className="gradient-button" style={{ fontSize: '14px' }}>🔍 Buscar</button>
                 <button onClick={handleClearFilter} className="gradient-button" style={{ fontSize: '14px' }}>✖️ Limpar</button>

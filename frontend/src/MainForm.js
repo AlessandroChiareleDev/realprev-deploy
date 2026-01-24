@@ -1712,6 +1712,24 @@ function MainForm() {
             isValid = false;
         }
 
+        // ide_empregadors.codCNAE - Obrigatório (determinante para cálculo)
+        if (!formData.ideEmpregador.codCNAE || formData.ideEmpregador.codCNAE.replace(/\D/g, '') === '') {
+            errors.codCNAE = 'Código CNAE é obrigatório.';
+            isValid = false;
+        }
+
+        // ide_empregadors.natJur - Obrigatório (determinante para cálculo)
+        if (!formData.ideEmpregador.natJur || formData.ideEmpregador.natJur === '') {
+            errors.natJur = 'Natureza Jurídica é obrigatória.';
+            isValid = false;
+        }
+
+        // ide_empregadors.fae_id - Obrigatório (determinante para cálculo)
+        if (!formData.ideEmpregador.fae_id || formData.ideEmpregador.fae_id === '') {
+            errors.fae_id = 'Alíquota FAE é obrigatória.';
+            isValid = false;
+        }
+
         // ide_procs.nrproc - Obrigatório (nrProcTrab)
         if (!formData.evtContProc.nrProcTrab || formData.evtContProc.nrProcTrab.replace(/\D/g, '') === '') {
             errors.nrProcTrab = 'Número do Processo é obrigatório.';
@@ -1730,6 +1748,18 @@ function MainForm() {
             isValid = false;
         }
 
+        // evt_cont_procs.perprocini - Obrigatório (determinante para cálculo)
+        if (!formData.evtContProc.perprocini || formData.evtContProc.perprocini === '') {
+            errors.perprocini = 'Período Inicial do Processo é obrigatório.';
+            isValid = false;
+        }
+
+        // evt_cont_procs.perprocfim - Obrigatório (determinante para cálculo)
+        if (!formData.evtContProc.perprocfim || formData.evtContProc.perprocfim === '') {
+            errors.perprocfim = 'Período Final do Processo é obrigatório.';
+            isValid = false;
+        }
+
         // ide_trabs.cpfTrab - Obrigatório
         if (!formData.ideTrab.cpfTrab || formData.ideTrab.cpfTrab.replace(/\D/g, '') === '') {
             errors.cpfTrab = 'CPF do Trabalhador é obrigatório.';
@@ -1737,19 +1767,6 @@ function MainForm() {
         }
 
         // ===== CAMPOS OBRIGATÓRIOS CONDICIONAIS (OC) =====
-
-        // evt_cont_procs.perprocini e perprocfim - OC (se um estiver preenchido, o outro deve estar também)
-        const perprociniPreenchido = formData.evtContProc.perprocini && formData.evtContProc.perprocini !== '';
-        const perprocfimPreenchido = formData.evtContProc.perprocfim && formData.evtContProc.perprocfim !== '';
-        
-        if (perprociniPreenchido && !perprocfimPreenchido) {
-            errors.perprocfim = 'Período Final do Processo é obrigatório quando Período Inicial está preenchido.';
-            isValid = false;
-        }
-        if (perprocfimPreenchido && !perprociniPreenchido) {
-            errors.perprocini = 'Período Inicial do Processo é obrigatório quando Período Final está preenchido.';
-            isValid = false;
-        }
 
         // info_cr_contribs.tpCR - Obrigatório se calculoTributos tiver infoCRContrib preenchido
         formData.calculoTributos.forEach((calc, calcIndex) => {
@@ -1778,19 +1795,17 @@ function MainForm() {
         const tpCRInfoCRIRRF = getInfoCRIRRFtpCR();
 
         // ===== rendIsen0561 - OC se info_irs.tpCR = [056152], N nos demais casos =====
-        // Se tpCR for 056152, os campos rendIsen0561 são obrigatórios condicionais (se algum preenchido, todos devem estar)
-        if (tpCRInfoCRIRRF === '056152') {
-            const rendIsen = formData.rendIsen0561 || {};
-            const anyRendIsenFilled = isCurrencyFilled(rendIsen.vlrDiarias) || 
-                                      isCurrencyFilled(rendIsen.vlrAjudaCusto) || 
-                                      isCurrencyFilled(rendIsen.vlrindResContrato) || 
-                                      isCurrencyFilled(rendIsen.vlrAbonoPec) || 
-                                      isCurrencyFilled(rendIsen.vlrAuxMoradia);
-            
-            if (anyRendIsenFilled) {
-                // Se qualquer campo está preenchido, validar que tpCR é consistente
-                // (Esta é uma validação de contexto - os campos são permitidos)
-            }
+        const rendIsen = formData.rendIsen0561 || {};
+        const anyRendIsenFilled = isCurrencyFilled(rendIsen.vlrDiarias) || 
+                                  isCurrencyFilled(rendIsen.vlrAjudaCusto) || 
+                                  isCurrencyFilled(rendIsen.vlrIndResContrato) || 
+                                  isCurrencyFilled(rendIsen.vlrAbonoPec) || 
+                                  isCurrencyFilled(rendIsen.vlrAuxMoradia);
+        
+        // Se tpCR NÃO for 056152 e algum campo está preenchido, é erro
+        if (tpCRInfoCRIRRF !== '056152' && anyRendIsenFilled) {
+            errors.rendIsen0561_notAllowed = 'Rendimentos Isentos (vlrDiarias, vlrAjudaCusto, vlrIndResContrato, vlrAbonoPec, vlrAuxMoradia) não são permitidos quando Código de Receita não é 056152.';
+            isValid = false;
         }
 
         // ===== info_rras - descRRA e qtdMesesRRA são O se tpCR = [188951], N nos demais casos =====
@@ -2880,7 +2895,6 @@ function MainForm() {
         }
         
         if (isSaving) {
-            console.log('Salvamento já em andamento, ignorando...');
             return;
         }
         
@@ -2896,17 +2910,93 @@ function MainForm() {
             return;
         }
         
-        console.log('Iniciando salvamento...');
         setIsSaving(true);
         
-        if (!validateForm()) {
-            setMessage('Por favor, corrija os erros de validação antes de salvar.');
-            console.log('Validação falhou');
+        const isFormValid = validateForm();
+        
+        if (!isFormValid) {
+            // Construir lista de campos com erro para exibir no alert
+            const errorFields = [];
+            
+            // Campos obrigatórios básicos
+            if (!formData.ideEmpregador.tplnsc || formData.ideEmpregador.tplnsc === '') {
+                errorFields.push('• Tipo de Inscrição do Empregador (aba Empregador)');
+            }
+            if (!formData.ideEmpregador.nrinsc || formData.ideEmpregador.nrinsc.replace(/\D/g, '') === '') {
+                errorFields.push('• Número de Inscrição do Empregador (aba Empregador)');
+            }
+            if (!formData.ideEmpregador.codCNAE || formData.ideEmpregador.codCNAE.replace(/\D/g, '') === '') {
+                errorFields.push('• Código CNAE (aba Empregador)');
+            }
+            if (!formData.ideEmpregador.natJur || formData.ideEmpregador.natJur === '') {
+                errorFields.push('• Natureza Jurídica (aba Empregador)');
+            }
+            if (!formData.ideEmpregador.fae_id || formData.ideEmpregador.fae_id === '') {
+                errorFields.push('• Alíquota FAE (aba Empregador)');
+            }
+            if (!formData.evtContProc.nrProcTrab || formData.evtContProc.nrProcTrab.replace(/\D/g, '') === '') {
+                errorFields.push('• Número do Processo Trabalhista (aba Processo)');
+            }
+            if (!formData.evtContProc.perApurPgto || formData.evtContProc.perApurPgto === '') {
+                errorFields.push('• Período de Apuração/Pagamento (aba Processo)');
+            }
+            if (!formData.evtContProc.ideSeqProc || formData.evtContProc.ideSeqProc === '') {
+                errorFields.push('• Sequencial do Processo (aba Processo)');
+            }
+            if (!formData.evtContProc.perprocini || formData.evtContProc.perprocini === '') {
+                errorFields.push('• Período Inicial do Processo (aba Processo)');
+            }
+            if (!formData.evtContProc.perprocfim || formData.evtContProc.perprocfim === '') {
+                errorFields.push('• Período Final do Processo (aba Processo)');
+            }
+            if (!formData.ideTrab.cpfTrab || formData.ideTrab.cpfTrab.replace(/\D/g, '') === '') {
+                errorFields.push('• CPF do Trabalhador (aba Trabalhador)');
+            }
+            
+            // RRA - tpCR 188951
+            const tpCRInfoCRIRRF = getInfoCRIRRFtpCR();
+            if (tpCRInfoCRIRRF === '188951') {
+                if (!formData.infoRRA.descRRA || formData.infoRRA.descRRA === '') {
+                    errorFields.push('• Descrição RRA (aba RRA)');
+                }
+                if (!formData.infoRRA.qtdMesesRRA || formData.infoRRA.qtdMesesRRA === '') {
+                    errorFields.push('• Quantidade de Meses RRA (aba RRA)');
+                }
+            }
+            
+            // Validação de Dependentes (se nome preenchido, outros campos são obrigatórios)
+            if (formData.infoIRComplem && formData.infoIRComplem.infoDep && formData.infoIRComplem.infoDep.length > 0) {
+                formData.infoIRComplem.infoDep.forEach((dep, index) => {
+                    if (dep.nome && dep.nome !== '') {
+                        if (!dep.cpfDep || dep.cpfDep.replace(/\D/g, '') === '') {
+                            errorFields.push(`• CPF do Dependente ${index + 1} (aba Dependentes)`);
+                        }
+                        if (!dep.dtNascto || dep.dtNascto === '') {
+                            errorFields.push(`• Data de Nascimento do Dependente ${index + 1} (aba Dependentes)`);
+                        }
+                        if (!dep.depIRRF || dep.depIRRF === '') {
+                            errorFields.push(`• Indicador Dependente IRRF ${index + 1} (aba Dependentes)`);
+                        }
+                    }
+                });
+            }
+            
+            // Validação: Rendimentos Isentos não permitidos quando tpCR !== 056152
+            if (validationErrors.rendIsen0561_notAllowed) {
+                errorFields.push('• Rendimentos Isentos não são permitidos quando Código de Receita não é 056152 (aba Rend. Isentos)');
+            }
+            
+            // Exibir alert com detalhes dos erros
+            if (errorFields.length > 0) {
+                alert(`⚠️ CAMPOS OBRIGATÓRIOS NÃO PREENCHIDOS:\n\n${errorFields.join('\n')}\n\nOs campos com erro estão destacados em vermelho.`);
+            } else {
+                alert('⚠️ Existem erros de validação. Verifique os campos destacados em vermelho.');
+            }
+            
+            setMessage('Por favor, corrija os campos destacados em vermelho.');
             setIsSaving(false);
             return;
         }
-        
-        console.log('Validação passou, preparando dados...');
 
         try {
             // Atualizar formData com os valores dos estados de parcelamento e lançamento manual
@@ -3502,9 +3592,9 @@ function MainForm() {
                             error={cpfCnpjErrors['nrinsc_ideEmpregador'] || validationErrors.nrinsc}
                             required={true}
                         />
-                        <InputField label="Código CNAE" name="codCNAE" section="ideEmpregador" value={formData.ideEmpregador.codCNAE} onChange={handleInputChange} maxLength="9" />
-                        <InputField label="Natureza Jurídica" name="natJur" section="ideEmpregador" value={formData.ideEmpregador.natJur} onChange={handleInputChange} maxLength="5" />
-						<SelectField label="Alíquota FAE" name="fae_id" section="ideEmpregador" value={formData.ideEmpregador.fae_id} onChange={handleFieldChange}>
+                        <InputField label="Código CNAE" name="codCNAE" section="ideEmpregador" value={formData.ideEmpregador.codCNAE} onChange={handleInputChange} maxLength="9" error={validationErrors.codCNAE} required={true} />
+                        <InputField label="Natureza Jurídica" name="natJur" section="ideEmpregador" value={formData.ideEmpregador.natJur} onChange={handleInputChange} maxLength="5" error={validationErrors.natJur} required={true} />
+						<SelectField label="Alíquota FAE" name="fae_id" section="ideEmpregador" value={formData.ideEmpregador.fae_id} onChange={handleFieldChange} error={validationErrors.fae_id} required={true}>
 							<option value="">Selecione uma Alíquota FAE</option>
 							{faeList.map((fae) => (
 								<option key={fae.id} value={fae.id}>
@@ -3590,6 +3680,7 @@ function MainForm() {
                                     onChange={handleInputChange} 
                                     maxLength="7" 
                                     error={validationErrors.perprocfim}
+                                    required={true}
                                 />
                             </div>
                             <div className="form-item form-item-ideSeqProc">
@@ -3644,79 +3735,83 @@ function MainForm() {
             {activeTab === 'calculos' && (
             <fieldset>
                 <legend>
-                    Opções de Parcelamento
-                </legend>
-                <div className="form-row">
-                    <label>
-                        <input
-                            type="checkbox"
-                            checked={hasInstallment}
-                            onChange={(e) => setHasInstallment(e.target.checked)}
-                            disabled={!isEditing}
-                        />
-                        Habilitar Parcelamento
-                    </label>
-                </div>
-
-                {hasInstallment && (
-                    <div className="form-row">
-                        <SelectField
-                            label="Tipo de Parcelamento"
-                            name="installmentType"
-                            section="parcelamento"
-                            value={installmentType}
-                            onChange={(e) => setInstallmentType(e.target.value)}
-                            disabled={!isEditing}
-                        >
-                            <option value="none">Selecione</option>
-                            <option value="cpc916">Artigo 916 do CPC</option>
-                            <option value="judicial">Parcelamento Judicial</option>
-                        </SelectField>
-
-                        {installmentType === 'judicial' && (
-                            <InputField
-                                label="Número de Parcelas"
-                                name="numInstallments"
-                                section="parcelamento"
-                                value={numInstallments}
-                                onChange={(e) => setNumInstallments(e.target.value)}
-                                type="number"
-                                min="1"
-                                disabled={!isEditing}
-                            />
-                        )}
-                    </div>
-                )}
-            </fieldset>
-            )}
-
-            {activeTab === 'calculos' && (
-            <fieldset>
-                <legend>
                     Opção por Lançamentos Manuais
                 </legend>
-                <div className="form-row">
-                    <label style={{ marginRight: '20px' }}>Deseja a opção por lançamentos manuais?</label>
-                    <label style={{ marginRight: '15px' }}>
-                        <input
-                            type="radio"
-                            name="manualEntry"
-                            checked={manualEntryMode === 'sim'}
-                            onChange={() => handleManualEntryChange('sim')}
-                            disabled={!isEditing}
-                        />
-                        {' '}SIM
-                    </label>
-                    <label>
-                        <input
-                            type="radio"
-                            name="manualEntry"
-                            checked={manualEntryMode === 'nao'}
-                            onChange={() => handleManualEntryChange('nao')}
-                            disabled={!isEditing}
-                        />
-                        {' '}NÃO
-                    </label>
+                <div className="form-row" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <label style={{ marginRight: '10px' }}>Deseja a opção por lançamentos manuais?</label>
+                    <button
+                        type="button"
+                        onClick={() => handleManualEntryChange('sim')}
+                        disabled={!isEditing}
+                        style={{
+                            padding: '8px 20px',
+                            border: manualEntryMode === 'sim' ? '2px solid #1976D2' : '2px solid #ccc',
+                            borderRadius: '20px',
+                            backgroundColor: manualEntryMode === 'sim' ? '#e3f2fd' : 'white',
+                            color: manualEntryMode === 'sim' ? '#1976D2' : '#666',
+                            fontWeight: manualEntryMode === 'sim' ? 'bold' : 'normal',
+                            cursor: isEditing ? 'pointer' : 'not-allowed',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            transition: 'all 0.2s ease'
+                        }}
+                    >
+                        <span style={{
+                            width: '16px',
+                            height: '16px',
+                            borderRadius: '50%',
+                            border: manualEntryMode === 'sim' ? '5px solid #1976D2' : '2px solid #999',
+                            backgroundColor: 'white',
+                            display: 'inline-block'
+                        }}></span>
+                        SIM
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => handleManualEntryChange('nao')}
+                        onKeyDown={(e) => {
+                            // Bloquear Tab se nenhuma opção estiver selecionada
+                            if (e.key === 'Tab' && !manualEntryMode) {
+                                e.preventDefault();
+                                alert('⚠️ Por favor, selecione SIM ou NÃO antes de continuar.');
+                            }
+                        }}
+                        disabled={!isEditing}
+                        style={{
+                            padding: '8px 20px',
+                            border: manualEntryMode === 'nao' ? '2px solid #4CAF50' : '2px solid #ccc',
+                            borderRadius: '20px',
+                            backgroundColor: manualEntryMode === 'nao' ? '#e8f5e9' : 'white',
+                            color: manualEntryMode === 'nao' ? '#2e7d32' : '#666',
+                            fontWeight: manualEntryMode === 'nao' ? 'bold' : 'normal',
+                            cursor: isEditing ? 'pointer' : 'not-allowed',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            transition: 'all 0.2s ease'
+                        }}
+                    >
+                        <span style={{
+                            width: '16px',
+                            height: '16px',
+                            borderRadius: '50%',
+                            border: manualEntryMode === 'nao' ? '5px solid #4CAF50' : '2px solid #999',
+                            backgroundColor: 'white',
+                            display: 'inline-block'
+                        }}></span>
+                        NÃO
+                    </button>
+                    {!manualEntryMode && (
+                        <span style={{ 
+                            color: '#f44336', 
+                            fontSize: '12px', 
+                            marginLeft: '10px',
+                            fontStyle: 'italic'
+                        }}>
+                            ⚠️ Selecione uma opção
+                        </span>
+                    )}
                 </div>
 
                 {manualEntryMode === 'sim' && (
@@ -3736,6 +3831,66 @@ function MainForm() {
                         }}>
                             ⚠️ Usuário ciente da responsabilidade e que assume os riscos da opção SIM
                         </p>
+                    </div>
+                )}
+            </fieldset>
+            )}
+
+            {/* Opções de Parcelamento - só exibe se NÃO for lançamento manual */}
+            {activeTab === 'calculos' && manualEntryMode === 'nao' && (
+            <fieldset>
+                <legend>
+                    Opções de Parcelamento
+                </legend>
+                <div className="form-row">
+                    <label>
+                        <input
+                            type="checkbox"
+                            checked={hasInstallment}
+                            onChange={(e) => {
+                                const checked = e.target.checked;
+                                setHasInstallment(checked);
+                            }}
+                            disabled={!isEditing}
+                        />
+                        Habilitar Parcelamento
+                    </label>
+                </div>
+
+                {hasInstallment && (
+                    <div className="form-row">
+                        <SelectField
+                            label="Tipo de Parcelamento"
+                            name="installmentType"
+                            section="parcelamento"
+                            value={installmentType}
+                            onChange={(e) => {
+                                const newType = e.target.value;
+                                setInstallmentType(newType);
+                                // Para CPC916 (Art. 916), usar 6 parcelas automaticamente (30% + 6x = 7 total)
+                                if (newType === 'cpc916') {
+                                    setNumInstallments(6);
+                                }
+                            }}
+                            disabled={!isEditing}
+                        >
+                            <option value="none">Selecione</option>
+                            <option value="cpc916">Artigo 916 do CPC</option>
+                            <option value="judicial">Parcelamento Judicial</option>
+                        </SelectField>
+
+                        {installmentType === 'judicial' && (
+                            <InputField
+                                label="Número de Parcelas"
+                                name="numInstallments"
+                                section="parcelamento"
+                                value={numInstallments}
+                                onChange={(e) => setNumInstallments(e.target.value)}
+                                type="number"
+                                min="1"
+                                disabled={!isEditing}
+                            />
+                        )}
                     </div>
                 )}
             </fieldset>
@@ -4212,11 +4367,11 @@ function MainForm() {
                 </legend>
                 {!isRendimentosIsentosCollapsed && (
                     <div className="form-row">
-                        <InputField label="Diárias" name="vlrDiarias" section="rendIsen0561" value={formData.rendIsen0561.vlrDiarias} onChange={handleInputChange} />
-                        <InputField label="Ajuda de Custo" name="vlrAjudaCusto" section="rendIsen0561" value={formData.rendIsen0561.vlrAjudaCusto} onChange={handleInputChange} />
-                        <InputField label="Ind. Rescisão Contrato" name="vlrindResContrato" section="rendIsen0561" value={formData.rendIsen0561.vlrindResContrato} onChange={handleInputChange} />
-                        <InputField label="Abono Pecuniário" name="vlrAbonoPec" section="rendIsen0561" value={formData.rendIsen0561.vlrAbonoPec} onChange={handleInputChange} />
-                        <InputField label="Auxílio Moradia" name="vlrAuxMoradia" section="rendIsen0561" value={formData.rendIsen0561.vlrAuxMoradia} onChange={handleInputChange} />
+                        <InputField label="Diárias" name="vlrDiarias" section="rendIsen0561" value={formData.rendIsen0561.vlrDiarias} onChange={handleInputChange} error={validationErrors.rendIsen0561_notAllowed} />
+                        <InputField label="Ajuda de Custo" name="vlrAjudaCusto" section="rendIsen0561" value={formData.rendIsen0561.vlrAjudaCusto} onChange={handleInputChange} error={validationErrors.rendIsen0561_notAllowed} />
+                        <InputField label="Ind. Rescisão Contrato" name="vlrindResContrato" section="rendIsen0561" value={formData.rendIsen0561.vlrindResContrato} onChange={handleInputChange} error={validationErrors.rendIsen0561_notAllowed} />
+                        <InputField label="Abono Pecuniário" name="vlrAbonoPec" section="rendIsen0561" value={formData.rendIsen0561.vlrAbonoPec} onChange={handleInputChange} error={validationErrors.rendIsen0561_notAllowed} />
+                        <InputField label="Auxílio Moradia" name="vlrAuxMoradia" section="rendIsen0561" value={formData.rendIsen0561.vlrAuxMoradia} onChange={handleInputChange} error={validationErrors.rendIsen0561_notAllowed} />
                     </div>
                 )}
             </fieldset>
@@ -4499,13 +4654,30 @@ function MainForm() {
                                         onChange={handleInputChange} 
                                         onBlur={handleBlur}
                                         maxLength="14" 
-                                        error={cpfCnpjErrors[`cpfDep_infoDep_${index}`]}
+                                        error={cpfCnpjErrors[`cpfDep_infoDep_${index}`] || validationErrors[`infoDep_cpfDep_${index}`]}
                                     />
-                                    <InputField label="Data de Nascimento" name="dtNascto" section="infoDep" index={index} value={dep.dtNascto} onChange={handleInputChange} maxLength="10" />
+                                    <InputField 
+                                        label="Data de Nascimento" 
+                                        name="dtNascto" 
+                                        section="infoDep" 
+                                        index={index} 
+                                        value={dep.dtNascto} 
+                                        onChange={handleInputChange} 
+                                        maxLength="10" 
+                                        error={validationErrors[`infoDep_dtNascto_${index}`]}
+                                    />
                                     <InputField label="Nome" name="nome" section="infoDep" index={index} value={dep.nome} onChange={handleInputChange} />
                                 </div>
                                 <div className="form-row">
-                                    <SelectField label="Dependente IRRF" name="depIRRF" section="infoDep" index={index} value={dep.depIRRF} onChange={handleInputChange}>
+                                    <SelectField 
+                                        label="Dependente IRRF" 
+                                        name="depIRRF" 
+                                        section="infoDep" 
+                                        index={index} 
+                                        value={dep.depIRRF} 
+                                        onChange={handleInputChange}
+                                        error={validationErrors[`infoDep_depIRRF_${index}`]}
+                                    >
                                         <option value="">Selecionar</option>
 										<option value="S">Sim</option>
                                     </SelectField>
@@ -4558,7 +4730,7 @@ function MainForm() {
                 </button>
             </div>
 
-            {message && <p>{message}</p>}
+            {message && <p style={{ whiteSpace: 'pre-wrap', color: message.includes('corrija') ? '#e74c3c' : '#333' }}>{message}</p>}
 			{isResultadosModalOpen && (
 			    <ResultadosModal data={calculationResults} onClose={toggleResultadosModal} title="Resultados do Cálculo" />
             )}

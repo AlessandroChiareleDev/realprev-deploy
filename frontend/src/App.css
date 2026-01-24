@@ -956,4 +956,33 @@ button.gradient-button.delete-button.collapse-btn:hover {
 /* Ajuste do modal FPAS para acomodar tabela */
 .fpas-options-modal {
     max-width: 750px !important;
+    max-height: 90vh !important;
+    overflow-y: auto !important;
+}
+
+/* ===== ESTILOS PARA CAMPOS COM ERRO DE VALIDAÇÃO ===== */
+.form-group.has-error input,
+.form-group.has-error select,
+.form-group.has-error textarea {
+    border: 2px solid #e74c3c !important;
+    background-color: #fff5f5 !important;
+    box-shadow: 0 0 0 3px rgba(231, 76, 60, 0.15) !important;
+}
+
+.form-group.has-error input:focus,
+.form-group.has-error select:focus,
+.form-group.has-error textarea:focus {
+    border-color: #c0392b !important;
+    box-shadow: 0 0 0 3px rgba(231, 76, 60, 0.25) !important;
+}
+
+.form-group.has-error label {
+    color: #e74c3c !important;
+}
+
+.form-group .error-message {
+    color: #e74c3c;
+    font-size: 11px;
+    margin-top: 4px;
+    font-weight: 500;
 }

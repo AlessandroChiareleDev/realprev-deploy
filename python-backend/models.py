@@ -363,6 +363,7 @@ class TipoDepen(database.Base):
 
 class Cnae(database.Base):
     __tablename__ = 'cnae'
+    id = Column(Integer, primary_key=True, autoincrement=True)
     codcnae = Column(String(7), nullable=False)
     cnae_org = Column(String(9))
     codfpas = Column(String(3), nullable=False)
@@ -372,10 +373,8 @@ class Cnae(database.Base):
     op_simples = Column(String(10))
     mei = Column(String(10))
     tipo = Column(String(40))
-    
-    __table_args__ = (
-        PrimaryKeyConstraint('codcnae', 'codfpas', 'cod_terc', name='pk_cnae'),
-    )
+    dtinicio = Column(Date)  # Data de início da vigência
+    dtfim = Column(Date)     # Data de fim da vigência
 
 class Fpas(database.Base):
     __tablename__ = 'fpas'
@@ -392,6 +391,8 @@ class Fpas(database.Base):
     se_pf = Column(String(1), nullable=False)
     pj = Column(String(1), nullable=False)
     agro = Column(String(1), nullable=False)
+    dtinicio = Column(Date)  # Data de início da vigência (padrão: 01/01/2013)
+    dtfim = Column(Date)     # Data de fim da vigência
 
 class Gilrat(database.Base):
     __tablename__ = 'gilrat'
@@ -430,6 +431,8 @@ class ResultCalc(database.Base):
     cpf = Column(String, ForeignKey('ide_trabs.cpfTrab'), primary_key=True)
     proceso = Column(String, primary_key=True)
     periodo = Column(Date, primary_key=True)
+    codfpas = Column(String(3))  # Código FPAS usado no cálculo
+    cod_terc = Column(String(4))  # Código de Terceiros usado no cálculo
     basecal = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     basecaldec = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     insscal = Column(DECIMAL(10, 2), default=Decimal("0.00"))

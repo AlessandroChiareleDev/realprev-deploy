@@ -1,7 +1,7 @@
 # 📚 Documentação Técnica - Sistema eSocial S-2501
 
 > **Sistema de Gestão de Tributos Decorrentes de Processo Trabalhista**  
-> Versão: 2.1 | Data: Janeiro 2026
+> Versão: 2.2 | Data: Janeiro 2026
 
 ---
 
@@ -14,6 +14,10 @@
 5. [Banco de Dados](#5-banco-de-dados)
 6. [Módulo de Cálculos](#6-módulo-de-cálculos)
 7. [Geração de XML eSocial](#7-geração-de-xml-esocial)
+   - 7.1 [S-2501: Informações de Tributos](#71-s-2501-informações-de-tributos-xml_generatorpy)
+   - 7.2 [S-2555: Consulta de Consolidação](#72-s-2555-consulta-de-consolidação-s2555_generatorpy)
+   - 7.3 [S-3500: Exclusão de Eventos](#73-s-3500-exclusão-de-eventos)
+   - 7.4 [Validação XSD](#74-validação-xsd-xml_validatorpy)
 8. [Comunicação com WebService eSocial](#8-comunicação-com-webservice-esocial)
 9. [Scheduler Automático S-5501](#9-scheduler-automático-s-5501)
 10. [Frontend (React)](#10-frontend-react)
@@ -699,6 +703,76 @@ class S2555Generator:
 ### 7.3 S-3500: Exclusão de Eventos
 
 Gerado para excluir eventos enviados anteriormente, utilizando o número de recibo.
+
+### 7.4 Validação XSD (`xml_validator.py`)
+
+O sistema realiza validação dos XMLs gerados contra os schemas XSD oficiais do eSocial antes do envio, evitando rejeições por problemas de estrutura.
+
+#### 7.4.1 Arquivos XSD Utilizados
+
+| Evento | Arquivo XSD | Descrição |
+|--------|-------------|-----------|
+| S-2501 | `evtContProc.xsd` | Informações de Contribuições Decorrentes de Processo Trabalhista |
+| S-2555 | `evtConsolidContProc.xsd` | Consolidação de Contribuições |
+| S-3500 | `evtExcProcTrab.xsd` | Exclusão de Eventos - Processo Trabalhista |
+| S-5501 | `evtTribProcTrab.xsd` | Informações de Tributos (retorno) |
+
+**Localização dos arquivos XSD:** `docs/layouts/`
+
+#### 7.4.2 Funções de Validação
+
+| Função | Descrição |
+|--------|-----------|
+| `validate_xml()` | Validação genérica de XML (estrutura + XSD opcional) |
+| `validate_s2501_xml()` | Valida XML S-2501 contra `evtContProc.xsd` |
+| `validate_s2555_xml()` | Valida XML S-2555 contra `evtConsolidContProc.xsd` |
+| `validate_s3500_xml()` | Valida XML S-3500 contra `evtExcProcTrab.xsd` |
+| `validate_s5501_xml()` | Valida XML S-5501 contra `evtTribProcTrab.xsd` |
+| `validate_xml_structure()` | Retorna informações estruturais do XML |
+
+#### 7.4.3 Exemplo de Uso
+
+```python
+from esocial.xml_validator import validate_s2501_xml
+
+# Valida XML S-2501
+is_valid, errors = validate_s2501_xml(xml_string)
+
+if not is_valid:
+    print(f"Erros XSD: {errors}")
+else:
+    print("XML válido conforme schema XSD")
+```
+
+#### 7.4.4 Integração nos Endpoints
+
+A validação XSD está integrada nos endpoints de geração de XML:
+
+| Endpoint | Validação |
+|----------|-----------|
+| `POST /api/esocial/s2501/generate` | `validate_s2501_xml()` |
+| `POST /api/esocial/s2555/generate` | `validate_s2555_xml()` |
+| `POST /api/esocial/s3500/generate` | `validate_s3500_xml()` |
+
+**Comportamento atual:**
+- Se a validação XSD falhar, o sistema registra um **warning** no log
+- A geração **não é bloqueada** (modo permissivo para testes)
+- Para ativar bloqueio, descomentar o `raise HTTPException` nos endpoints
+
+#### 7.4.5 Cache de Schemas
+
+Para otimizar performance, os schemas XSD são carregados uma única vez e mantidos em cache:
+
+```python
+# Cache interno do validador
+_schemas_cache = {}
+
+def _load_schema(xsd_path: str) -> etree.XMLSchema:
+    """Carrega e cacheia um schema XSD"""
+    if xsd_path in _schemas_cache:
+        return _schemas_cache[xsd_path]
+    # ... carrega e armazena em cache
+```
 
 ---
 
