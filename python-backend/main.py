@@ -2015,7 +2015,11 @@ def get_companies(
                     "nat_jur": c.natJur or '',
                     "coop": c.coop or 'N',
                     "ccp": c.ccp or 'N',
-                    "agro": c.agro or 'N'
+                    "agro": c.agro or 'N',
+                    "optante_simples": c.optante_simples,
+                    "optante_mei": c.optante_mei,
+                    "data_opcao_simples": c.data_opcao_simples,
+                    "data_opcao_mei": c.data_opcao_mei
                 } for c in companies
             ],
             "total": total,
