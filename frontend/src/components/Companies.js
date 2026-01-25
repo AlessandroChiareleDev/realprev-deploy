@@ -168,7 +168,12 @@ export default function Companies() {
       ...formData,
       cnpj: unformatCNPJ(formData.cnpj),
       ind_coop: formData.ind_coop ? parseInt(formData.ind_coop) : null,
-      ind_constr: formData.ind_constr ? parseInt(formData.ind_constr) : null
+      ind_constr: formData.ind_constr ? parseInt(formData.ind_constr) : null,
+      // Incluir dados do Simples Nacional se foram consultados
+      optante_simples: simplesData?.optante_simples ?? null,
+      optante_mei: simplesData?.optante_mei ?? null,
+      data_opcao_simples: simplesData?.data_opcao_simples ?? null,
+      data_opcao_mei: simplesData?.data_opcao_mei ?? null
     };
     
     try {

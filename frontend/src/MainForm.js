@@ -1087,7 +1087,7 @@ const ParcelamentoModal = ({ data, onClose, title, logs }) => {
 };
 
 // Modal para exibir resultado do parcelamento IRRF
-const ParcelamentoIRRFModal = ({ data, onClose, title }) => {
+const ParcelamentoIRRFModal = ({ data, onClose, title, logs = [] }) => {
     if (!data) {
         return (
             <div className="modal-overlay">

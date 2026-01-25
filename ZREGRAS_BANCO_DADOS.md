@@ -1,0 +1,75 @@
+# ⚠️ REGRAS IMPORTANTES - BANCO DE DADOS
+
+## 🚫 O QUE NUNCA FAZER
+
+### 1. NÃO MEXER NO `s2501.db`
+```
+❌ PROIBIDO alterar o arquivo python-backend/s2501.db
+❌ PROIBIDO fazer UPDATE/DELETE/INSERT direto no banco
+❌ PROIBIDO resetar senhas sem autorização
+❌ PROIBIDO modificar tabelas de usuários
+```
+
+**Este banco é SAGRADO. Qualquer alteração pode quebrar o sistema do Lobo.**
+
+---
+
+### 2. NÃO ALTERAR DADOS DE LOGIN
+```
+❌ PROIBIDO mudar senhas de usuários
+❌ PROIBIDO criar/deletar usuários
+❌ PROIBIDO alterar permissões
+```
+
+**Usuários atuais:**
+- Lobo (CTO - não tocar!)
+- Xande
+
+---
+
+### 3. NÃO MEXER EM TABELAS SEM CONSULTAR
+```
+❌ PROIBIDO alterar estrutura de tabelas
+❌ PROIBIDO adicionar/remover colunas
+❌ PROIBIDO fazer migrations sem aprovação
+```
+
+**Sempre perguntar antes de:**
+- Modificar schemas
+- Alterar relacionamentos
+- Fazer qualquer DDL (CREATE, ALTER, DROP)
+
+---
+
+## ✅ O QUE PODE FAZER
+
+```
+✅ Consultar dados (SELECT)
+✅ Ler estrutura das tabelas
+✅ Verificar logs
+✅ Fazer backup antes de qualquer coisa
+```
+
+---
+
+## 📋 ANTES DE QUALQUER ALTERAÇÃO
+
+1. **Perguntar** ao Lobo ou Xande
+2. **Fazer backup** do banco
+3. **Documentar** o que vai fazer
+4. **Testar** em ambiente isolado primeiro
+
+---
+
+## 🔥 SE ALGO DER ERRADO
+
+1. NÃO tente consertar sozinho
+2. Avise imediatamente
+3. Restaure o backup
+4. Documente o que aconteceu
+
+---
+
+**Lembre-se: O Lobo é o CTO. A versão dele é a oficial.**
+
+*Última atualização: 24/01/2026*

@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import './AdminUsers.css';
 
 const roles = [
-  { value: 'admin', label: 'Administrador' },
-  { value: 'operador', label: 'Operador' },
-  { value: 'consulta', label: 'Consulta' },
-  { value: 'user', label: 'Usuário' }
+  { value: 'admin', label: 'Administrador', icon: '👑' },
+  { value: 'operador', label: 'Operador', icon: '⚙️' },
+  { value: 'consulta', label: 'Consulta', icon: '👁️' },
+  { value: 'user', label: 'Usuário', icon: '👤' }
 ];
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
@@ -14,7 +15,7 @@ export default function AdminUsers() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState('user');
-  const [message, setMessage] = useState('');
+  const [toast, setToast] = useState({ show: false, message: '', type: 'info' });
   const [loading, setLoading] = useState(false);
   const [users, setUsers] = useState([]);
   const [editingUser, setEditingUser] = useState(null);
@@ -28,6 +29,20 @@ export default function AdminUsers() {
     loadUsers();
   }, []);
 
+  // Auto-hide toast
+  useEffect(() => {
+    if (toast.show) {
+      const timer = setTimeout(() => {
+        setToast({ ...toast, show: false });
+      }, 4000);
+      return () => clearTimeout(timer);
+    }
+  }, [toast.show]);
+
+  const showToast = (message, type = 'info') => {
+    setToast({ show: true, message, type });
+  };
+
   const loadUsers = async () => {
     if (!token) return;
     try {
@@ -37,18 +52,18 @@ export default function AdminUsers() {
       setUsers(resp.data);
     } catch (err) {
       console.error('Erro ao carregar usuários:', err);
+      showToast('Erro ao carregar usuários', 'error');
     }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setMessage('');
     if (!token) {
-      setMessage('Token ausente. Faça login novamente.');
+      showToast('Token ausente. Faça login novamente.', 'error');
       return;
     }
     if (!username || !password || !role) {
-      setMessage('Preencha todos os campos.');
+      showToast('Preencha todos os campos.', 'error');
       return;
     }
     setLoading(true);
@@ -58,14 +73,14 @@ export default function AdminUsers() {
         { username, password, role },
         { headers: { Authorization: `Bearer ${token}` } }
       );
-      setMessage(`Usuário '${resp.data.username}' criado com papel '${resp.data.role}'.`);
+      showToast(`✅ Usuário '${resp.data.username}' criado com sucesso!`, 'success');
       setUsername('');
       setPassword('');
       setRole('user');
       loadUsers();
     } catch (err) {
       const detail = err?.response?.data?.detail || err.message;
-      setMessage(`Falha ao criar usuário: ${detail}`);
+      showToast(`Falha ao criar usuário: ${detail}`, 'error');
     } finally {
       setLoading(false);
     }
@@ -73,7 +88,7 @@ export default function AdminUsers() {
 
   const handleEdit = (user) => {
     if (user.role === 'admin') {
-      setMessage('Usuários administradores não podem ser alterados.');
+      showToast('Usuários administradores não podem ser alterados.', 'error');
       return;
     }
     setEditingUser(user);
@@ -84,7 +99,6 @@ export default function AdminUsers() {
 
   const handleUpdateUser = async () => {
     if (!editingUser) return;
-    setMessage('');
     try {
       const updateData = {
         username: editUsername !== editingUser.username ? editUsername : undefined,
@@ -97,201 +111,266 @@ export default function AdminUsers() {
         updateData,
         { headers: { Authorization: `Bearer ${token}` } }
       );
-      setMessage(`Usuário '${editUsername}' atualizado com sucesso.`);
-      setEditingUser(null);
-      setEditUsername('');
-      setEditRole('');
-      setEditPassword('');
+      showToast(`✅ Usuário '${editUsername}' atualizado com sucesso!`, 'success');
+      closeModal();
       loadUsers();
     } catch (err) {
       const detail = err?.response?.data?.detail || err.message;
-      setMessage(`Falha ao atualizar usuário: ${detail}`);
+      showToast(`Falha ao atualizar usuário: ${detail}`, 'error');
     }
   };
 
   const handleDeleteUser = async (userId, username, userRole) => {
     if (userRole === 'admin') {
-      setMessage('Usuários administradores não podem ser excluídos.');
+      showToast('Usuários administradores não podem ser excluídos.', 'error');
       return;
     }
     if (!window.confirm(`Tem certeza que deseja excluir o usuário '${username}'?`)) {
       return;
     }
-    setMessage('');
     try {
       await axios.delete(`${API_URL}/users/${userId}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      setMessage(`Usuário '${username}' excluído com sucesso.`);
+      showToast(`✅ Usuário '${username}' excluído com sucesso!`, 'success');
       loadUsers();
     } catch (err) {
       const detail = err?.response?.data?.detail || err.message;
-      setMessage(`Falha ao excluir usuário: ${detail}`);
+      showToast(`Falha ao excluir usuário: ${detail}`, 'error');
     }
   };
 
+  const closeModal = () => {
+    setEditingUser(null);
+    setEditUsername('');
+    setEditRole('');
+    setEditPassword('');
+  };
+
+  const getRoleInfo = (roleValue) => {
+    return roles.find(r => r.value === roleValue) || { label: roleValue, icon: '👤' };
+  };
+
   return (
-    <div className="form-container">
-      <h2 className="form-title">Administração de Usuários</h2>
-      
-      <form onSubmit={handleSubmit}>
-        <fieldset>
-          <legend>Cadastro de Usuário</legend>
-          <div className="form-row">
-            <div className="form-group">
-              <label>Username</label>
-              <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="login" />
-            </div>
-            <div className="form-group">
-              <label>Senha</label>
-              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="senha" />
-            </div>
-            <div className="form-group">
-              <label>Papel (role)</label>
-              <select value={role} onChange={(e) => setRole(e.target.value)}>
-                {roles.map(r => (
-                  <option key={r.value} value={r.value}>{r.label}</option>
-                ))}
-              </select>
-            </div>
+    <div className="admin-users-page">
+      {/* Header */}
+      <div className="admin-header">
+        <div className="admin-header-content">
+          <div className="admin-icon">👥</div>
+          <div>
+            <h1 className="admin-title">Administração de Usuários</h1>
+            <p className="admin-subtitle">Gerencie os usuários do sistema e suas permissões</p>
           </div>
-          <div className="button-group">
-            <button type="submit" className="gradient-button" disabled={loading}>
-              {loading ? 'Criando...' : 'Criar Usuário'}
+        </div>
+      </div>
+
+      {/* Content */}
+      <div className="admin-content">
+        {/* Form Card - Criar Usuário */}
+        <div className="admin-card">
+          <h2 className="admin-card-title">
+            <span className="admin-card-title-icon">➕</span>
+            Cadastrar Novo Usuário
+          </h2>
+          
+          <form onSubmit={handleSubmit}>
+            <div className="admin-form-row">
+              <div className="admin-form-group">
+                <label>👤 Nome de Usuário</label>
+                <input 
+                  type="text"
+                  value={username} 
+                  onChange={(e) => setUsername(e.target.value)} 
+                  placeholder="Digite o username"
+                />
+              </div>
+              <div className="admin-form-group">
+                <label>🔒 Senha</label>
+                <input 
+                  type="password" 
+                  value={password} 
+                  onChange={(e) => setPassword(e.target.value)} 
+                  placeholder="Digite a senha"
+                />
+              </div>
+              <div className="admin-form-group">
+                <label>🎭 Papel (Role)</label>
+                <select value={role} onChange={(e) => setRole(e.target.value)}>
+                  {roles.map(r => (
+                    <option key={r.value} value={r.value}>{r.icon} {r.label}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <button 
+              type="submit" 
+              className="admin-btn admin-btn-primary" 
+              disabled={loading}
+            >
+              {loading ? (
+                <>
+                  <span className="admin-pulse">⏳</span> Criando...
+                </>
+              ) : (
+                <>✨ Criar Usuário</>
+              )}
             </button>
-          </div>
-        </fieldset>
-      </form>
+          </form>
+        </div>
 
-      <fieldset style={{ marginTop: '20px' }}>
-        <legend>Usuários Cadastrados</legend>
-        <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '10px' }}>
-          <thead>
-            <tr style={{ backgroundColor: '#f0f4f8', borderBottom: '2px solid #667eea' }}>
-              <th style={{ padding: '10px', textAlign: 'left' }}>ID</th>
-              <th style={{ padding: '10px', textAlign: 'left' }}>Usuário</th>
-              <th style={{ padding: '10px', textAlign: 'left' }}>Papel</th>
-              <th style={{ padding: '10px', textAlign: 'center' }}>Ações</th>
-            </tr>
-          </thead>
-          <tbody>
-            {users.map(user => (
-              <tr key={user.id} style={{ borderBottom: '1px solid #e0e0e0' }}>
-                <td style={{ padding: '10px' }}>{user.id}</td>
-                <td style={{ padding: '10px' }}>{user.username}</td>
-                <td style={{ padding: '10px' }}>
-                  {roles.find(r => r.value === user.role)?.label || user.role}
-                </td>
-                <td style={{ padding: '10px', textAlign: 'center' }}>
-                  {user.role === 'admin' ? (
-                    <span style={{ color: '#999', fontSize: '12px' }}>🔒 Protegido</span>
-                  ) : (
-                    <>
-                      <button
-                        className="gradient-button"
-                        style={{ marginRight: '5px', padding: '5px 10px', fontSize: '12px' }}
-                        onClick={() => handleEdit(user)}
-                      >
-                        Editar
-                      </button>
-                      <button
-                        className="gradient-button delete-button"
-                        style={{ padding: '5px 10px', fontSize: '12px' }}
-                        onClick={() => handleDeleteUser(user.id, user.username, user.role)}
-                      >
-                        Excluir
-                      </button>
-                    </>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </fieldset>
+        {/* Table Card - Lista de Usuários */}
+        <div className="admin-card">
+          <h2 className="admin-card-title">
+            <span className="admin-card-title-icon">📋</span>
+            Usuários Cadastrados
+            <span style={{ 
+              marginLeft: 'auto', 
+              fontSize: '0.9rem', 
+              fontWeight: '500',
+              color: '#64748b'
+            }}>
+              {users.length} usuário{users.length !== 1 ? 's' : ''}
+            </span>
+          </h2>
 
+          {users.length === 0 ? (
+            <div className="admin-empty-state">
+              <div className="admin-empty-state-icon">👥</div>
+              <p className="admin-empty-state-text">Nenhum usuário cadastrado</p>
+            </div>
+          ) : (
+            <div className="admin-table-container">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Usuário</th>
+                    <th>Papel</th>
+                    <th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.map(user => {
+                    const roleInfo = getRoleInfo(user.role);
+                    return (
+                      <tr key={user.id}>
+                        <td>
+                          <span className="admin-id-badge">{user.id}</span>
+                        </td>
+                        <td>
+                          {user.username}
+                        </td>
+                        <td>
+                          <span className={`admin-role-badge ${user.role}`}>
+                            {roleInfo.icon} {roleInfo.label}
+                          </span>
+                        </td>
+                        <td>
+                          {user.role === 'admin' ? (
+                            <span className="admin-protected-badge">
+                              🔒 Protegido
+                            </span>
+                          ) : (
+                            <div className="admin-actions">
+                              <button
+                                className="admin-btn-icon"
+                                onClick={() => handleEdit(user)}
+                                title="Editar usuário"
+                              >
+                                ✏️
+                              </button>
+                              <button
+                                className="admin-btn-icon danger"
+                                onClick={() => handleDeleteUser(user.id, user.username, user.role)}
+                                title="Excluir usuário"
+                              >
+                                🗑️
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Modal - Editar Usuário */}
       {editingUser && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: 'rgba(0, 0, 0, 0.5)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1000
-        }}>
-          <div style={{
-            backgroundColor: 'white',
-            padding: '30px',
-            borderRadius: '12px',
-            boxShadow: '0 4px 20px rgba(0, 0, 0, 0.15)',
-            maxWidth: '500px',
-            width: '90%'
-          }}>
-            <h3 style={{ marginTop: 0, marginBottom: '20px' }}>Editar Usuário</h3>
-            <div className="form-group">
-              <label>Username</label>
-              <input
-                value={editUsername}
-                onChange={(e) => setEditUsername(e.target.value)}
-                placeholder="Novo username"
-              />
+        <div className="admin-modal-overlay" onClick={closeModal}>
+          <div className="admin-modal" onClick={e => e.stopPropagation()}>
+            <div className="admin-modal-header">
+              <div className="admin-modal-icon">✏️</div>
+              <h3 className="admin-modal-title">Editar Usuário</h3>
             </div>
-            <div className="form-group">
-              <label>Papel (role)</label>
-              <select value={editRole} onChange={(e) => setEditRole(e.target.value)}>
-                {roles.map(r => (
-                  <option key={r.value} value={r.value}>{r.label}</option>
-                ))}
-              </select>
+            
+            <div className="admin-modal-body">
+              <div className="admin-form-group">
+                <label>👤 Nome de Usuário</label>
+                <input
+                  type="text"
+                  value={editUsername}
+                  onChange={(e) => setEditUsername(e.target.value)}
+                  placeholder="Novo username"
+                />
+              </div>
+              <div className="admin-form-group">
+                <label>🎭 Papel (Role)</label>
+                <select value={editRole} onChange={(e) => setEditRole(e.target.value)}>
+                  {roles.map(r => (
+                    <option key={r.value} value={r.value}>{r.icon} {r.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="admin-form-group">
+                <label>🔒 Nova Senha (opcional)</label>
+                <input
+                  type="password"
+                  value={editPassword}
+                  onChange={(e) => setEditPassword(e.target.value)}
+                  placeholder="Deixe em branco para manter a atual"
+                />
+              </div>
             </div>
-            <div className="form-group">
-              <label>Nova Senha (opcional)</label>
-              <input
-                type="password"
-                value={editPassword}
-                onChange={(e) => setEditPassword(e.target.value)}
-                placeholder="Deixe em branco para manter a atual"
-              />
-            </div>
-            <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
+
+            <div className="admin-modal-footer">
               <button
-                className="gradient-button"
-                style={{ flex: 1 }}
+                className="admin-btn admin-btn-primary"
                 onClick={handleUpdateUser}
               >
-                Salvar
+                💾 Salvar Alterações
               </button>
               <button
-                className="gradient-button"
-                style={{ flex: 1, background: 'linear-gradient(135deg, #6c757d 0%, #495057 100%)', boxShadow: '0 4px 15px rgba(108, 117, 125, 0.4)' }}
-                onClick={() => {
-                  setEditingUser(null);
-                  setEditUsername('');
-                  setEditRole('');
-                  setEditPassword('');
-                }}
+                className="admin-btn admin-btn-secondary"
+                onClick={closeModal}
               >
-                Cancelar
+                ❌ Cancelar
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {message && (
-        <p style={{
-          marginTop: '20px',
-          padding: '10px',
-          backgroundColor: '#f0f4f8',
-          borderRadius: '8px',
-          color: message.includes('sucesso') ? '#22863a' : '#cb2431'
-        }}>
-          {message}
-        </p>
+      {/* Toast Notification */}
+      {toast.show && (
+        <div className={`admin-toast ${toast.type}`}>
+          <span className="admin-toast-icon">
+            {toast.type === 'success' && '✅'}
+            {toast.type === 'error' && '❌'}
+            {toast.type === 'info' && 'ℹ️'}
+          </span>
+          <span>{toast.message}</span>
+          <button 
+            className="admin-toast-close"
+            onClick={() => setToast({ ...toast, show: false })}
+          >
+            ✕
+          </button>
+        </div>
       )}
     </div>
   );
