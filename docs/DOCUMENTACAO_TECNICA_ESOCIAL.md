@@ -1,7 +1,8 @@
-# 📚 Documentação Técnica - Sistema eSocial S-2501
+# 📚 Documentação Técnica - Sistema eSocial S-2500/S-2501
 
-> **Sistema de Gestão de Tributos Decorrentes de Processo Trabalhista**  
-> Versão: 2.2 | Data: Janeiro 2026
+> **Sistema de Gestão de Processos Trabalhistas e Tributos - Arquitetura Híbrida**  
+> Versão: 3.1 | Data: 25 de Janeiro 2026  
+> **Última Atualização:** Adicionada regra DOMÉSTICO (CNAE 9700500) - Códigos de receita específicos
 
 ---
 
@@ -13,6 +14,8 @@
 4. [Backend (Python/FastAPI)](#4-backend-pythonfastapi)
 5. [Banco de Dados](#5-banco-de-dados)
 6. [Módulo de Cálculos](#6-módulo-de-cálculos)
+   - 6.1.4.3 [Cálculo Especial para MEI](#6143-cálculo-especial-para-mei-microempreendedor-individual)
+   - 6.1.4.4 [Exceção para Empregadores DOMÉSTICOS (CNAE 9700500)](#6144-exceção-para-empregadores-domésticos-cnae-9700500)
 7. [Geração de XML eSocial](#7-geração-de-xml-esocial)
    - 7.1 [S-2501: Informações de Tributos](#71-s-2501-informações-de-tributos-xml_generatorpy)
    - 7.2 [S-2555: Consulta de Consolidação](#72-s-2555-consulta-de-consolidação-s2555_generatorpy)
@@ -27,24 +30,45 @@
 14. [Segurança](#14-segurança)
 15. [Tabelas de Suporte](#15-tabelas-de-suporte)
 16. [Troubleshooting](#16-troubleshooting)
+17. [Changelog](#-changelog)
 
 ---
 
 ## 1. Visão Geral
 
 ### 1.1 Objetivo
-Sistema completo para gerenciamento de tributos decorrentes de processos trabalhistas, integrando com o eSocial através dos eventos:
+Sistema completo para gerenciamento de processos trabalhistas e tributos, integrando com o eSocial através dos eventos:
+- **S-2500**: Processo Trabalhista (informações do processo judicial)
 - **S-2501**: Informações de Tributos Decorrentes de Processo Trabalhista
 - **S-2555**: Solicitação de Consolidação das Informações
 - **S-3500**: Exclusão de Eventos
 - **S-5501**: Retorno de Tributos (resposta do governo)
 
-### 1.2 Tecnologias Utilizadas
+### 1.2 Arquitetura Híbrida
+
+O sistema utiliza **dois bancos de dados** trabalhando em conjunto:
+
+| Banco | Uso | Eventos | Observação |
+|-------|-----|---------|------------|
+| **MongoDB** | Processos Trabalhistas | S-2500 | Opcional - fallback automático |
+| **SQLite** | Tributos e Cálculos | S-2501, S-2555, S-5501 | Sempre ativo |
+
+#### 🔄 Modo Fallback Inteligente
+
+- ✅ **MongoDB disponível**: Sistema híbrido completo (S-2500 + S-2501)
+- ⚠️ **MongoDB indisponível**: Sistema continua funcionando apenas com SQLite (S-2501)
+- ⚡ **Timeout rápido**: 2 segundos para detectar MongoDB ausente (antes: 30+ segundos)
+- 🚀 **Startup não-bloqueante**: Backend inicia mesmo sem MongoDB
+
+### 1.3 Tecnologias Utilizadas
 
 | Componente | Tecnologia | Versão |
 |------------|-----------|--------|
 | Backend | Python + FastAPI | 3.13+ |
-| Banco de Dados | SQLite | 3.x |
+| **Banco de Dados SQL** | **SQLite** | **3.x** |
+| **Banco de Dados NoSQL** | **MongoDB** | **7.x** |
+| **Driver MongoDB Async** | **Motor** | **3.x** |
+| **Driver MongoDB Sync** | **PyMongo** | **4.x** |
 | ORM | SQLAlchemy | 2.x |
 | Frontend | React | 18.x |
 | Autenticação | JWT + bcrypt | - |
@@ -53,8 +77,16 @@ Sistema completo para gerenciamento de tributos decorrentes de processos trabalh
 | SOAP Client | Zeep | 4.x |
 | Criptografia | Fernet (cryptography) | - |
 
-### 1.3 Funcionalidades Principais
+### 1.4 Funcionalidades Principais
 
+#### Sistema S-2500 (MongoDB)
+- ✅ Wizard de 8 etapas para criação de processos trabalhistas
+- ✅ Cadastro completo de processos judiciais
+- ✅ Armazenamento de dados de acordos e sentenças
+- ✅ Gestão de informações de trabalhadores e contratos
+- ✅ Geração de XML S-2500 validado
+
+#### Sistema S-2501 (SQLite)
 - ✅ Cadastro de empregadores e trabalhadores
 - ✅ Cálculo automático de contribuições previdenciárias
 - ✅ Cálculo de IRRF com parcelamento (Art. 916 CPC e Judicial)
@@ -65,33 +97,72 @@ Sistema completo para gerenciamento de tributos decorrentes de processos trabalh
 - ✅ Gestão de certificados digitais
 - ✅ Auditoria de ações (logs de usuário)
 - ✅ Controle de acesso por perfis (RBAC)
+- ✅ Integração SERPRO - Consulta Simples Nacional/MEI
+- ✅ Cálculo simplificado para empresas MEI (3%)
 
 ---
 
 ## 2. Arquitetura do Sistema
 
+### 2.1 Diagrama Geral - Arquitetura Híbrida
+
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                        FRONTEND (React)                         │
-│                    http://localhost:3000                         │
-└─────────────────────────────────────────────────────────────────┘
-                              │
-                              │ HTTP/REST (axios)
-                              ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                     BACKEND (FastAPI)                            │
-│                    http://localhost:8001                         │
-│  ┌──────────────┬──────────────┬──────────────┬───────────────┐ │
-│  │   Auth       │  Endpoints   │  Scheduler   │  XML Gen      │ │
-│  │   (JWT)      │  (CRUD)      │  (S-5501)    │  (lxml)       │ │
-│  └──────────────┴──────────────┴──────────────┴───────────────┘ │
-└─────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────┐
+│                         FRONTEND (React)                             │
+│                      http://localhost:3000                           │
+│  ┌──────────────────┐                  ┌──────────────────┐         │
+│  │  Wizard S-2500   │                  │   Form S-2501    │         │
+│  │   (8 Steps)      │                  │   (Tributos)     │         │
+│  └──────────────────┘                  └──────────────────┘         │
+└──────────────────────────────────────────────────────────────────────┘
+                                │
+                                │ HTTP/REST (axios)
+                                ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│                          BACKEND (FastAPI)                            │
+│                       http://localhost:8000                           │
+│  ┌────────────────────────────────────────────────────────────────┐  │
+│  │  MongoDB Config (mongodb_config.py)                            │  │
+│  │  • Timeout Protection: 2000ms                                  │  │
+│  │  • Graceful Fallback: SQLite-only mode                        │  │
+│  │  • Non-blocking Startup                                        │  │
+│  └────────────────────────────────────────────────────────────────┘  │
+│  ┌──────────────┬──────────────┬──────────────┬──────────────────┐  │
+│  │   Auth       │  Endpoints   │  Scheduler   │  XML Generator   │  │
+│  │   (JWT)      │  (CRUD)      │  (S-5501)    │  (S-2500/S-2501) │  │
+│  └──────────────┴──────────────┴──────────────┴──────────────────┘  │
+└──────────────────────────────────────────────────────────────────────┘
          │                    │                         │
          ▼                    ▼                         ▼
-┌─────────────────┐  ┌─────────────────┐  ┌─────────────────────┐
-│   SQLite DB     │  │  Certificados   │  │  WebService eSocial │
-│   s2501.db      │  │     (.pfx)      │  │   (SOAP/HTTPS)      │
-└─────────────────┘  └─────────────────┘  └─────────────────────┘
+┌─────────────────┐  ┌─────────────────┐  ┌─────────────────────────┐
+│  MongoDB (7.x)  │  │   SQLite DB     │  │   WebService eSocial    │
+│  esocial_system │  │   s2501.db      │  │     (SOAP/HTTPS)        │
+│                 │  │                 │  │                         │
+│  • S-2500 events│  │  • S-2501       │  │  • Envio XML            │
+│  • Drafts       │  │  • Cálculos     │  │  • Retorno S-5501       │
+│  • Cache SERPRO │  │  • Usuários     │  │  • Certificados A1      │
+│  [OPCIONAL]     │  │  [SEMPRE ATIVO] │  │                         │
+└─────────────────┘  └─────────────────┘  └─────────────────────────┘
+```
+
+### 2.2 Fluxo de Fallback MongoDB
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│  Backend Startup                                                 │
+│  1. Tentar conectar MongoDB (timeout: 2s)                       │
+│  2. Se conectado → Modo Híbrido (MongoDB + SQLite)             │
+│  3. Se timeout/erro → Modo SQLite apenas                        │
+│  4. Sistema SEMPRE funciona (graceful degradation)              │
+└─────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────┐
+│  Durante Execução                                                │
+│  • MongoDB disponível: S-2500 + S-2501 funcionam                │
+│  • MongoDB indisponível: Apenas S-2501 funciona                 │
+│  • Sem timeouts ou travamentos                                  │
+│  • Logs informativos sobre status                               │
+└─────────────────────────────────────────────────────────────────┘
 ```
 
 ---
@@ -122,15 +193,17 @@ Projeto/
 │   └── package.json
 │
 ├── python-backend/                # API FastAPI
-│   ├── main.py                    # Endpoints principais (~3900 linhas)
+│   ├── main.py                    # Endpoints principais (~6000 linhas)
 │   ├── models.py                  # Modelos SQLAlchemy (~800 linhas)
 │   ├── schemas.py                 # Schemas Pydantic
-│   ├── database.py                # Configuração do banco
+│   ├── database.py                # Configuração SQLite
+│   ├── mongodb_config.py          # ⚡ Configuração MongoDB (NOVO)
+│   ├── mongodb_safe.py            # ⚡ Operações MongoDB seguras (NOVO)
 │   ├── config.py                  # Configurações centralizadas
 │   ├── calculation_logic.py       # Cálculos previdenciários (~666 linhas)
 │   ├── calculation_imposto.py     # Cálculos IRRF parcelamento
 │   ├── scheduler_s5501.py         # Robô automático S-5501 (~469 linhas)
-│   ├── s2501.db                   # Banco de dados SQLite
+│   ├── s2501.db                   # Banco SQLite (S-2501)
 │   │
 │   ├── esocial/                   # Módulo eSocial
 │   │   ├── xml_generator.py       # Gerador XML S-2501 (~1028 linhas)
@@ -159,28 +232,67 @@ Projeto/
 
 O arquivo `main.py` contém aproximadamente **3.900 linhas** com todos os endpoints da API.
 
-#### 4.1.1 Inicialização
+#### 4.1.1 Inicialização com MongoDB Híbrido
 
 ```python
+import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from .scheduler_s5501 import iniciar_scheduler
+from mongodb_config import startup_mongodb, shutdown_mongodb
+from scheduler_s5501 import iniciar_scheduler
 
+logger = logging.getLogger(__name__)
 app = FastAPI()
 
 # CORS para permitir acesso do frontend
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=["*"],  # Configurar adequadamente em produção
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Iniciar scheduler automático S-5501
+# ⚡ Startup com MongoDB não-bloqueante
 @app.on_event("startup")
-def startup_event():
+async def startup_event():
+    # Iniciar scheduler S-5501
     iniciar_scheduler()
+    
+    # ⚡ Tentar conectar MongoDB (timeout 2s)
+    try:
+        mongodb_connected = await startup_mongodb()
+        if mongodb_connected:
+            logger.info("🚀 Sistema híbrido: MongoDB + SQLite")
+        else:
+            logger.warning("⚠️ Modo SQLite apenas (S-2501) - MongoDB indisponível")
+    except Exception as e:
+        logger.warning(f"⚠️ MongoDB não inicializado: {e} - Usando apenas SQLite")
+
+# Shutdown limpo
+@app.on_event("shutdown")
+async def shutdown_event():
+    await shutdown_mongodb()
+    logger.info("🛑 Backend encerrado")
+
+# Endpoint de status do sistema
+@app.get("/status")
+async def get_system_status():
+    from mongodb_config import check_mongodb_connection
+    mongodb_available = await check_mongodb_connection()
+    
+    return {
+        "status": "online",
+        "databases": {
+            "sqlite": "active",
+            "mongodb": "active" if mongodb_available else "unavailable"
+        },
+        "mode": "hybrid" if mongodb_available else "sqlite-only",
+        "features": {
+            "s2501": True,  # Sempre disponível (SQLite)
+            "s2500": mongodb_available  # Depende do MongoDB
+        }
+    }
 ```
 
 #### 4.1.2 Autenticação JWT
@@ -332,6 +444,274 @@ O campo `cpfTrab` é a chave principal para relacionar:
 - `ide_trabs.cpfTrab` → `ResultCalc.cpf`
 - `ide_trabs.cpfTrab` → `repos_web_service.cpfTrab`
 - `ide_trabs.cpfTrab` → `ajuste_gilrat.cpffuncionario`
+
+---
+
+## 5.4 MongoDB - Banco de Dados NoSQL
+
+### 5.4.1 Estrutura do MongoDB
+
+O MongoDB é utilizado exclusivamente para eventos **S-2500** (Processo Trabalhista).
+
+#### Collections (Coleções):
+
+| Collection | Descrição | Uso |
+|-----------|-----------|-----|
+| `esocial_events` | Eventos S-2500 completos | Armazenamento principal |
+| `drafts_s2500` | Rascunhos de processos | Salvamento temporário |
+| `users` | Usuários (duplicado do SQLite) | Autenticação alternativa |
+| `audit_logs` | Logs de auditoria | Rastreamento de ações |
+| `api_credentials` | Credenciais SERPRO | Cache de consultas |
+
+#### Documento Exemplo - S-2500:
+
+```json
+{
+  "_id": ObjectId("..."),
+  "event_id": "ID1234567890000002024081912345678",
+  "status": "rascunho",
+  "created_at": ISODate("2026-01-25T10:00:00Z"),
+  "updated_at": ISODate("2026-01-25T10:30:00Z"),
+  
+  "ideEvento": {
+    "indRetif": "1",
+    "tpAmb": "2",
+    "procEmi": "1",
+    "verProc": "1.0.0"
+  },
+  
+  "ideEmpregador": {
+    "tpInsc": "1",
+    "nrInsc": "12345678000195"
+  },
+  
+  "infoProcesso": {
+    "origem": "1",
+    "nrProcTrab": "0000100-12.2024.5.01.0001",
+    "obsProcTrab": "Processo trabalhista...",
+    "cpfTrab": "12345678901",
+    "dtNascto": "1980-01-15",
+    "nmTrab": "JOÃO DA SILVA",
+    "infoCompl": {
+      "sucessaoVinc": {...}
+    }
+  },
+  
+  "dadosCompl": {
+    "infoProcJud": {...},
+    "infoCCP": {...}
+  }
+}
+```
+
+### 5.4.2 Configuração MongoDB (`mongodb_config.py`)
+
+#### Variáveis de Ambiente:
+
+```python
+# URL de conexão
+MONGODB_URL = os.getenv('MONGODB_URL', 'mongodb://localhost:27017')
+
+# Nome do banco
+DATABASE_NAME = os.getenv('DATABASE_NAME', 'esocial_system')
+
+# ⚡ Timeout de conexão (ms)
+MONGO_TIMEOUT_MS = 2000  # 2 segundos
+```
+
+#### Clientes MongoDB:
+
+```python
+from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo import MongoClient
+
+# Cliente ASYNC (Motor) - para uso com FastAPI
+_async_client: Optional[AsyncIOMotorClient] = None
+
+def get_async_client() -> AsyncIOMotorClient:
+    """Retorna cliente MongoDB async com timeout de 2s"""
+    global _async_client
+    if _async_client is None:
+        _async_client = AsyncIOMotorClient(
+            get_mongo_url(),
+            serverSelectionTimeoutMS=MONGO_TIMEOUT_MS,
+            connectTimeoutMS=MONGO_TIMEOUT_MS,
+            socketTimeoutMS=MONGO_TIMEOUT_MS
+        )
+    return _async_client
+
+# Cliente SYNC (PyMongo) - para scripts e operações síncronas
+_sync_client: Optional[MongoClient] = None
+
+def get_sync_client() -> MongoClient:
+    """Retorna cliente MongoDB sync com timeout de 2s"""
+    global _sync_client
+    if _sync_client is None:
+        _sync_client = MongoClient(
+            get_mongo_url(),
+            serverSelectionTimeoutMS=MONGO_TIMEOUT_MS,
+            connectTimeoutMS=MONGO_TIMEOUT_MS,
+            socketTimeoutMS=MONGO_TIMEOUT_MS
+        )
+    return _sync_client
+```
+
+### 5.4.3 Timeout Protection (Proteção contra Travamentos)
+
+#### Problema Original:
+- MongoDB indisponível causava timeout de **30+ segundos**
+- Sistema ficava travado durante login e operações
+- Backend demorava mais de 30s para iniciar
+
+#### Solução Implementada:
+
+```python
+# ⚡ TIMEOUT RÁPIDO - 2 segundos
+MONGO_TIMEOUT_MS = 2000
+
+async def check_mongodb_connection() -> bool:
+    """Verifica MongoDB com timeout rápido"""
+    try:
+        client = await get_async_client()
+        await client.admin.command('ping', serverSelectionTimeoutMS=MONGO_TIMEOUT_MS)
+        logger.info("✅ MongoDB conectado!")
+        return True
+    except Exception as e:
+        logger.warning(f"⚠️ MongoDB indisponível: {e}")
+        return False
+
+async def startup_mongodb() -> bool:
+    """Inicialização não-bloqueante"""
+    try:
+        connected = await check_mongodb_connection()
+        if connected:
+            await ensure_indexes()
+            logger.info("🚀 MongoDB pronto (S-2500)")
+        else:
+            logger.warning("⚠️ Modo SQLite apenas (S-2501)")
+        return connected
+    except Exception as e:
+        logger.warning(f"⚠️ MongoDB erro: {e} - Fallback SQLite")
+        return False
+```
+
+### 5.4.4 Operações Seguras (`mongodb_safe.py`)
+
+Wrapper para operações MongoDB com proteção contra timeouts:
+
+```python
+from mongodb_config import get_async_client, MONGO_TIMEOUT_MS
+
+async def safe_mongo_find_one(collection_name: str, query: dict):
+    """Busca um documento com timeout protection"""
+    try:
+        db = await get_async_db()
+        collection = db[collection_name]
+        result = await collection.find_one(
+            query,
+            maxTimeMS=MONGO_TIMEOUT_MS
+        )
+        return result
+    except Exception as e:
+        logger.error(f"Erro ao buscar documento: {e}")
+        return None
+
+async def safe_mongo_insert_one(collection_name: str, document: dict):
+    """Insere documento com error handling"""
+    try:
+        db = await get_async_db()
+        collection = db[collection_name]
+        result = await collection.insert_one(document)
+        return result.inserted_id
+    except Exception as e:
+        logger.error(f"Erro ao inserir documento: {e}")
+        return None
+
+async def is_mongodb_available() -> bool:
+    """Verifica disponibilidade rápida (cache por 30s)"""
+    return await check_mongodb_connection()
+```
+
+### 5.4.5 Índices MongoDB
+
+Índices criados automaticamente na inicialização:
+
+```python
+async def ensure_indexes():
+    """Cria índices necessários"""
+    db = await get_async_db()
+    
+    # Eventos S-2500
+    await db[Collections.ESOCIAL_EVENTS].create_index("event_id", unique=True)
+    await db[Collections.ESOCIAL_EVENTS].create_index("ideTrab.cpfTrab")
+    await db[Collections.ESOCIAL_EVENTS].create_index("ideEmpregador.nrInsc")
+    await db[Collections.ESOCIAL_EVENTS].create_index("infoProcesso.nrProcTrab")
+    await db[Collections.ESOCIAL_EVENTS].create_index("status")
+    
+    # Drafts (rascunhos)
+    await db[Collections.DRAFTS].create_index("user_id")
+    await db[Collections.DRAFTS].create_index("created_at")
+    
+    # Audit Logs
+    await db[Collections.AUDIT_LOGS].create_index("user_id")
+    await db[Collections.AUDIT_LOGS].create_index("timestamp")
+    await db[Collections.AUDIT_LOGS].create_index("action")
+```
+
+### 5.4.6 Modo Fallback
+
+O sistema funciona em dois modos:
+
+#### Modo Híbrido (MongoDB + SQLite):
+```
+✅ MongoDB disponível
+✅ S-2500 funcional (processos trabalhistas)
+✅ S-2501 funcional (tributos)
+✅ Cache SERPRO ativo
+```
+
+#### Modo SQLite-only:
+```
+⚠️ MongoDB indisponível
+❌ S-2500 desabilitado
+✅ S-2501 funcional (tributos)
+✅ Login funciona normalmente
+✅ Todas operações S-2501 disponíveis
+```
+
+### 5.4.7 Iniciando MongoDB com Docker
+
+```bash
+# Subir MongoDB standalone
+docker-compose up -d mongodb
+
+# Verificar logs
+docker logs esocial-mongodb
+
+# Parar MongoDB
+docker-compose down mongodb
+```
+
+**docker-compose.yml:**
+```yaml
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:7.0
+    container_name: esocial-mongodb
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_DATABASE: esocial_system
+    volumes:
+      - mongodb_data:/data/db
+    restart: unless-stopped
+
+volumes:
+  mongodb_data:
+    driver: local
+```
 
 ---
 
@@ -523,6 +903,241 @@ nat_jur_limpo = nat_jur.replace('-', '')
 nat_jur_especiais = ['2038', '2046', '2054', '2062', '2070', '2089', '2097', '2127', '2143']
 is_nat_jur_especial = nat_jur_limpo in nat_jur_especiais
 ```
+
+#### 6.1.4.2 Integração SERPRO - Simples Nacional / MEI
+
+O sistema integra com a API SERPRO para consultar automaticamente o enquadramento fiscal da empresa no Simples Nacional e verificar se é MEI (Microempreendedor Individual).
+
+**Endpoint de consulta:** `GET /api/serpro/simples/{cnpj}`
+
+**Parâmetros:**
+| Parâmetro | Tipo | Descrição |
+|-----------|------|-----------|
+| `cnpj` | path | CNPJ da empresa (14 dígitos) |
+| `salvar_empresa` | query | Se `true`, salva dados no empregador (default: `false`) |
+
+**Resposta:**
+```json
+{
+  "cnpj": "12345678000190",
+  "optante_simples": true,
+  "optante_mei": false,
+  "data_opcao_simples": "2020-01-15",
+  "data_opcao_mei": null,
+  "razao_social": "EMPRESA EXEMPLO LTDA",
+  "situacao_simples": "OPTANTE",
+  "data_consulta": "2026-01-25T00:11:14"
+}
+```
+
+**Fluxo de Consulta no Modal FPAS:**
+
+1. Usuário clica em "Calcular" no formulário S-2501
+2. Sistema abre Modal de Opções FPAS
+3. Se o tipo de inscrição for CNPJ (`tplnsc == 1`):
+   - Sistema consulta automaticamente `/api/serpro/simples/{cnpj}`
+   - Exibe status do Simples Nacional e MEI no modal
+4. Usuário verifica as opções e confirma
+5. Sistema passa `optante_mei` no payload do cálculo
+
+**Visualização no Modal:**
+
+```
+┌─────────────────────────────────────────────────────────┐
+│  📋 Simples Nacional / MEI                              │
+│  ┌─────────────────────────────────────────────────┐   │
+│  │ Optante Simples Nacional: SIM (verde) / NÃO     │   │
+│  │ Optante MEI:              SIM (verde) / NÃO     │   │
+│  │ Data Opção Simples:       15/01/2020            │   │
+│  └─────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────┘
+```
+
+**Armazenamento:** Os dados consultados são armazenados na tabela `ide_empregadors`:
+
+| Coluna | Tipo | Descrição |
+|--------|------|-----------|
+| `optante_simples` | Boolean | É optante do Simples Nacional |
+| `optante_mei` | Boolean | É MEI (Microempreendedor Individual) |
+| `data_opcao_simples` | Date | Data de opção pelo Simples |
+| `data_opcao_mei` | Date | Data de opção pelo MEI |
+| `simples_consultado_em` | Timestamp | Data/hora da última consulta SERPRO |
+
+#### 6.1.4.3 Cálculo Especial para MEI (Microempreendedor Individual)
+
+Quando a empresa é identificada como **MEI** (`optante_mei = true`), o sistema aplica uma lógica de cálculo simplificada:
+
+**Fórmula MEI:**
+```
+Contribuição Patronal = (vrBcCpMensal + vrBcCp13) × 3%
+```
+
+**Códigos de Receita MEI:**
+
+| Contribuição | Código Receita | Descrição |
+|--------------|----------------|-----------|
+| Contribuição Patronal | `113857` | Contribuição patronal MEI |
+| INSS Segurado | `108257` | INSS sobre remuneração MEI |
+
+**Características do Cálculo MEI:**
+
+| Aspecto | Comportamento |
+|---------|---------------|
+| GILRAT | **Não calculado** (zerado) |
+| Terceiros (SENAI, SESI, etc.) | **Não calculados** |
+| FPAS | Não utilizado |
+| Parcelamento | Funciona normalmente |
+
+**Localização no código:** `calculation_logic.py`
+```python
+# CÁLCULO ESPECIAL PARA MEI (Microempreendedor Individual)
+optante_mei = getattr(ide_empregador, 'optante_mei', False) or False
+
+if optante_mei:
+    logging.info(f"[PERIOD-LOOP] >> 🏪 EMPRESA MEI DETECTADA - Aplicando cálculo simplificado 3%")
+    
+    # Cálculo MEI: 3% sobre a base de cálculo total (mensal + 13º)
+    percentual_mei = Decimal("0.03")
+    contrib_patronal_mei = (base_calculo_total * percentual_mei).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
+    
+    result = {
+        "contribpatronal": contrib_patronal_mei,
+        "contribpatrondecreceita": '113857',  # Código receita patronal MEI
+        "codreceitainss": '108257',            # Código receita INSS MEI
+        "gilrat": Decimal("0.00"),             # MEI não tem GILRAT
+        "codreceitagilrat": ''                 # MEI não tem código GILRAT
+    }
+    continue  # Pular cálculos FPAS/terceiros
+```
+
+**Exemplo de Cálculo MEI:**
+```
+Base Mensal:    R$ 1.500,00
+Base 13º:       R$ 1.500,00
+Base Total:     R$ 3.000,00
+Percentual:     3%
+
+Cálculo: R$ 3.000,00 × 0.03 = R$ 90,00
+
+Resultado:
+├── Contribuição Patronal: R$ 90,00 (código 113857)
+├── INSS Segurado: (calculado normalmente)
+├── GILRAT: R$ 0,00
+└── Terceiros: R$ 0,00
+```
+
+> **📌 Observação:** A detecção de MEI é feita através da consulta SERPRO no momento da abertura do modal FPAS. Se a API estiver indisponível, o sistema não conseguirá identificar automaticamente o MEI.
+
+#### 6.1.4.4 Exceção para Empregadores DOMÉSTICOS (CNAE 9700500)
+
+Quando o empregador possui **CNAE 9700500** (serviços domésticos), o sistema aplica **códigos de receita específicos** independentemente das regras anteriores (MEI, natureza jurídica, etc.).
+
+**Condição de Aplicação:**
+```python
+# Verifica se é CNAE DOMÉSTICO
+cleaned_cnae = getattr(ide_empregador, 'codCNAE', '').replace('-', '').replace('/', '').strip()
+
+if cleaned_cnae == '9700500':
+    # Sobrescreve códigos de receita
+```
+
+**Códigos de Receita DOMÉSTICOS:**
+
+| Contribuição | Código Receita | Descrição |
+|--------------|----------------|-----------|
+| Contribuição Patronal | `113858` | Contribuição patronal doméstico |
+| GILRAT | `164659` | GILRAT doméstico |
+| INSS | `108253` | INSS doméstico |
+
+**Características do Cálculo DOMÉSTICO:**
+
+| Aspecto | Comportamento |
+|---------|---------------|
+| Lógica de Cálculo | **Mantida** (mesma fórmula de cálculo) |
+| Códigos de Receita | **Sobrescritos** (valores fixos específicos) |
+| FPAS | Utilizado normalmente |
+| Terceiros | Calculados normalmente |
+| Parcelamento | Funciona normalmente com códigos domésticos |
+| Prioridade | **Alta** (sobrescreve MEI e outras regras) |
+
+**Localização no Código:** `calculation_logic.py`
+
+##### 6.1.4.4.1 Implementação - Função `calculate()`
+
+```python
+# ======================================================================
+# CÁLCULO ESPECIAL PARA MEI
+# ======================================================================
+if optante_mei:
+    logging.info(f"[PERIOD-LOOP] >> 🏪 EMPRESA MEI DETECTADA")
+    # ... lógica MEI ...
+
+# ======================================================================
+# CNAE DOMÉSTICO (9700500) - SOBRESCREVE CÓDIGOS DE RECEITA
+# ======================================================================
+if cleaned_cnae == '9700500':
+    logging.info(f"[PERIOD-LOOP] >> 🏠 CNAE DOMÉSTICO detectado - Aplicando códigos específicos")
+    result.contribpatrondecreceita = '113858'
+    result.codreceitagilrat = '164659'
+    result.codreceitainss = '108253'
+```
+
+##### 6.1.4.4.2 Implementação - Função `calculate()` - Parcelamento
+
+```python
+# CNAE DOMÉSTICO (9700500) - Sobrescrever códigos de receita no parcelamento
+if cleaned_cnae == '9700500':
+    logging.info(f"[PARCELAMENTO] >> 🏠 CNAE DOMÉSTICO - Códigos específicos aplicados ao parcelamento")
+    contribpatrondecreceita_final = '113858'
+    codreceitagilrat_final = '164659'
+    codreceitainss_final = '108253'
+```
+
+##### 6.1.4.4.3 Implementação - Função `calculate_preview()`
+
+```python
+# CNAE DOMÉSTICO (9700500) - Códigos de receita específicos
+if cleaned_cnae == '9700500':
+    logging.info(f"[PREVIEW] >> 🏠 CNAE DOMÉSTICO detectado - Códigos específicos")
+    result["contribpatrondecreceita"] = '113858'
+    result["codreceitagilrat"] = '164659'
+    result["codreceitainss"] = '108253'
+```
+
+**Exemplo de Saída:**
+
+```
+Empregador DOMÉSTICO - CNAE 9700500
+Base de Cálculo: R$ 1.500,00
+
+Cálculos (fórmulas normais):
+├── Contribuição Patronal: R$ 300,00 (20%)
+├── GILRAT: R$ 45,00 (3%)
+└── INSS Segurado: R$ 165,00 (11%)
+
+Códigos de Receita (sobrescritos):
+├── Contrib. Patronal: 113858 (específico doméstico) ✅
+├── GILRAT: 164659 (específico doméstico) ✅
+└── INSS: 108253 (específico doméstico) ✅
+```
+
+**Fluxo de Prioridade:**
+
+```
+1. Verifica CNAE 9700500 (DOMÉSTICO)
+   ├─ Se SIM → Aplica códigos 113858, 164659, 108253
+   └─ Se NÃO → Continua verificação...
+   
+2. Verifica optante_mei
+   ├─ Se SIM → Aplica códigos MEI (113857, 108257)
+   └─ Se NÃO → Continua verificação...
+   
+3. Verifica natureza jurídica especial
+   ├─ Se SIM → Aplica códigos especiais (108251, 164651)
+   └─ Se NÃO → Aplica códigos padrão (108201 + tabela GILRAT)
+```
+
+> **⚠️ Importante:** A regra DOMÉSTICO tem **prioridade máxima** e sobrescreve todas as outras regras de códigos de receita, mas mantém a lógica de cálculo dos valores inalterada.
 
 #### 6.1.5 Cálculo do GILRAT
 
@@ -1089,6 +1704,46 @@ Exibe lista de eventos enviados ao eSocial com:
 | `DELETE /user-logs/` | DELETE | Limpar logs |
 | `POST /user-logs/manual-entry` | POST | Adicionar entrada manual |
 
+### 11.13 SERPRO - Simples Nacional / MEI
+
+| Endpoint | Método | Descrição |
+|----------|--------|-----------|
+| `GET /api/serpro/simples/{cnpj}` | GET | Consultar Simples Nacional e MEI |
+
+**Parâmetros de Query:**
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|-----------|------|-------------|-----------|
+| `salvar_empresa` | bool | Não | Se `true`, salva dados na tabela `ide_empregadors` (default: `false`) |
+
+**Exemplo de Requisição:**
+```bash
+GET /api/serpro/simples/12345678000190?salvar_empresa=false
+```
+
+**Exemplo de Resposta (sucesso):**
+```json
+{
+  "cnpj": "12345678000190",
+  "optante_simples": true,
+  "optante_mei": false,
+  "data_opcao_simples": "2020-01-15",
+  "data_opcao_mei": null,
+  "razao_social": "EMPRESA EXEMPLO LTDA",
+  "situacao_simples": "OPTANTE",
+  "data_consulta": "2026-01-25T00:11:14"
+}
+```
+
+**Códigos de Resposta:**
+
+| Código | Descrição |
+|--------|-----------|
+| 200 | Consulta realizada com sucesso |
+| 400 | CNPJ inválido |
+| 404 | CNPJ não encontrado na base SERPRO |
+| 500 | Erro de comunicação com SERPRO |
+
 ---
 
 ## 12. Fluxos de Trabalho
@@ -1205,7 +1860,7 @@ Obs no XML: "Judicial - Parcela X/12"
 #### Backend
 ```bash
 cd python-backend
-python -m uvicorn main:app --reload --host 0.0.0.0 --port 8001
+python -m uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
 #### Frontend
@@ -1424,17 +2079,146 @@ O sistema disponibiliza no menu **Tabelas** (abaixo de Logs de Auditoria) uma in
 
 ## 16. Troubleshooting
 
-### 16.1 Problemas Comuns
+### 16.1 Problemas com MongoDB
+
+#### 16.1.1 Backend lento para iniciar (30+ segundos)
+
+**Sintoma:**
+```
+MongoDB não disponível: localhost:27017: timed out
+⚠️ Sistema demorou 30+ segundos para iniciar
+```
+
+**Causa:** MongoDB indisponível com timeout padrão de 30 segundos.
+
+**Solução Implementada (v3.0):**
+```python
+# Timeout configurado para 2 segundos
+MONGO_TIMEOUT_MS = 2000
+
+# Backend inicia em ~2 segundos mesmo sem MongoDB
+# Sistema funciona em modo SQLite-only
+```
+
+**Verificar:**
+```bash
+# Checar se MongoDB está rodando
+docker ps | grep mongo
+
+# Ver logs do MongoDB
+docker logs esocial-mongodb
+
+# Testar conexão
+curl http://localhost:8000/status
+```
+
+#### 16.1.2 Login travado ou timeout
+
+**Sintoma:**
+```
+Failed to fetch
+Login não responde por 30+ segundos
+```
+
+**Causa:** Backend tentando conectar MongoDB em cada requisição sem timeout.
+
+**Solução (v3.0):**
+- ✅ Timeout de 2s configurado
+- ✅ Graceful fallback para SQLite
+- ✅ Login funciona sempre (usa apenas SQLite)
+
+#### 16.1.3 Habilitar MongoDB
+
+Se o sistema está em modo SQLite-only mas você quer ativar MongoDB:
+
+```bash
+# 1. Subir MongoDB com Docker
+docker-compose up -d mongodb
+
+# 2. Aguardar 5 segundos
+sleep 5
+
+# 3. Reiniciar backend
+# O backend detectará MongoDB automaticamente
+
+# 4. Verificar status
+curl http://localhost:8000/status
+# Deve retornar: "mongodb": "active"
+```
+
+#### 16.1.4 MongoDB não conecta após iniciar Docker
+
+**Possíveis causas:**
+```bash
+# 1. Porta já em uso
+netstat -an | findstr 27017
+
+# 2. Firewall bloqueando
+# Verificar configurações do Windows Defender
+
+# 3. Docker não iniciado
+docker ps
+
+# 4. Rede Docker com problemas
+docker network ls
+```
+
+**Solução:**
+```bash
+# Reiniciar serviços Docker
+docker-compose down
+docker-compose up -d mongodb
+
+# Verificar logs
+docker logs -f esocial-mongodb
+```
+
+#### 16.1.5 Verificar modo atual do sistema
+
+```bash
+# Via API
+curl http://localhost:8000/status
+
+# Resposta esperada (MongoDB ativo):
+{
+  "status": "online",
+  "databases": {
+    "sqlite": "active",
+    "mongodb": "active"
+  },
+  "mode": "hybrid",
+  "features": {
+    "s2501": true,
+    "s2500": true
+  }
+}
+
+# Resposta (MongoDB indisponível):
+{
+  "status": "online",
+  "databases": {
+    "sqlite": "active",
+    "mongodb": "unavailable"
+  },
+  "mode": "sqlite-only",
+  "features": {
+    "s2501": true,
+    "s2500": false
+  }
+}
+```
+
+### 16.2 Problemas Comuns (Geral)
 
 #### Backend não inicia
 ```bash
-# Verificar se porta 8001 está em uso
-netstat -an | findstr 8001
+# Verificar se porta 8000 está em uso
+netstat -an | findstr 8000
 
 # Verificar dependências
 pip install -r requirements.txt
 
-# Verificar banco de dados
+# Verificar banco de dados SQLite
 python -c "from database import engine; print(engine.url)"
 ```
 
@@ -1444,13 +2228,13 @@ python -c "from database import engine; print(engine.url)"
 cat s5501_scheduler.log
 
 # Verificar status via API
-curl http://localhost:8001/api/esocial/s5501/scheduler/status
+curl http://localhost:8000/api/esocial/s5501/scheduler/status
 ```
 
 #### Erro de certificado
 ```bash
 # Verificar certificado ativo
-curl http://localhost:8001/api/certificado/ativo
+curl http://localhost:8000/api/certificado/ativo
 
 # Verificar validade
 # O certificado pode estar vencido
@@ -1465,19 +2249,92 @@ python import_fpas.py
 python import_fae.py
 ```
 
-### 16.2 Logs Importantes
+### 16.3 Logs Importantes
 
 | Arquivo | Conteúdo |
 |---------|----------|
 | `s5501_scheduler.log` | Execuções do scheduler |
 | `s5501_scheduler_resumo.json` | Resumo das verificações |
 | `debug_esocial_response_*.xml` | Respostas do eSocial |
+| **Backend logs (terminal)** | **Status MongoDB, erros, timeouts** |
 
-### 16.3 Comandos Úteis
+### 16.4 Comandos Úteis
 
+#### SQLite (S-2501):
 ```bash
 # Verificar banco de dados
 sqlite3 python-backend/s2501.db ".tables"
+
+# Contar registros
+sqlite3 python-backend/s2501.db "SELECT COUNT(*) FROM repos_web_service"
+
+# Verificar logs de usuário
+sqlite3 python-backend/s2501.db "SELECT * FROM user_logs ORDER BY id DESC LIMIT 10"
+```
+
+#### MongoDB (S-2500):
+```bash
+# Conectar ao MongoDB via Docker
+docker exec -it esocial-mongodb mongosh
+
+# Dentro do mongosh:
+use esocial_system
+db.esocial_events.countDocuments()
+db.drafts_s2500.find().limit(5)
+db.esocial_events.find({"status": "rascunho"})
+
+# Verificar índices
+db.esocial_events.getIndexes()
+
+# Estatísticas da collection
+db.esocial_events.stats()
+
+# Sair
+exit
+```
+
+#### Docker - MongoDB:
+```bash
+# Iniciar MongoDB
+docker-compose up -d mongodb
+
+# Parar MongoDB
+docker-compose down mongodb
+
+# Ver logs em tempo real
+docker logs -f esocial-mongodb
+
+# Reiniciar MongoDB
+docker restart esocial-mongodb
+
+# Backup do MongoDB
+docker exec esocial-mongodb mongodump --out /tmp/backup
+docker cp esocial-mongodb:/tmp/backup ./mongodb_backup
+
+# Restore do MongoDB
+docker cp ./mongodb_backup esocial-mongodb:/tmp/backup
+docker exec esocial-mongodb mongorestore /tmp/backup
+```
+
+#### Sistema - Verificações:
+```bash
+# Status completo do sistema
+curl http://localhost:8000/status | ConvertFrom-Json
+
+# Processos Python rodando
+Get-Process | Where-Object {$_.ProcessName -like "*python*"}
+
+# Matar todos backends (emergência)
+Get-Process -Name python,py -ErrorAction SilentlyContinue | Stop-Process -Force
+
+# Iniciar backend
+cd python-backend
+py main.py
+
+# Iniciar frontend
+cd frontend
+npm start
+```
 
 # Contar registros
 sqlite3 python-backend/s2501.db "SELECT COUNT(*) FROM repos_web_service"
@@ -1492,15 +2349,162 @@ sqlite3 python-backend/s2501.db "SELECT * FROM user_logs ORDER BY id DESC LIMIT 
 
 | Versão | Data | Alterações |
 |--------|------|------------|
+| **3.0** | **25 Jan/2026** | **🚀 Arquitetura Híbrida MongoDB/SQLite, Timeout Protection** |
+| 2.3 | Jan/2026 | Porta alterada de 8001 para 8000 |
 | 2.1 | Jan/2026 | Correção visualização parcelamento IRRF, limpeza ide_eventos órfãos |
 | 2.0 | Jun/2025 | Parcelamento IRRF, reorganização de pastas |
 | 1.5 | Mai/2025 | Scheduler S-5501 automático |
 | 1.0 | Abr/2025 | Versão inicial com S-2501, S-2555, S-3500 |
 
+### Detalhes v3.0 (25 Jan/2026) - ARQUITETURA HÍBRIDA:
+
+#### 🏗️ Mudanças de Arquitetura:
+- **MongoDB Integration**: Adicionado suporte completo para MongoDB (S-2500)
+- **Dual Database**: Sistema opera com SQLite (S-2501) + MongoDB (S-2500)
+- **Graceful Fallback**: Sistema continua funcionando se MongoDB indisponível
+- **Timeout Protection**: Timeout de 2s em vez de 30+ segundos
+
+#### ⚡ Performance:
+- **Startup**: Reduzido de 30+ segundos para ~2 segundos
+- **Login**: Sem mais travamentos ou timeouts
+- **Modo Híbrido**: Detecção automática de MongoDB disponível
+- **Non-blocking**: Backend inicia independente do MongoDB
+
+#### 📁 Novos Arquivos:
+- `python-backend/mongodb_config.py` - Configuração MongoDB com timeout
+- `python-backend/mongodb_safe.py` - Operações MongoDB protegidas
+- Seção MongoDB na documentação técnica
+
+#### 🔧 Modificações:
+- `main.py`: Startup não-bloqueante, endpoint `/status`
+- `config.py`: Variáveis de ambiente MongoDB
+- Porta do backend: 8001 → 8000
+
+#### 🐛 Correções:
+- ✅ Backend travando ao tentar conectar MongoDB
+- ✅ Login com timeout de 30+ segundos
+- ✅ Sistema não iniciava sem MongoDB
+- ✅ Múltiplos processos Python simultâneos
+
+### Detalhes v2.3 (Jan/2026):
+- **Backend**: Porta alterada de 8001 para 8000
+- **Frontend**: Configuração de URLs atualizada (65 arquivos)
+- **CORS**: Configurado com allow_origins=["*"]
+
 ### Detalhes v2.1 (Jan/2026):
 - **Frontend**: Carregamento automático de parcelamento IRRF ao consultar registro
 - **Backend**: Limpeza automática de registros órfãos em `ide_eventos` e `ide_procs` durante exclusão
 - **Banco**: Limpeza de 2 registros órfãos existentes em `ide_eventos`
+
+---
+
+## � Referência Rápida - Início Rápido
+
+### Pré-requisitos:
+```bash
+✅ Python 3.13+
+✅ Node.js 18+
+✅ Docker (opcional - para MongoDB)
+```
+
+### Iniciar Sistema (Modo SQLite-only):
+
+```bash
+# 1. Backend (Terminal 1)
+cd python-backend
+py main.py
+# Aguardar: "INFO: Uvicorn running on http://0.0.0.0:8000"
+
+# 2. Frontend (Terminal 2)
+cd frontend
+npm start
+# Aguardar: "Compiled successfully!"
+
+# 3. Acessar
+http://localhost:3000
+# Login: Lobo / senha123 (ou criar novo usuário)
+```
+
+### Iniciar Sistema (Modo Híbrido - MongoDB + SQLite):
+
+```bash
+# 1. MongoDB (Terminal 1)
+docker-compose up -d mongodb
+# Aguardar 5 segundos
+
+# 2. Backend (Terminal 2)
+cd python-backend
+py main.py
+# Ver: "🚀 MongoDB pronto para uso (S-2500)"
+
+# 3. Frontend (Terminal 3)
+cd frontend
+npm start
+
+# 4. Verificar Status
+curl http://localhost:8000/status
+# Deve mostrar: "mode": "hybrid"
+```
+
+### Portas Utilizadas:
+
+| Serviço | Porta | URL |
+|---------|-------|-----|
+| Frontend React | 3000 | http://localhost:3000 |
+| Backend FastAPI | 8000 | http://localhost:8000 |
+| MongoDB (Docker) | 27017 | mongodb://localhost:27017 |
+| Swagger Docs | 8000 | http://localhost:8000/docs |
+
+### Eventos Suportados:
+
+| Evento | Banco | Status | Descrição |
+|--------|-------|--------|-----------|
+| S-2500 | MongoDB | ⚠️ Opcional | Processo Trabalhista |
+| S-2501 | SQLite | ✅ Sempre ativo | Tributos do Processo |
+| S-2555 | SQLite | ✅ Sempre ativo | Consolidação |
+| S-3500 | SQLite | ✅ Sempre ativo | Exclusão de Eventos |
+| S-5501 | SQLite | ✅ Sempre ativo | Retorno (automático) |
+
+### Comandos Essenciais:
+
+```bash
+# Verificar status
+curl http://localhost:8000/status
+
+# Parar todos backends
+Get-Process -Name python,py -ErrorAction SilentlyContinue | Stop-Process -Force
+
+# Reiniciar MongoDB
+docker restart esocial-mongodb
+
+# Ver logs do backend
+# (logs aparecem no terminal onde rodou py main.py)
+
+# Limpar banco SQLite
+cd python-backend
+del s2501.db
+py -c "from database import Base, engine; Base.metadata.create_all(bind=engine)"
+```
+
+### Estrutura de Diretórios Importante:
+
+```
+python-backend/
+├── main.py              ← Endpoints principais
+├── mongodb_config.py    ← Configuração MongoDB
+├── database.py          ← Configuração SQLite
+├── s2501.db            ← Banco SQLite
+└── esocial/
+    ├── xml_generator.py ← Gerador XML S-2501
+    └── esocial_client.py← Cliente WebService
+
+frontend/
+├── src/
+│   ├── App.js          ← Componente raiz
+│   ├── MainForm.js     ← Form S-2501
+│   └── Login.js        ← Autenticação
+└── .env                ← REACT_APP_API_URL
+```
 
 ---
 
@@ -1510,4 +2514,37 @@ Para dúvidas ou sugestões sobre esta documentação, consulte os arquivos READ
 
 ---
 
-*Documentação atualizada em Janeiro de 2026*
+## 📝 Changelog
+
+### Versão 3.1 - 25/01/2026
+**✨ Nova Funcionalidade:**
+- **Regra DOMÉSTICO (CNAE 9700500)**: Implementada exceção para empregadores domésticos com códigos de receita específicos
+  - `contribpatrondecreceita`: 113858
+  - `codreceitagilrat`: 164659
+  - `codreceitainss`: 108253
+  - Aplicado em 3 locais: `calculate()`, `calculate()` parcelamento e `calculate_preview()`
+  - Prioridade máxima sobre MEI e outras regras
+  - Mantém lógica de cálculo inalterada, apenas sobrescreve códigos de receita
+
+### Versão 3.0 - 25/01/2026
+**🔄 Arquitetura Híbrida:**
+- Implementada proteção contra timeout MongoDB (2s ao invés de 30s+)
+- Sistema funciona em modo fallback SQLite-only quando MongoDB indisponível
+- Startup não-bloqueante do backend
+- Documentação completa da arquitetura híbrida MongoDB + SQLite
+
+**📊 Melhorias de Performance:**
+- Login rápido mesmo com MongoDB offline
+- Backend inicia em ~2 segundos (antes: 30+ segundos)
+- Timeouts configuráveis por variável de ambiente
+
+**🔧 Correções:**
+- Sintaxe corrigida em `mongodb_config.py`
+- Endpoint `/status` adicionado para monitoramento
+- Logger configurado em `main.py`
+
+---
+
+**📚 Sistema eSocial S-2500/S-2501 - Versão 3.1**  
+*Arquitetura Híbrida MongoDB + SQLite com Timeout Protection e Regra DOMÉSTICO*  
+*Documentação atualizada em 25 de Janeiro de 2026*

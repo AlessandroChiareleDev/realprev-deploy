@@ -24,6 +24,9 @@ def get_db_name() -> str:
     """Retorna nome do banco de dados"""
     return os.environ.get('DATABASE_NAME', 'esocial_system')
 
+# ⚡ TIMEOUT CURTO para evitar travamentos
+MONGO_TIMEOUT_MS = 2000  # 2 segundos (antes: 30 segundos)
+
 # ============================================================================
 # CLIENTE ASYNC (Motor) - para FastAPI async
 # ============================================================================
@@ -32,12 +35,17 @@ _async_client: Optional[AsyncIOMotorClient] = None
 _async_db: Optional[AsyncIOMotorDatabase] = None
 
 async def get_async_client() -> AsyncIOMotorClient:
-    """Retorna cliente MongoDB async (Motor)"""
+    """Retorna cliente MongoDB async (Motor) - LAZY CONNECTION"""
     global _async_client
     if _async_client is None:
         mongo_url = get_mongo_url()
         logger.info(f"Conectando ao MongoDB (async): {mongo_url}")
-        _async_client = AsyncIOMotorClient(mongo_url)
+        _async_client = AsyncIOMotorClient(
+            mongo_url,
+            serverSelectionTimeoutMS=MONGO_TIMEOUT_MS,  # ⚡ 2s timeout
+            connectTimeoutMS=MONGO_TIMEOUT_MS,
+            socketTimeoutMS=MONGO_TIMEOUT_MS
+        )
     return _async_client
 
 async def get_async_db() -> AsyncIOMotorDatabase:
@@ -67,12 +75,17 @@ _sync_client: Optional[MongoClient] = None
 _sync_db: Optional[Database] = None
 
 def get_sync_client() -> MongoClient:
-    """Retorna cliente MongoDB sync (PyMongo)"""
+    """Retorna cliente MongoDB sync (PyMongo) - LAZY CONNECTION"""
     global _sync_client
     if _sync_client is None:
         mongo_url = get_mongo_url()
         logger.info(f"Conectando ao MongoDB (sync): {mongo_url}")
-        _sync_client = MongoClient(mongo_url)
+        _sync_client = MongoClient(
+            mongo_url,
+            serverSelectionTimeoutMS=MONGO_TIMEOUT_MS,  # ⚡ 2s timeout
+            connectTimeoutMS=MONGO_TIMEOUT_MS,
+            socketTimeoutMS=MONGO_TIMEOUT_MS
+        )
     return _sync_client
 
 def get_sync_db() -> Database:
@@ -115,6 +128,11 @@ class Collections:
     # ========================================
     S2500_WORKER_CACHE = "s2500_worker_cache"
     
+    # ========================================
+    # AUTENTICAÇÃO (MongoDB)
+    # ========================================
+    USERS = "users"  # Usuários do sistema
+    
     # Compartilhados
     CERTIFIED_COMPANIES = "certified_companies"  # Cache SERPRO (90 dias)
     EMPLOYEE_REGISTRATIONS = "employee_registrations"
@@ -123,18 +141,19 @@ class Collections:
     API_CREDENTIALS = "api_credentials"
 
 # ============================================================================
-# HELPERS
+# FUNÇÕES DE VERIFICAÇÃO
 # ============================================================================
 
 async def check_mongodb_connection() -> bool:
-    """Verifica se MongoDB está acessível"""
+    """Verifica se MongoDB está acessível (async) - COM TIMEOUT RÁPIDO"""
     try:
         client = await get_async_client()
-        await client.admin.command('ping')
-        logger.info("MongoDB conectado com sucesso!")
+        # ⚡ Ping com timeout de 2s
+        await client.admin.command('ping', serverSelectionTimeoutMS=MONGO_TIMEOUT_MS)
+        logger.info("✅ MongoDB conectado com sucesso!")
         return True
     except Exception as e:
-        logger.error(f"Erro ao conectar MongoDB: {e}")
+        logger.warning(f"⚠️ MongoDB não disponível: {e}")
         return False
 
 def check_mongodb_connection_sync() -> bool:
@@ -149,15 +168,24 @@ def check_mongodb_connection_sync() -> bool:
         return False
 
 async def ensure_indexes():
-    """Cria índices necessários nas collections"""
-    db = await get_async_db()
-    
-    # Índices para esocial_events (S-2500)
-    await db[Collections.ESOCIAL_EVENTS].create_index("event_id", unique=True)
-    await db[Collections.ESOCIAL_EVENTS].create_index("ideTrab.cpfTrab")
-    await db[Collections.ESOCIAL_EVENTS].create_index("ideEmpregador.nrInsc")
-    await db[Collections.ESOCIAL_EVENTS].create_index("infoProcesso.nrProcTrab")
-    await db[Collections.ESOCIAL_EVENTS].create_index("status")
+    """Cria índices necessários no MongoDB - COM PROTEÇÃO"""
+    try:
+        db = await get_async_db()
+        
+        # ⚡ Timeout rápido para criar índices
+        # Índices para esocial_events (S-2500)
+        await db[Collections.ESOCIAL_EVENTS].create_index("event_id", unique=True)
+        await db[Collections.ESOCIAL_EVENTS].create_index("ideTrab.cpfTrab")
+        await db[Collections.ESOCIAL_EVENTS].create_index("ideEmpregador.nrInsc")
+        await db[Collections.ESOCIAL_EVENTS].create_index("infoProcesso.nrProcTrab")
+        await db[Collections.ESOCIAL_EVENTS].create_index("status")
+        await db[Collections.ESOCIAL_EVENTS].create_index([("created_at", -1)])
+        
+        # Outros índices...
+        logger.info("✅ Índices MongoDB criados/verificados")
+    except Exception as e:
+        logger.warning(f"⚠️ Não foi possível criar índices MongoDB: {e}")
+        # Não bloqueia a aplicação
     await db[Collections.ESOCIAL_EVENTS].create_index([("created_at", -1)])
     
     # Índices para s2501_events
@@ -200,18 +228,42 @@ async def ensure_indexes():
         name="idx_processo"
     )
     
-    logger.info("Índices MongoDB criados/verificados")
+    # ========================================
+    # ÍNDICES PARA users (AUTENTICAÇÃO)
+    # ========================================
+    await db[Collections.USERS].create_index(
+        "username", 
+        unique=True,
+        name="idx_username_unique"
+    )
+    await db[Collections.USERS].create_index(
+        "role",
+        name="idx_role"
+    )
+    
+    logger.info("✅ Índices MongoDB criados com sucesso!")
 
 # ============================================================================
-# LIFECYCLE - Para usar com FastAPI
+# STARTUP/SHUTDOWN DO MONGODB
 # ============================================================================
 
-async def startup_mongodb():
-    """Inicializa MongoDB na startup da aplicação"""
-    connected = await check_mongodb_connection()
-    if connected:
-        await ensure_indexes()
-    return connected
+async def startup_mongodb() -> bool:
+    """Inicializa MongoDB - NÃO BLOQUEANTE"""
+    try:
+        connected = await check_mongodb_connection()
+        if connected:
+            await ensure_indexes()
+            logger.info("🚀 MongoDB pronto para uso (S-2500)")
+        else:
+            logger.warning("⚠️ MongoDB indisponível - Sistema funcionará apenas com SQLite (S-2501)")
+        return connected
+    except Exception as e:
+        logger.warning(f"⚠️ Erro ao inicializar MongoDB: {e}")
+        return False
+
+# ============================================================================
+# FUNÇÕES AUXILIARES PARA USO COM FASTAPI
+# ============================================================================
 
 async def shutdown_mongodb():
     """Fecha conexões MongoDB no shutdown da aplicação"""

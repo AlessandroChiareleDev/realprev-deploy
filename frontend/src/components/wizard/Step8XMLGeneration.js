@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useWizard } from './WizardContext';
 
-const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
 
 /**
  * Step 8: Geração XML S-2500

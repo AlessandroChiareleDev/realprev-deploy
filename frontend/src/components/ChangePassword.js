@@ -27,7 +27,7 @@ const ChangePassword = ({ onPasswordChanged }) => {
     }
 
     try {
-      const resp = await fetch(`${process.env.REACT_APP_API_URL || 'http://localhost:8001'}/users/me/password`, {
+      const resp = await fetch(`${process.env.REACT_APP_API_URL || 'http://localhost:8000'}/users/me/password`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',

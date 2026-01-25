@@ -20,6 +20,9 @@ class IdeEmpregadorCreate(BaseModel):
     ccp: Optional[str] = 'N'
     agro: Optional[str] = 'N'
     setor: Optional[str] = 'industria'  # 'industria' = FPAS 507, 'comercio' = FPAS 515
+    # Campos Simples Nacional / MEI (vindos da consulta SERPRO)
+    optante_simples: Optional[bool] = None
+    optante_mei: Optional[bool] = None
     
     @field_validator('tplnsc')
     @classmethod
@@ -769,6 +772,7 @@ class AjusteGilrat(BaseModel):
 class CalculationPreviewResult(BaseModel):
     result_calcs: List[ResultCalc]
     parcelamentos: List[Parcelamento]
+    calculation_logs: Optional[List[str]] = []
 
 # --- Schemas for other models ---
 

@@ -7,6 +7,7 @@ import pytz
 
 # Configure root logger once
 logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
 
 from fastapi import Depends, FastAPI, HTTPException, status, Form, File, UploadFile
 from fastapi.responses import JSONResponse, Response
@@ -33,6 +34,29 @@ app = FastAPI()
 from routes.consulta_extra import router as consulta_extra_router
 app.include_router(consulta_extra_router)
 
+# --- Status do Sistema ---
+@app.get("/status")
+async def system_status():
+    """Retorna status do sistema (SQLite + MongoDB)"""
+    from mongodb_safe import is_mongodb_available
+    
+    mongo_status = await is_mongodb_available()
+    
+    return {
+        "status": "ok",
+        "databases": {
+            "sqlite": {
+                "status": "active",
+                "usage": "S-2501 (Tributos)"
+            },
+            "mongodb": {
+                "status": "active" if mongo_status else "unavailable",
+                "usage": "S-2500 (Processos)" if mongo_status else "disabled"
+            }
+        },
+        "mode": "hybrid" if mongo_status else "sqlite-only"
+    }
+
 # --- Scheduler S-5501 Automático ---
 from scheduler_s5501 import iniciar_scheduler, parar_scheduler, status_scheduler
 
@@ -43,19 +67,27 @@ from mongodb_config import startup_mongodb, shutdown_mongodb, ensure_indexes
 async def startup_event():
     """Iniciar scheduler e MongoDB ao subir o backend"""
     iniciar_scheduler()
-    # Iniciar MongoDB e criar índices
-    await startup_mongodb()
-    # Criar índice para consultas extras
-    from mongodb_config import get_async_db
-    db = await get_async_db()
-    await db.cpf_consultas_extras.create_index("cpf", unique=True)
-    await db.cpf_consultas_extras.create_index([("cache_valido_ate", 1)])
+    
+    # ⚡ MongoDB com timeout rápido (2s) - NÃO BLOQUEIA startup
+    try:
+        from mongodb_config import startup_mongodb
+        mongo_ok = await startup_mongodb()
+        if mongo_ok:
+            logger.info("✅ Sistema híbrido: MongoDB (S-2500) + SQLite (S-2501)")
+        else:
+            logger.warning("⚠️ Modo SQLite apenas (S-2501) - MongoDB indisponível")
+    except Exception as e:
+        logger.warning(f"⚠️ MongoDB não inicializado: {e} - Usando apenas SQLite")
 
 @app.on_event("shutdown")
 async def shutdown_event():
     """Parar scheduler e MongoDB ao desligar o backend"""
     parar_scheduler()
-    await shutdown_mongodb()
+    try:
+        from mongodb_config import shutdown_mongodb
+        await shutdown_mongodb()
+    except:
+        pass  # MongoDB pode não estar inicializado
 
 # --- Database Session Dependency ---
 def get_db():
@@ -106,6 +138,7 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
     return encoded_jwt
 
 # --- Database User Helpers ---
+# ⚠️ APENAS SQLite - MongoDB removido para evitar timeouts
 
 def get_user(db: Session, username: str):
     logging.info(f"get_user: Searching for username='{username}'")
@@ -136,6 +169,8 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: Session = De
     except JWTError as e:
         logging.exception(f"get_current_user: JWTError during token decoding: {e}")
         raise credentials_exception
+    
+    # ⚠️ APENAS SQLite - MongoDB desabilitado
     user = get_user(db, username=token_data.username)
     if user is None:
         logging.warning(f"User '{token_data.username}' not found in database for token, raising credentials exception.")
@@ -241,6 +276,8 @@ async def obter_configuracao_ambiente(current_user: models.User = Depends(get_cu
 @app.post("/token", response_model=schemas.Token)
 async def login_for_access_token(db: Session = Depends(get_db), form_data: OAuth2PasswordRequestForm = Depends()):
     logging.info(f"Login attempt - Username: '{form_data.username}'")
+    
+    # ⚠️ APENAS SQLite - MongoDB desabilitado para evitar timeouts
     user = get_user(db, form_data.username)
     if not user:
         logging.warning(f"Login failed - User not found: '{form_data.username}'")
@@ -1112,15 +1149,192 @@ def calculate_preview_endpoint(
 ):
     """
     Calculates contributions and installments based on form data without persisting the results.
-    Returns the calculated data for preview.
+    Returns the calculated data for preview with detailed logs.
     """
     try:
         import calculation_logic
-        # Ensure the form data is passed correctly to the logic function
-        results = calculation_logic.calculate_preview(data=request_data.form_data, params=request_data.calc_params, db=db)
-        return results
+        from io import StringIO
+        
+        # Captura logs durante o cálculo
+        log_stream = StringIO()
+        log_handler = logging.StreamHandler(log_stream)
+        log_handler.setLevel(logging.INFO)
+        formatter = logging.Formatter('%(message)s')
+        log_handler.setFormatter(formatter)
+        
+        # Adiciona handler temporário ao logger root
+        root_logger = logging.getLogger()
+        root_logger.addHandler(log_handler)
+        
+        try:
+            # Ensure the form data is passed correctly to the logic function
+            results = calculation_logic.calculate_preview(data=request_data.form_data, params=request_data.calc_params, db=db)
+            
+            # Adiciona logs capturados ao resultado
+            logs_capturados = log_stream.getvalue()
+            if logs_capturados:
+                # Divide logs em linhas para facilitar renderização no frontend
+                results['calculation_logs'] = logs_capturados.split('\n')
+            else:
+                results['calculation_logs'] = []
+            
+            return results
+        finally:
+            # Remove handler temporário
+            root_logger.removeHandler(log_handler)
+            
     except Exception as e:
         logging.error(f"Error during preview calculation for CPF {cpf}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/calculate-preview-export/{cpf}")
+def calculate_preview_export_txt(
+    cpf: str,
+    request_data: schemas.CalculationPreviewRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.user]))
+):
+    """
+    Calcula e exporta os logs detalhados do cálculo preview em formato TXT.
+    """
+    try:
+        import calculation_logic
+        from io import StringIO
+        
+        # Captura logs durante o cálculo
+        log_stream = StringIO()
+        log_handler = logging.StreamHandler(log_stream)
+        log_handler.setLevel(logging.INFO)
+        formatter = logging.Formatter('%(message)s')  # Formato simplificado para TXT
+        log_handler.setFormatter(formatter)
+        
+        # Adiciona handler temporário ao logger root
+        root_logger = logging.getLogger()
+        root_logger.addHandler(log_handler)
+        
+        try:
+            results = calculation_logic.calculate_preview(
+                data=request_data.form_data, 
+                params=request_data.calc_params, 
+                db=db
+            )
+            
+            # Formata resultado em TXT
+            txt_content = f"""{'='*80}
+RELATÓRIO DE CÁLCULO TRIBUTÁRIO - PREVIEW
+Data: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')}
+CPF: {cpf}
+Usuário: {current_user.username}
+{'='*80}
+
+"""
+            
+            # Adiciona informações do empregador
+            emp = request_data.form_data.ideEmpregador
+            txt_content += f"""DADOS DO EMPREGADOR:
+{'-'*80}
+CNPJ/CPF: {emp.nrInsc}
+CNAE: {emp.codCNAE}
+Natureza Jurídica: {getattr(emp, 'natJur', 'N/A')}
+Optante MEI: {'SIM' if getattr(emp, 'optante_mei', False) else 'NÃO'}
+Optante Simples: {'SIM' if getattr(emp, 'optante_simples', False) else 'NÃO'}
+
+"""
+            
+            # Adiciona resultados calculados
+            txt_content += f"""RESULTADO DOS CÁLCULOS:
+{'-'*80}
+
+"""
+            
+            if results.get('calculation_results'):
+                for idx, calc in enumerate(results['calculation_results'], 1):
+                    periodo = calc.get('periodo', 'N/A')
+                    if isinstance(periodo, date):
+                        periodo = periodo.strftime('%m/%Y')
+                    
+                    txt_content += f"""PERÍODO {idx}: {periodo}
+{'~'*40}
+FPAS: {calc.get('codfpas', 'N/A')}
+Cód. Terceiros: {calc.get('cod_terc', 'N/A')}
+
+BASES DE CÁLCULO:
+  Mensal: R$ {calc.get('basecal', 0):,.2f}
+  13º Salário: R$ {calc.get('basecaldec', 0):,.2f}
+
+INSS SEGURADO:
+  Mensal: R$ {calc.get('insscal', 0):,.2f}
+  13º: R$ {calc.get('inssdec', 0):,.2f}
+  Total: R$ {calc.get('insstotal', 0):,.2f}
+  Código Receita: {calc.get('codreceitainss', 'N/A')}
+
+GILRAT:
+  Valor: R$ {calc.get('gilrat', 0):,.2f}
+  Código Receita: {calc.get('codreceitagilrat', 'N/A')}
+
+CONTRIBUIÇÕES PATRONAIS:
+  Previdência Social: R$ {calc.get('contribpatronal', 0):,.2f}
+  Código Receita: {calc.get('contribpatrondecreceita', 'N/A')}
+  Salário-Educação: R$ {calc.get('saleduc', 0):,.2f}
+  INCRA: R$ {calc.get('incra', 0):,.2f}
+  SENAI: R$ {calc.get('senai', 0):,.2f}
+  SESI: R$ {calc.get('sesi', 0):,.2f}
+  SEBRAE: R$ {calc.get('sebrae', 0):,.2f}
+  SENAC: R$ {calc.get('senac', 0):,.2f}
+  SESC: R$ {calc.get('sesc', 0):,.2f}
+  SENAR: R$ {calc.get('senar', 0):,.2f}
+  SESCOOP: R$ {calc.get('sescoop', 0):,.2f}
+
+"""
+            
+            # Adiciona parcelamento se houver
+            if request_data.calc_params.has_installment and results.get('installments'):
+                txt_content += f"""\n{'='*80}
+PARCELAMENTO ({request_data.calc_params.installment_type.upper()})
+{'-'*80}
+Número de Parcelas: {request_data.calc_params.num_installments}
+Período Apuração/Pagamento: {request_data.calc_params.per_apur_pgto}
+
+"""
+                
+                for inst in results['installments']:
+                    parcela = inst.get('parcela', 'N/A')
+                    mesano = inst.get('mesano_pagto', 'N/A')
+                    if isinstance(mesano, date):
+                        mesano = mesano.strftime('%m/%Y')
+                    
+                    txt_content += f"""Parcela {parcela} - Pagamento: {mesano}
+  Contrib. Patronal: R$ {inst.get('contribpatronal', 0):,.2f}
+  GILRAT: R$ {inst.get('gilrat', 0):,.2f}
+  Salário-Educação: R$ {inst.get('saleduc', 0):,.2f}
+  INCRA: R$ {inst.get('incra', 0):,.2f}
+  Total Terceiros: R$ {(inst.get('senai', 0) + inst.get('sesi', 0) + inst.get('sebrae', 0) + inst.get('senac', 0) + inst.get('sesc', 0) + inst.get('senar', 0) + inst.get('sescoop', 0)):,.2f}
+
+"""
+            
+            # Adiciona logs capturados
+            txt_content += f"""\n{'='*80}
+LOGS DETALHADOS DO CÁLCULO
+{'-'*80}
+"""
+            txt_content += log_stream.getvalue()
+            
+            txt_content += f"\n{'='*80}\nFIM DO RELATÓRIO\n{'='*80}\n"
+            
+            return Response(
+                content=txt_content,
+                media_type="text/plain; charset=utf-8",
+                headers={
+                    "Content-Disposition": f"attachment; filename=calculo_preview_{cpf}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
+                }
+            )
+        
+        finally:
+            # Remove handler temporário
+            root_logger.removeHandler(log_handler)
+            
+    except Exception as e:
+        logging.error(f"Erro ao exportar cálculo preview para CPF {cpf}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/calculate/{cpf}")
@@ -5956,3 +6170,9 @@ def excluir_parcelamento_irrf(
     return {"message": f"Parcelamento removido para CPF {cpf_trab}", "success": True}
 
 
+# ============================================================================
+# INICIALIZAÇÃO DO SERVIDOR
+# ============================================================================
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)

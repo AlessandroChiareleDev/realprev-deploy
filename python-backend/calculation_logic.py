@@ -22,10 +22,11 @@ def get_db():
 def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationParameters', db: Session):
     """
     Calculates tributary contributions based on in-memory form data without saving to the database.
-    Returns the calculated results directly.
+    Returns the calculated results directly with detailed logging.
     """
-    logging.info("="*50)
-    logging.info(f"[PREVIEW-CALC] INICIANDO CÁLCULO-PRÉVIO PARA CPF: {data.ideTrab.cpfTrab}")
+    logging.info("="*80)
+    logging.info(f"[PREVIEW-CALC] ▶️ INICIANDO CÁLCULO PREVIEW PARA CPF: {data.ideTrab.cpfTrab}")
+    logging.info("="*80)
     
     cleaned_cpf = "".join(filter(str.isdigit, data.ideTrab.cpfTrab))
     if not cleaned_cpf:
@@ -37,9 +38,25 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
         evt_cont_proc = data.evtContProc
         ide_proc_nr = evt_cont_proc.nrProcTrab
         
-        logging.info(f"[PREVIEW-CALC] >> Empregador. CNAE: {ide_empregador.codCNAE}, FAE ID: {ide_empregador.fae_id}")
-        logging.info(f"[PREVIEW-CALC] >> Valores FPAS recebidos: coop='{getattr(ide_empregador, 'coop', 'N/A')}', ccp='{getattr(ide_empregador, 'ccp', 'N/A')}', agro='{getattr(ide_empregador, 'agro', 'N/A')}', setor='{getattr(ide_empregador, 'setor', 'N/A')}'")
-        logging.info(f"[PREVIEW-CALC] >> Processo: {ide_proc_nr}")
+        logging.info(f"")
+        logging.info(f"📊 DADOS DO EMPREGADOR:")
+        logging.info(f"   CNPJ/CPF: {ide_empregador.nrinsc}")
+        logging.info(f"   CNAE: {ide_empregador.codCNAE}")
+        logging.info(f"   FAE ID: {ide_empregador.fae_id}")
+        logging.info(f"   Natureza Jurídica: {getattr(ide_empregador, 'natJur', 'N/A')}")
+        logging.info(f"   Optante MEI: {getattr(ide_empregador, 'optante_mei', False)}")
+        logging.info(f"   Optante Simples: {getattr(ide_empregador, 'optante_simples', False)}")
+        
+        logging.info(f"")
+        logging.info(f"📝 CRITÉRIOS FPAS:")
+        logging.info(f"   Cooperativa (coop): {getattr(ide_empregador, 'coop', 'N/A')}")
+        logging.info(f"   Rural CCP (ccp): {getattr(ide_empregador, 'ccp', 'N/A')}")
+        logging.info(f"   Agroindústria (agro): {getattr(ide_empregador, 'agro', 'N/A')}")
+        logging.info(f"   Setor: {getattr(ide_empregador, 'setor', 'N/A')}")
+        
+        logging.info(f"")
+        logging.info(f"⚖️ PROCESSO TRABALHISTA:")
+        logging.info(f"   Número: {ide_proc_nr}")
 
         # Obter critérios FPAS do ideEmpregador
         coop = getattr(ide_empregador, 'coop', 'N') or 'N'
@@ -187,7 +204,9 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
             gilrat_percentual_final = (rat_decimal * percentual_ajuste) + aliquota_fae
             percentual_gilrat_ajustado_por_ano[year] = gilrat_percentual_final.quantize(Decimal("0.000000"), rounding=ROUND_HALF_UP)
 
-        logging.info(f"[PREVIEW-CALC] >> Critérios FPAS: codfpas={cod_fpas}, coop={coop}, ccp={ccp}, agro={agro}")
+        logging.info(f"")
+        logging.info(f"🔍 BUSCA DE CONTRIBUIÇÕES FPAS:")
+        logging.info(f"   Critérios: codfpas={cod_fpas}, coop={coop}, ccp={ccp}, agro={agro}")
         
         fpas_contribuicoes = db.query(models.Fpas).filter(
             models.Fpas.codfpas == cod_fpas,
@@ -197,18 +216,26 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
         ).all()
         
         if not fpas_contribuicoes:
-            logging.warning(f"[PREVIEW-CALC] Nenhuma contribuição FPAS encontrada para codfpas={cod_fpas}, coop={coop}, ccp={ccp}, agro={agro}")
+            logging.warning(f"   ⚠️ NENHUMA contribuição FPAS encontrada!")
         else:
-            logging.info(f"[PREVIEW-CALC] >> {len(fpas_contribuicoes)} contribuições FPAS encontradas.")
+            logging.info(f"   ✅ {len(fpas_contribuicoes)} contribuições encontradas:")
+            for contrib in fpas_contribuicoes:
+                logging.info(f"      • {contrib.tipo_contribuicao}: {contrib.percentual}% (Receita: {contrib.cod_receita})")
         
         all_result_calcs = []
 
-        for period in periods:
+        for idx, period in enumerate(periods, 1):
             period_str = period.strftime("%m/%Y")
+            
+            logging.info(f"")
+            logging.info(f"{'='*80}")
+            logging.info(f"📅 PERÍODO {idx}/{len(periods)}: {period_str}")
+            logging.info(f"{'='*80}")
             
             calc_trib_period = next((p for p in data.calculoTributos if p.perRef == period_str), None)
 
             if not calc_trib_period:
+                logging.warning(f"   ⚠️ Dados não encontrados para período {period_str}")
                 continue
 
             vr_bc_cp_mensal = Decimal(str(calc_trib_period.vrBcCpMensal).replace(',','.')) if calc_trib_period.vrBcCpMensal else Decimal("0.00")
@@ -217,22 +244,38 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
             vr_inss_13 = Decimal(str(calc_trib_period.vrinss13).replace(',','.')) if calc_trib_period.vrinss13 else Decimal("0.00")
             base_calculo_total = vr_bc_cp_mensal + vr_bc_cp_13
             
+            logging.info(f"")
+            logging.info(f"💰 BASES DE CÁLCULO:")
+            logging.info(f"   Mensal (vrBcCpMensal): R$ {vr_bc_cp_mensal:,.2f}")
+            logging.info(f"   13º Salário (vrBcCp13): R$ {vr_bc_cp_13:,.2f}")
+            logging.info(f"   TOTAL: R$ {base_calculo_total:,.2f}")
+            
+            logging.info(f"")
+            logging.info(f"👤 INSS SEGURADO (informado):")
+            logging.info(f"   Mensal: R$ {vr_inss_mensal:,.2f}")
+            logging.info(f"   13º: R$ {vr_inss_13:,.2f}")
+            logging.info(f"   Total: R$ {(vr_inss_mensal + vr_inss_13):,.2f}")
+            
             # Solução provisória até ter a API SERPRO: verificar natureza jurídica para códigos de receita
             nat_jur = getattr(ide_empregador, 'natJur', '') or ''
             # Normalizar natJur removendo hífen para comparação
             nat_jur_limpo = nat_jur.replace('-', '')
             nat_jur_especiais = ['2038', '2046', '2054', '2062', '2070', '2089', '2097', '2127', '2143']
             is_nat_jur_especial = nat_jur_limpo in nat_jur_especiais
-            logging.info(f"[PREVIEW-CALC] >> Natureza Jurídica: {nat_jur} (limpo: {nat_jur_limpo}), É especial: {is_nat_jur_especial}")
+            
+            logging.info(f"")
+            logging.info(f"🏢 VERIFICAÇÃO NATUREZA JURÍDICA:")
+            logging.info(f"   Natureza: {nat_jur} (limpo: {nat_jur_limpo})")
+            logging.info(f"   É especial: {'SIM' if is_nat_jur_especial else 'NÃO'}")
             
             # Código receita INSS
             if is_nat_jur_especial:
                 cod_receita_inss = '108251'
-                logging.info(f"[PREVIEW-CALC] >> Código Receita INSS (via natJur especial): {cod_receita_inss}")
+                logging.info(f"   📝 Código Receita INSS (natJur especial): {cod_receita_inss}")
             else:
                 info_cr_contrib_inss = next((c for c in calc_trib_period.infoCRContrib if c.tpCR == "108201"), None)
                 cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss and info_cr_contrib_inss.descrRec else '108201'
-                logging.info(f"[PREVIEW-CALC] >> Código Receita INSS: {cod_receita_inss}")
+                logging.info(f"   📝 Código Receita INSS (padrão): {cod_receita_inss}")
         
             result = {
                 "cpf": cleaned_cpf,
@@ -253,6 +296,15 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
             
             gilrat_valor_monetario = base_calculo_total * gilrat_percentual_final
             result["gilrat"] = gilrat_valor_monetario.quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
+            
+            logging.info(f"")
+            logging.info(f"⚡ CÁLCULO GILRAT:")
+            logging.info(f"   Ano: {ano_periodo}")
+            logging.info(f"   RAT Original: {rat_original}%")
+            logging.info(f"   FAE: {aliquota_fae}")
+            logging.info(f"   Percentual Final: {gilrat_percentual_final}")
+            logging.info(f"   Base: R$ {base_calculo_total:,.2f}")
+            logging.info(f"   GILRAT = R$ {base_calculo_total:,.2f} × {gilrat_percentual_final} = R$ {result['gilrat']:,.2f}")
         
             # Código receita GILRAT
             # Para empresas normais (não especiais), o código padrão é 164651 (codtp=01)
@@ -260,15 +312,63 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
             # 01=164651 (empresa normal), 02=164659 (doméstico), 03=164652 (SIMPLES concomitante), 04=114152 (adicional SIMPLES)
             if is_nat_jur_especial:
                 result["codreceitagilrat"] = '164651'
-                logging.info(f"[PREVIEW-CALC] >> Código Receita GILRAT (via natJur especial): 164651")
+                logging.info(f"   📝 Código Receita GILRAT (natJur especial): 164651")
             else:
                 # Usar código padrão 164651 (codtp=01) para empresas normais
                 result["codreceitagilrat"] = '164651'
-                logging.info(f"[PREVIEW-CALC] >> Código Receita GILRAT (padrão empresa): 164651")
+                logging.info(f"   📝 Código Receita GILRAT (padrão): 164651")
+            
+            # ========================================
+            # CÁLCULO ESPECIAL PARA MEI
+            # ========================================
+            # Se a empresa é MEI (optante_mei = True), aplicar cálculo simplificado:
+            # - Contribuição patronal = (vrBcCpMensal + vrBcCp13) × 3%
+            # - Código receita patronal = 113857
+            # - Código receita INSS = 108257
+            # - Não calcula contribuições de terceiros (FPAS)
+            optante_mei = getattr(ide_empregador, 'optante_mei', False) or False
+            
+            if optante_mei:
+                logging.info(f"")
+                logging.info(f"🏪 EMPRESA MEI DETECTADA - CÁLCULO SIMPLIFICADO:")
+                logging.info(f"   Percentual MEI: 3%")
+                logging.info(f"   Base Total: R$ {base_calculo_total:,.2f}")
+                
+                # Cálculo MEI: 3% sobre a base de cálculo total
+                percentual_mei = Decimal("0.03")
+                contrib_patronal_mei = (base_calculo_total * percentual_mei).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
+                
+                logging.info(f"   Contrib. Patronal MEI = R$ {base_calculo_total:,.2f} × 3% = R$ {contrib_patronal_mei:,.2f}")
+                
+                result["contribpatronal"] = contrib_patronal_mei
+                result["contribpatrondecreceita"] = '113857'
+                result["codreceitainss"] = '108257'
+                result["insstotal"] = (vr_inss_mensal + vr_inss_13).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
+                
+                # MEI não tem GILRAT nem contribuições de terceiros
+                result["gilrat"] = Decimal("0.00")
+                result["codreceitagilrat"] = ''
+                
+                logging.info(f"   📝 Código Receita Patronal: 113857")
+                logging.info(f"   📝 Código Receita INSS: 108257")
+                logging.info(f"   ✅ GILRAT: R$ 0,00 (MEI não paga)")
+                logging.info(f"   ✅ Terceiros: R$ 0,00 (MEI não paga)")
+                
+                # Pular loop de contribuições FPAS para MEI
+                all_result_calcs.append(result)
+                logging.info(f"   ✅ Período {period_str} calculado (MEI)")
+                continue
+            
+            # ========================================
+            # CÁLCULO PADRÃO (NÃO MEI)
+            # ========================================
+            logging.info(f"")
+            logging.info(f"🧮 CÁLCULO DAS CONTRIBUIÇÕES FPAS:")
+            
+            total_terceiros = Decimal("0.00")
             
             for contribuicao in fpas_contribuicoes:
                 percentual_fpas = contribuicao.percentual / Decimal('100')
-                logging.info(f"[PREVIEW-CALC-DETAIL] Contrib: '{contribuicao.tipo_contribuicao.strip()}', Base: {base_calculo_total}, Percentual (from DB): {contribuicao.percentual}, Percentual (used): {percentual_fpas}")
                 valor_calculado_fpas = base_calculo_total * percentual_fpas
                 
                 # Mapeamento de tipo_contribuicao para campo do modelo
@@ -311,13 +411,41 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
 
                 if field_name:
                     result[field_name] = valor_calculado_fpas.quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
+                    logging.info(f"   • {contribuicao.tipo_contribuicao}: {contribuicao.percentual}% de R$ {base_calculo_total:,.2f} = R$ {valor_calculado_fpas:,.2f}")
+                
                 if receita_field_name:
                     result[receita_field_name] = contribuicao.cod_receita or ''
+                    logging.info(f"     📝 Código Receita: {contribuicao.cod_receita or 'N/A'}")
+
+            logging.info(f"\n🧮 CÁLCULO DAS CONTRIBUIÇÕES FPAS CONCLUÍDO")
+            
+            # ========== REGRA ESPECIAL: DOMÉSTICO (CNAE 9700500) ==========
+            # Para empregadores domésticos, usar códigos de receita específicos
+            if cleaned_cnae == '9700500':
+                logging.info(f"\n🏠 CNAE DOMÉSTICO DETECTADO (9700500)")
+                logging.info(f"   ⚠️ Sobrescrevendo códigos de receita padrão:")
+                logging.info(f"   • Contrib. Patronal: {result.get('contribpatrondecreceita', 'N/A')} → 113858")
+                logging.info(f"   • GILRAT: {result.get('codreceitagilrat', 'N/A')} → 164659")
+                logging.info(f"   • INSS Segurado: {result.get('codreceitainss', 'N/A')} → 108253")
+                
+                result["contribpatrondecreceita"] = '113858'
+                result["codreceitagilrat"] = '164659'
+                result["codreceitainss"] = '108253'
+                
+                logging.info(f"   ✅ Códigos DOMÉSTICO aplicados com sucesso")
+            # ==============================================================
 
             all_result_calcs.append(result)
         
+        logging.info(f"\n📋 RESULTADO DO PERÍODO ADICIONADO À LISTA")
+        logging.info(f"   Total de períodos processados: {len(all_result_calcs)}")
+        
         all_installments = []
         if params.has_installment:
+            logging.info(f"\n💳 INICIANDO CÁLCULO DE PARCELAMENTO")
+            logging.info(f"   Tipo: {params.installment_type}")
+            logging.info(f"   Número de parcelas: {params.num_installments}")
+            logging.info(f"   Período de pagamento: {params.per_apur_pgto or 'Usar período do cálculo'}")
             def get_payment_date(start_period: date, month_offset: int) -> date:
                 year = start_period.year
                 month = start_period.month + month_offset
@@ -339,7 +467,10 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
                 rc_non_numeric_data = {key: rc.get(key) for key in rc if key not in numeric_fields_to_distribute}
 
                 if params.installment_type == 'judicial':
+                    logging.info(f"\n   📊 PARCELAMENTO JUDICIAL (Distribuição igualitária)")
                     effective_num_installments = params.num_installments if params.num_installments and params.num_installments > 0 else 1
+                    logging.info(f"   Parcelas efetivas: {effective_num_installments}")
+                    
                     # Calculate all installments; adjust last one for rounding
                     installments_for_this_rc = []
                     for i in range(effective_num_installments):
@@ -354,18 +485,25 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
                             else:
                                 new_parcela[field] = (rc.get(field, Decimal("0.00")) / effective_num_installments).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
                         installments_for_this_rc.append(new_parcela)
+                        logging.info(f"      Parcela {i+1}/{effective_num_installments}: Data={get_payment_date(start_date_for_installments, i)}")
+                    
                     all_installments.extend(installments_for_this_rc)
+                    logging.info(f"   ✅ {len(installments_for_this_rc)} parcelas judiciais criadas")
 
                 elif params.installment_type == 'cpc916':
+                    logging.info(f"\n   ⚖️ PARCELAMENTO ART. 916 CPC (30% entrada + saldo parcelado)")
                     # Para CPC916 (Art. 916), usar mínimo 6 parcelas para os 70% restantes (total 7: 30% + 6x)
                     # Se num_installments for menor que 2, usar padrão de 6
                     effective_num_installments_cpc = params.num_installments if params.num_installments and 2 <= params.num_installments <= 6 else 6
+                    logging.info(f"   Entrada (30%): Data={start_date_for_installments}")
+                    logging.info(f"   Saldo (70%): {effective_num_installments_cpc} parcelas")
                     
                     # Calculate down payment (30%)
                     down_payment_parcela = {**rc_non_numeric_data, 'parcela': 0, 'mesano_pagto': start_date_for_installments}
                     for field in numeric_fields_to_distribute:
                         down_payment_parcela[field] = (rc.get(field, Decimal("0.00")) * Decimal("0.30")).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
                     all_installments.append(down_payment_parcela)
+                    logging.info(f"      Parcela 0 (Entrada 30%): R$ {down_payment_parcela.get('insstotal', 0):,.2f}")
 
                     # Calculate remaining 70% in installments; adjust last one for rounding
                     installments_70_for_this_rc = []
@@ -381,7 +519,16 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
                             else:
                                 new_parcela[field] = (remaining_70_percent / effective_num_installments_cpc).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
                         installments_70_for_this_rc.append(new_parcela)
+                        logging.info(f"      Parcela {i+1}/{effective_num_installments_cpc}: Data={get_payment_date(start_date_for_installments, i + 1)}")
+                    
                     all_installments.extend(installments_70_for_this_rc)
+                    logging.info(f"   ✅ Parcelamento CPC916 criado: 1 entrada + {len(installments_70_for_this_rc)} parcelas")
+        
+        logging.info(f"\n" + "="*80)
+        logging.info(f"✅ CÁLCULO PREVIEW FINALIZADO COM SUCESSO")
+        logging.info(f"   Total de períodos calculados: {len(all_result_calcs)}")
+        logging.info(f"   Total de parcelas geradas: {len(all_installments)}")
+        logging.info(f"="*80)
         
         return {"result_calcs": all_result_calcs, "parcelamentos": all_installments}
 
@@ -621,6 +768,45 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
             logging.info(f"[PERIOD-LOOP] >> Bases de Cálculo: Mensal={vr_bc_cp_mensal}, 13º={vr_bc_cp_13}, Total={base_calculo_total}")
             logging.info(f"[PERIOD-LOOP] >> Valores INSS: Mensal={vr_inss_mensal}, 13º={vr_inss_13}")
             
+            # ==========================================================================
+            # CÁLCULO ESPECIAL PARA MEI (Microempreendedor Individual)
+            # Se optante_mei = True, aplica 3% sobre a base de cálculo total
+            # e não calcula contribuições FPAS nem terceiros
+            # ==========================================================================
+            optante_mei = getattr(ide_empregador, 'optante_mei', False) or False
+            
+            if optante_mei:
+                logging.info(f"[PERIOD-LOOP] >> 🏪 EMPRESA MEI DETECTADA - Aplicando cálculo simplificado 3%")
+                
+                # Cálculo MEI: 3% sobre a base de cálculo total (mensal + 13º)
+                percentual_mei = Decimal("0.03")
+                contrib_patronal_mei = (base_calculo_total * percentual_mei).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
+                
+                logging.info(f"[PERIOD-LOOP] >> Base de cálculo total: {base_calculo_total}")
+                logging.info(f"[PERIOD-LOOP] >> Percentual MEI: 3%")
+                logging.info(f"[PERIOD-LOOP] >> Contribuição patronal MEI: {contrib_patronal_mei}")
+                
+                # Criar resultado simplificado para MEI
+                result = models.ResultCalc(
+                    cpf=cleaned_cpf,
+                    proceso=ide_proc.nrProc,
+                    periodo=datetime.strptime(period_str, "%m/%Y").date().replace(day=1),
+                    basecal=vr_bc_cp_mensal,
+                    basecaldec=vr_bc_cp_13,
+                    insscal=vr_inss_mensal,
+                    inssdec=vr_inss_13,
+                    insstotal=(vr_inss_mensal + vr_inss_13),
+                    codreceitainss='108257',  # Código receita MEI
+                    contribpatronal=contrib_patronal_mei,
+                    contribpatrondecreceita='113857',  # Código receita patronal MEI
+                    gilrat=Decimal("0.00"),  # MEI não tem GILRAT
+                    codreceitagilrat=''  # MEI não tem código GILRAT
+                )
+                
+                logging.info(f"[PERIOD-LOOP] >> Objeto ResultCalc MEI para o período {period_str}: contribpatronal={contrib_patronal_mei}, codreceitainss=108257, contribpatrondecreceita=113857")
+                db.add(result)
+                continue  # Pular para o próximo período (não calcula FPAS/terceiros)
+            
             # Solução provisória até ter a API SERPRO: verificar natureza jurídica para códigos de receita
             nat_jur = getattr(ide_empregador, 'natJur', '') or ''
             # Normalizar natJur removendo hífen para comparação
@@ -707,6 +893,16 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
                     logging.info(f"[PERIOD-LOOP] >> Calculado para '{contribuicao.tipo_contribuicao.strip()}': Base ({base_calculo_total}) * Percentual ({percentual_fpas}) = Valor ({valor_final})")
                 if receita_field_name:
                     setattr(result, receita_field_name, contribuicao.cod_receita or '')
+
+            # ========== REGRA ESPECIAL: DOMÉSTICO (CNAE 9700500) ==========
+            # Para empregadores domésticos, usar códigos de receita específicos
+            if cleaned_cnae == '9700500':
+                logging.info(f"[PERIOD-LOOP] ⚠️ CNAE DOMÉSTICO detectado (9700500) - Aplicando códigos de receita especiais")
+                result.contribpatrondecreceita = '113858'
+                result.codreceitagilrat = '164659'
+                result.codreceitainss = '108253'
+                logging.info(f"[PERIOD-LOOP] >> DOMÉSTICO - contribpatrondecreceita=113858, codreceitagilrat=164659, codreceitainss=108253")
+            # ==============================================================
 
             logging.info(f"[PERIOD-LOOP] >> Objeto ResultCalc final para o período {period_str}: {result.__dict__}")
             db.add(result)
@@ -806,13 +1002,27 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
                 # Copy relevant numeric fields for distribution
                 rc_numeric_values = {field: getattr(rc, field) or Decimal("0.00") for field in numeric_fields_to_distribute}
 
+                # ========== REGRA ESPECIAL: DOMÉSTICO (CNAE 9700500) ==========
+                # Verificar se é DOMÉSTICO e sobrescrever códigos de receita
+                codreceitainss_final = rc.codreceitainss
+                codreceitagilrat_final = rc.codreceitagilrat
+                contribpatrondecreceita_final = rc.contribpatrondecreceita
+                
+                if cleaned_cnae == '9700500':
+                    logging.info(f"[PARCELAMENTO] ⚠️ CNAE DOMÉSTICO detectado (9700500) - Aplicando códigos de receita especiais")
+                    contribpatrondecreceita_final = '113858'
+                    codreceitagilrat_final = '164659'
+                    codreceitainss_final = '108253'
+                    logging.info(f"[PARCELAMENTO] >> DOMÉSTICO - contribpatrondecreceita=113858, codreceitagilrat=164659, codreceitainss=108253")
+                # ==============================================================
+
                 rc_non_numeric_data = {
                     'cpf': rc.cpf,
                     'proceso': rc.proceso,
                     'periodo': rc.periodo,
-                    'codreceitainss': rc.codreceitainss,
-                    'codreceitagilrat': rc.codreceitagilrat,
-                    'contribpatrondecreceita': rc.contribpatrondecreceita,
+                    'codreceitainss': codreceitainss_final,
+                    'codreceitagilrat': codreceitagilrat_final,
+                    'contribpatrondecreceita': contribpatrondecreceita_final,
                     'saleducreceita': rc.saleducreceita,
                     'incrareceita': rc.incrareceita,
                     'senaireceita': rc.senaireceita,

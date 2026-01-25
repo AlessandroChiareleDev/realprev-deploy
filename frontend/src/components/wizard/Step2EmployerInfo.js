@@ -3,7 +3,7 @@ import { useWizard } from './WizardContext';
 import { requiresIdeResp } from '../../utils/s2500Options';
 import axios from 'axios';
 
-const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
 
 /**
  * Step 2: Informações do Empregador S-2500

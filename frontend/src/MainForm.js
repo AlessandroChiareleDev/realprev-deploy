@@ -476,7 +476,76 @@ const TextAreaField = memo(({ label, name, value, onChange, section, index, cont
     );
 });
 
-const ResultadosModal = ({ data, onClose, title }) => {
+const ResultadosModal = ({ data, onClose, title, logs }) => {
+    const exportToTXT = () => {
+        let txtContent = '=' + '='.repeat(78) + '\n';
+        txtContent += 'RELATÓRIO DE CÁLCULO TRIBUTÁRIO\n';
+        txtContent += 'Data: ' + new Date().toLocaleString('pt-BR') + '\n';
+        txtContent += '=' + '='.repeat(78) + '\n\n';
+        
+        // Adicionar dados da tabela
+        data.forEach((record, idx) => {
+            const periodoStr = record.periodo ? 
+                (typeof record.periodo === 'string' ? record.periodo : 
+                 record.periodo.toLocaleString ? record.periodo.toLocaleString('pt-BR').substring(0, 7) : 
+                 String(record.periodo)) : 'N/A';
+            
+            txtContent += `PERÍODO ${idx + 1}: ${periodoStr}\n`;
+            txtContent += '-'.repeat(80) + '\n';
+            Object.entries(record).forEach(([key, value]) => {
+                if (value && value !== '' && value !== '0' && value !== 0) {
+                    txtContent += `${key}: ${value}\n`;
+                }
+            });
+            txtContent += '\n';
+        });
+        
+        // Adicionar logs
+        if (logs && logs.length > 0) {
+            txtContent += '\n' + '='.repeat(80) + '\n';
+            txtContent += 'LOGS DETALHADOS DO CÁLCULO\n';
+            txtContent += '-'.repeat(80) + '\n';
+            txtContent += logs.join('\n');
+        }
+        
+        const blob = new Blob([txtContent], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `calculo_tributos_${new Date().toISOString().slice(0,10)}.txt`;
+        link.click();
+        URL.revokeObjectURL(url);
+    };
+    
+    const exportToXLSX = () => {
+        // Criar CSV (compatível com Excel)
+        let csvContent = 'sep=,\n'; // Força Excel a usar vírgula como separador
+        
+        // Cabeçalho
+        const headers = Object.keys(data[0] || {});
+        csvContent += headers.join(',') + '\n';
+        
+        // Dados
+        data.forEach(record => {
+            const row = headers.map(header => {
+                const value = record[header];
+                if (value === null || value === undefined) return '';
+                // Escapar vírgulas e aspas
+                const strValue = String(value).replace(/"/g, '""');
+                return `"${strValue}"`;
+            });
+            csvContent += row.join(',') + '\n';
+        });
+        
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `calculo_tributos_${new Date().toISOString().slice(0,10)}.csv`;
+        link.click();
+        URL.revokeObjectURL(url);
+    };
+    
     if (!data || data.length === 0) {
         return (
             <div className="modal-overlay">
@@ -565,9 +634,27 @@ const ResultadosModal = ({ data, onClose, title }) => {
 
     return (
         <div className="modal-overlay">
-            <div className="modal-content">
+            <div className="modal-content" style={{ maxWidth: '95vw', width: '1400px', maxHeight: '85vh', overflowY: 'auto' }}>
                 <h2>{title}</h2>
-                <button onClick={onClose} className="modal-close-button">Fechar</button>
+                <div style={{ display: 'flex', gap: '10px', marginBottom: '15px' }}>
+                    <button onClick={onClose} className="modal-close-button" style={{ position: 'relative', top: 'auto', right: 'auto' }}>
+                        Fechar
+                    </button>
+                    <button 
+                        onClick={exportToTXT} 
+                        className="gradient-button"
+                        style={{ padding: '8px 16px', fontSize: '14px' }}
+                    >
+                        📄 Exportar TXT
+                    </button>
+                    <button 
+                        onClick={exportToXLSX} 
+                        className="gradient-button"
+                        style={{ padding: '8px 16px', fontSize: '14px' }}
+                    >
+                        📊 Exportar Excel
+                    </button>
+                </div>
                 <div className="modal-body">
                     <table>
                         <thead>
@@ -587,13 +674,123 @@ const ResultadosModal = ({ data, onClose, title }) => {
                             ))}
                         </tbody>
                     </table>
+                    
+                    {/* Seção de Logs Detalhados */}
+                    {logs && logs.length > 0 && (
+                        <div style={{ 
+                            marginTop: '30px', 
+                            padding: '15px', 
+                            border: '2px solid #2196F3', 
+                            borderRadius: '8px',
+                            backgroundColor: '#f8f9fa'
+                        }}>
+                            <h3 style={{ 
+                                marginBottom: '15px', 
+                                color: '#2196F3',
+                                borderBottom: '1px solid #ddd',
+                                paddingBottom: '8px'
+                            }}>
+                                📋 Logs Detalhados do Cálculo
+                            </h3>
+                            <div style={{
+                                maxHeight: '400px',
+                                overflowY: 'auto',
+                                backgroundColor: '#1e1e1e',
+                                color: '#d4d4d4',
+                                padding: '15px',
+                                borderRadius: '4px',
+                                fontFamily: 'Consolas, Monaco, monospace',
+                                fontSize: '12px',
+                                lineHeight: '1.6',
+                                whiteSpace: 'pre-wrap'
+                            }}>
+                                {logs.map((line, idx) => (
+                                    <div key={idx} style={{
+                                        marginBottom: line.startsWith('=') ? '8px' : '2px',
+                                        color: line.includes('✅') ? '#4caf50' : 
+                                               line.includes('❌') || line.includes('⚠️') ? '#ff9800' :
+                                               line.includes('🏠') || line.includes('🏪') ? '#9c27b0' :
+                                               line.includes('📊') || line.includes('💰') || line.includes('⚡') ? '#2196f3' :
+                                               '#d4d4d4'
+                                    }}>
+                                        {line || '\u00A0'}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
                 </div>
             </div>
         </div>
     );
 };
 
-const ParcelamentoModal = ({ data, onClose, title }) => {
+const ParcelamentoModal = ({ data, onClose, title, logs }) => {
+    const exportToTXT = () => {
+        let txtContent = '=' + '='.repeat(78) + '\n';
+        txtContent += 'RELATÓRIO DE PARCELAMENTO\n';
+        txtContent += 'Data: ' + new Date().toLocaleString('pt-BR') + '\n';
+        txtContent += 'Total de Parcelas: ' + data.length + '\n';
+        txtContent += '=' + '='.repeat(78) + '\n\n';
+        
+        // Adicionar dados das parcelas
+        data.forEach((record, idx) => {
+            const mesanoPgto = record.mesano_pagto || 'N/A';
+            txtContent += `PARCELA ${record.parcela || idx + 1}: Pagamento ${mesanoPgto}\n`;
+            txtContent += '-'.repeat(80) + '\n';
+            Object.entries(record).forEach(([key, value]) => {
+                if (value && value !== '' && value !== '0' && value !== 0) {
+                    txtContent += `${key}: ${value}\n`;
+                }
+            });
+            txtContent += '\n';
+        });
+        
+        // Adicionar logs
+        if (logs && logs.length > 0) {
+            txtContent += '\n' + '='.repeat(80) + '\n';
+            txtContent += 'LOGS DETALHADOS DO CÁLCULO\n';
+            txtContent += '-'.repeat(80) + '\n';
+            txtContent += logs.join('\n');
+        }
+        
+        const blob = new Blob([txtContent], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `parcelamento_${new Date().toISOString().slice(0,10)}.txt`;
+        link.click();
+        URL.revokeObjectURL(url);
+    };
+    
+    const exportToXLSX = () => {
+        // Criar CSV (compatível com Excel)
+        let csvContent = 'sep=,\n';
+        
+        // Cabeçalho
+        const headers = Object.keys(data[0] || {});
+        csvContent += headers.join(',') + '\n';
+        
+        // Dados
+        data.forEach(record => {
+            const row = headers.map(header => {
+                const value = record[header];
+                if (value === null || value === undefined) return '';
+                const strValue = String(value).replace(/"/g, '""');
+                return `"${strValue}"`;
+            });
+            csvContent += row.join(',') + '\n';
+        });
+        
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `parcelamento_${new Date().toISOString().slice(0,10)}.csv`;
+        link.click();
+        URL.revokeObjectURL(url);
+    };
+    
     if (!data || data.length === 0) {
         return (
             <div className="modal-overlay">
@@ -662,6 +859,20 @@ const ParcelamentoModal = ({ data, onClose, title }) => {
                 <div style={{ display: 'flex', gap: '10px', marginBottom: '15px' }}>
                     <button onClick={onClose} className="modal-close-button" style={{ position: 'relative', top: 'auto', right: 'auto' }}>
                         Fechar
+                    </button>
+                    <button 
+                        onClick={exportToTXT} 
+                        className="gradient-button"
+                        style={{ padding: '8px 16px', fontSize: '14px' }}
+                    >
+                        📄 Exportar TXT
+                    </button>
+                    <button 
+                        onClick={exportToXLSX} 
+                        className="gradient-button"
+                        style={{ padding: '8px 16px', fontSize: '14px' }}
+                    >
+                        📊 Exportar Excel
                     </button>
                 </div>
                 
@@ -1134,6 +1345,51 @@ const ParcelamentoIRRFModal = ({ data, onClose, title }) => {
                             )}
                         </>
                     )}
+                    
+                    {/* Seção de Logs Detalhados */}
+                    {logs && logs.length > 0 && (
+                        <div style={{ 
+                            marginTop: '30px', 
+                            padding: '15px', 
+                            border: '2px solid #2196F3', 
+                            borderRadius: '8px',
+                            backgroundColor: '#f8f9fa'
+                        }}>
+                            <h3 style={{ 
+                                marginBottom: '15px', 
+                                color: '#2196F3',
+                                borderBottom: '1px solid #ddd',
+                                paddingBottom: '8px'
+                            }}>
+                                📋 Logs Detalhados do Cálculo
+                            </h3>
+                            <div style={{
+                                maxHeight: '400px',
+                                overflowY: 'auto',
+                                backgroundColor: '#1e1e1e',
+                                color: '#d4d4d4',
+                                padding: '15px',
+                                borderRadius: '4px',
+                                fontFamily: 'Consolas, Monaco, monospace',
+                                fontSize: '12px',
+                                lineHeight: '1.6',
+                                whiteSpace: 'pre-wrap'
+                            }}>
+                                {logs.map((line, idx) => (
+                                    <div key={idx} style={{
+                                        marginBottom: line.startsWith('=') ? '8px' : '2px',
+                                        color: line.includes('✅') ? '#4caf50' : 
+                                               line.includes('❌') || line.includes('⚠️') ? '#ff9800' :
+                                               line.includes('🏠') || line.includes('🏪') ? '#9c27b0' :
+                                               line.includes('📊') || line.includes('💰') || line.includes('⚡') ? '#2196f3' :
+                                               '#d4d4d4'
+                                    }}>
+                                        {line || '\u00A0'}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
                 </div>
             </div>
         </div>
@@ -1324,6 +1580,7 @@ function MainForm() {
     const [isCalculatingIRRF, setIsCalculatingIRRF] = useState(false);
     const [isSavingParcelamento, setIsSavingParcelamento] = useState(false);
     const [calculationResults, setCalculationResults] = useState([]);
+    const [calculationLogs, setCalculationLogs] = useState([]);
     const [workersList, setWorkersList] = useState([]);
     const [gilratAdjustments, setGilratAdjustments] = useState({});
     const [validationErrors, setValidationErrors] = useState({});
@@ -1528,7 +1785,7 @@ function MainForm() {
         let mounted = true;
         const loadFae = async () => {
             try {
-                const resp = await axios.get('http://localhost:8001/api/fae/');
+                const resp = await axios.get('http://localhost:8000/api/fae/');
                 if (!mounted) return;
                 if (resp && resp.status === 200) {
                     setFaeList(Array.isArray(resp.data) ? resp.data : []);
@@ -1548,7 +1805,7 @@ function MainForm() {
         let mounted = true;
         const loadTipoDepen = async () => {
             try {
-                const resp = await axios.get('http://localhost:8001/tipodepen/');
+                const resp = await axios.get('http://localhost:8000/tipodepen/');
                 if (!mounted) return;
                 if (resp && resp.status === 200) {
                     setTipoDepenData(Array.isArray(resp.data) ? resp.data : []);
@@ -1568,7 +1825,7 @@ function MainForm() {
         let mounted = true;
         const loadCr = async () => {
             try {
-                const resp = await axios.get('http://localhost:8001/tabcrprev/');
+                const resp = await axios.get('http://localhost:8000/tabcrprev/');
                 if (!mounted) return;
                 if (resp && resp.status === 200) {
                     setCrData(Array.isArray(resp.data) ? resp.data : []);
@@ -1662,7 +1919,7 @@ function MainForm() {
     const handleOpenSelectWorkerModal = async () => {
         try {
             setMessage('Buscando lista de trabalhadores...');
-            const response = await axios.get('http://localhost:8001/workers/', { headers: getAuthHeaders() });
+            const response = await axios.get('http://localhost:8000/workers/', { headers: getAuthHeaders() });
             if (response.status === 200) {
                 // Normalize possible response shapes:
                 // - Array of CPF strings: ["123...", ...]
@@ -1718,7 +1975,7 @@ function MainForm() {
             const cpf = formData.ideTrab.cpfTrab || 'N/A';
             // Registrar log de auditoria especial (não deletável)
             try {
-                await axios.post('http://localhost:8001/user-logs/manual-entry', {
+                await axios.post('http://localhost:8000/user-logs/manual-entry', {
                     cpf_trabalhador: cpf,
                     action: 'manual_entry_enabled',
                     description: `Usuário optou por lançamentos manuais para CPF ${cpf}`
@@ -3110,9 +3367,9 @@ function MainForm() {
             console.log('infoCRIRRF detalhes:', JSON.stringify(dataToSend.infoCRIRRF, null, 2));
             console.log('Tipo de tpCR:', typeof dataToSend.infoCRIRRF?.tpCR, '- Valor:', dataToSend.infoCRIRRF?.tpCR, '(deve ser string)');
             console.log('Headers:', getAuthHeaders());
-            console.log('Enviando requisição para: http://localhost:8001/evtcontproc/');
+            console.log('Enviando requisição para: http://localhost:8000/evtcontproc/');
 
-            const response = await axios.post('http://localhost:8001/evtcontproc/', dataToSend, { 
+            const response = await axios.post('http://localhost:8000/evtcontproc/', dataToSend, { 
                 headers: getAuthHeaders(),
                 timeout: 120000 // 120 segundos (2 minutos)
             });
@@ -3263,7 +3520,7 @@ function MainForm() {
         try {
             const cleanCpf = cpfToDelete.replace(/\D/g, '');
             const reposResponse = await axios.get(
-                `http://localhost:8001/repos-webservice/${cleanCpf}`,
+                `http://localhost:8000/repos-webservice/${cleanCpf}`,
                 { headers: getAuthHeaders() }
             );
             
@@ -3289,7 +3546,7 @@ function MainForm() {
         if (!window.confirm(`Tem certeza que deseja EXCLUIR TODOS os dados cadastrados para o CPF ${cpfToDelete}? Esta ação não pode ser desfeita.`)) return;
         try {
             setMessage('Excluindo todos os dados do trabalhador...');
-            const response = await axios.delete(`http://localhost:8001/calculation/${cpfToDelete.replace(/\D/g, '')}`, { headers: getAuthHeaders() });
+            const response = await axios.delete(`http://localhost:8000/calculation/${cpfToDelete.replace(/\D/g, '')}`, { headers: getAuthHeaders() });
             if (response.status === 200) {
                 // Clear form after deletion with success message
                 setMessage('Todos os dados foram excluídos com sucesso! Formulário será limpo...');
@@ -3312,7 +3569,7 @@ function MainForm() {
         try {
             setMessage('Consultando dados...');
             // Query the detailed worker record from the evtcontproc endpoint
-            const response = await axios.get(`http://localhost:8001/evtcontproc/${cpfToQuery.replace(/\D/g, '')}`, { headers: getAuthHeaders() });
+            const response = await axios.get(`http://localhost:8000/evtcontproc/${cpfToQuery.replace(/\D/g, '')}`, { headers: getAuthHeaders() });
             if (response.status === 200) {
                 const formattedData = formatBackendData(response.data);
                 setFormData(formattedData);
@@ -3343,7 +3600,7 @@ function MainForm() {
                 if (response.data.has_installment) {
                     try {
                         const parcelamentoResponse = await axios.get(
-                            `http://localhost:8001/api/parcelamento/${cpfToQuery.replace(/\D/g, '')}/detalhes`,
+                            `http://localhost:8000/api/parcelamento/${cpfToQuery.replace(/\D/g, '')}/detalhes`,
                             { headers: getAuthHeaders() }
                         );
                         if (parcelamentoResponse.status === 200 && parcelamentoResponse.data) {
@@ -3384,7 +3641,7 @@ function MainForm() {
         try {
             const cleanCpf = cpfToDelete.replace(/\D/g, '');
             const reposResponse = await axios.get(
-                `http://localhost:8001/repos-webservice/${cleanCpf}`,
+                `http://localhost:8000/repos-webservice/${cleanCpf}`,
                 { headers: getAuthHeaders() }
             );
             
@@ -3411,7 +3668,7 @@ function MainForm() {
             try {
                 setMessage('Excluindo cálculo...');
                 const response = await axios.delete(
-                    `http://localhost:8001/calculation/${cpfToDelete.replace(/\D/g, '')}`,
+                    `http://localhost:8000/calculation/${cpfToDelete.replace(/\D/g, '')}`,
                     { headers: getAuthHeaders() }
                 );
                 if (response.status === 200) {
@@ -3500,7 +3757,7 @@ function MainForm() {
             const perApurPgto = formData.evtContProc.perApurPgto || new Date().toISOString().slice(0, 7).replace('-', '/');
 
             const response = await axios.post(
-                'http://localhost:8001/api/parcelamento/calcular-preview',
+                'http://localhost:8000/api/parcelamento/calcular-preview',
                 {
                     tipo_parcelamento: tipoParcelamento,
                     num_parcelas: qtdParcelas,
@@ -3533,7 +3790,7 @@ function MainForm() {
 
         try {
             const response = await axios.get(
-                `http://localhost:8001/api/parcelamento/${formData.ideTrab.cpfTrab.replace(/\D/g, '')}`,
+                `http://localhost:8000/api/parcelamento/${formData.ideTrab.cpfTrab.replace(/\D/g, '')}`,
                 { headers: getAuthHeaders() }
             );
 
@@ -3562,7 +3819,7 @@ function MainForm() {
 
         try {
             const response = await axios.post(
-                'http://localhost:8001/api/parcelamento/salvar',
+                'http://localhost:8000/api/parcelamento/salvar',
                 {
                     cpfTrab: parcelamentoIRRFData.cpfTrab,
                     tipo_parcelamento: parcelamentoIRRFData.tipo_parcelamento,
@@ -3605,7 +3862,7 @@ function MainForm() {
             try {
                 const cleanedCnae = codCNAE.replace(/\D/g, '');
                 const response = await axios.get(
-                    `http://localhost:8001/tabelas/cnae/opcoes/${cleanedCnae}`,
+                    `http://localhost:8000/tabelas/cnae/opcoes/${cleanedCnae}`,
                     { headers: getAuthHeaders() }
                 );
                 setCnaeOpcoes(response.data.opcoes || []);
@@ -3631,7 +3888,7 @@ function MainForm() {
             try {
                 const cleanedCnpj = cnpj.replace(/\D/g, '');
                 const response = await axios.get(
-                    `http://localhost:8001/api/serpro/simples/${cleanedCnpj}?salvar_empresa=false`,
+                    `http://localhost:8000/api/serpro/simples/${cleanedCnpj}?salvar_empresa=false`,
                     { headers: getAuthHeaders() }
                 );
                 setSimplesNacionalData(response.data);
@@ -3667,7 +3924,10 @@ function MainForm() {
                 coop: fpasOptions.coop,
                 ccp: fpasOptions.ccp,
                 agro: fpasOptions.agro,
-                setor: fpasOptions.setor
+                setor: fpasOptions.setor,
+                // Adicionar dados do Simples Nacional/MEI consultados via SERPRO
+                optante_simples: simplesNacionalData?.optante_simples || false,
+                optante_mei: simplesNacionalData?.optante_mei || false
             };
             
             const payload = {
@@ -3682,7 +3942,7 @@ function MainForm() {
             // IMPORTANTE: não enviar gilrat_adjustments aqui — o cálculo deverá ler do banco
 
             const response = await axios.post(
-                `http://localhost:8001/calculate-preview/${cpfToCalculate.replace(/\D/g, '')}`,
+                `http://localhost:8000/calculate-preview/${cpfToCalculate.replace(/\D/g, '')}`,
                 payload,
                 { headers: getAuthHeaders() }
             );
@@ -3691,6 +3951,7 @@ function MainForm() {
                 setMessage('Cálculo-prévio concluído com sucesso!');
                 
                 setCalculationResults(response.data.result_calcs || []);
+                setCalculationLogs(response.data.calculation_logs || []);
 
                 const formattedData = formatBackendData({ parcelamentos: response.data.parcelamentos });
                 setFormData(prev => ({ ...prev, parcelamentos: formattedData.parcelamentos }));
@@ -5100,13 +5361,19 @@ function MainForm() {
 
             {message && <p style={{ whiteSpace: 'pre-wrap', color: message.includes('corrija') ? '#e74c3c' : '#333' }}>{message}</p>}
 			{isResultadosModalOpen && (
-			    <ResultadosModal data={calculationResults} onClose={toggleResultadosModal} title="Resultados do Cálculo" />
+			    <ResultadosModal 
+                    data={calculationResults} 
+                    onClose={toggleResultadosModal} 
+                    title="Resultados do Cálculo"
+                    logs={calculationLogs}
+                />
             )}
             {isParcelamentoModalOpen && (
                 <ParcelamentoModal 
                     data={formData.parcelamentos} 
                     onClose={toggleParcelamentoModal} 
                     title="Dados do Parcelamento"
+                    logs={calculationLogs}
                 />
             )}
             {isSelectWorkerModalOpen && (
