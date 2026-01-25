@@ -6,7 +6,7 @@
 /* CSS Variables for theming */
 :root {
 	--sidebar-width: 280px;
-	--sidebar-collapsed: 78px;
+	--sidebar-collapsed: 90px;
 	--gradient-primary: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
 	--gradient-sidebar: linear-gradient(180deg, #0f0c29 0%, #302b63 50%, #24243e 100%);
 	--gradient-hover: linear-gradient(135deg, rgba(255,255,255,0.15) 0%, rgba(255,255,255,0.05) 100%);
@@ -71,31 +71,15 @@
 	background: var(--gradient-sidebar);
 	backdrop-filter: blur(20px);
 	-webkit-backdrop-filter: blur(20px);
-	border-right: 1px solid var(--glass-border);
+	border-right: none;
 	display: flex;
 	flex-direction: column;
 	transition: var(--transition-smooth);
 	z-index: 100;
 	overflow: hidden;
-}
-
-/* Animated gradient border effect */
-.sidebar::before {
-	content: '';
-	position: absolute;
-	top: 0;
-	right: 0;
-	width: 2px;
-	height: 100%;
-	background: linear-gradient(180deg, 
-		transparent 0%, 
-		#667eea 20%, 
-		#764ba2 50%, 
-		#667eea 80%, 
-		transparent 100%
-	);
-	opacity: 0.6;
-	animation: borderGlow 3s ease-in-out infinite;
+	box-shadow: 4px 0 30px rgba(0, 0, 0, 0.3);
+	border-radius: 0 24px 24px 0;
+	margin: 16px 0;
 }
 
 /* Floating particles effect */
@@ -123,6 +107,25 @@
 	opacity: 0;
 	width: 0;
 	overflow: hidden;
+}
+
+/* Quando fechada, remover bordas e efeitos dos ícones */
+.sidebar.closed .nav-icon {
+	border: none !important;
+	box-shadow: none !important;
+	background: transparent !important;
+}
+
+.sidebar.closed .nav-item.active .nav-icon {
+	background: var(--gradient-active) !important;
+	border: none !important;
+	box-shadow: none !important;
+}
+
+.sidebar.closed .nav-item:hover .nav-icon {
+	background: rgba(102, 126, 234, 0.3) !important;
+	border: none !important;
+	box-shadow: none !important;
 }
 
 /* ========================================
@@ -153,21 +156,22 @@
 }
 
 .sidebar-toggle {
-	background: var(--glass-bg);
-	border: 1px solid var(--glass-border);
+	background: var(--gradient-active);
+	border: none;
 	color: #ffffff;
-	padding: 10px 12px;
+	padding: 12px 14px;
 	border-radius: 12px;
 	cursor: pointer;
 	transition: var(--transition-bounce);
 	backdrop-filter: blur(10px);
-	font-size: 12px;
+	font-size: 14px;
+	box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
 }
 
 .sidebar-toggle:hover {
-	background: var(--gradient-active);
-	transform: scale(1.1) rotate(180deg);
-	box-shadow: var(--glow-primary);
+	background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
+	transform: scale(1.1);
+	box-shadow: 0 6px 25px rgba(102, 126, 234, 0.6);
 }
 
 /* ========================================
@@ -254,23 +258,13 @@
 }
 
 .nav-item:hover {
-	background: var(--gradient-hover);
-	border-color: var(--glass-border);
 	color: #ffffff;
-	transform: translateX(8px);
-	box-shadow: 
-		0 4px 15px rgba(0, 0, 0, 0.2),
-		inset 0 0 20px rgba(255, 255, 255, 0.05);
+	transform: translateX(4px);
 }
 
-/* Active state with gradient */
+/* Active state - clean indicator only */
 .nav-item.active {
-	background: var(--gradient-active);
 	color: #ffffff;
-	border-color: rgba(255, 255, 255, 0.3);
-	box-shadow: 
-		var(--glow-primary),
-		inset 0 0 30px rgba(255, 255, 255, 0.1);
 	font-weight: 600;
 }
 
@@ -288,26 +282,26 @@
 
 /* Icon styling */
 .nav-icon {
-	width: 28px;
-	height: 28px;
+	width: 42px;
+	height: 42px;
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	font-size: 1.2rem;
-	background: var(--glass-bg);
-	border-radius: 10px;
+	background: transparent;
+	border-radius: 12px;
 	transition: var(--transition-bounce);
 	flex-shrink: 0;
 }
 
 .nav-item:hover .nav-icon {
-	transform: scale(1.15) rotate(-5deg);
-	background: rgba(255, 255, 255, 0.2);
+	transform: scale(1.1);
+	background: rgba(102, 126, 234, 0.2);
 }
 
 .nav-item.active .nav-icon {
-	background: rgba(255, 255, 255, 0.25);
-	box-shadow: 0 0 15px rgba(255, 255, 255, 0.3);
+	background: var(--gradient-active);
+	box-shadow: 0 4px 20px rgba(102, 126, 234, 0.5);
 }
 
 .nav-label {
@@ -371,11 +365,12 @@
 	display: flex;
 	flex-direction: column;
 	background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
-	border-radius: 30px 0 0 30px;
-	margin: 12px 0 12px 0;
+	border-radius: 24px;
+	margin: 16px;
+	margin-left: 20px;
 	overflow: hidden;
 	box-shadow: 
-		-10px 0 40px rgba(0, 0, 0, 0.1),
+		0 10px 40px rgba(0, 0, 0, 0.08),
 		inset 0 0 60px rgba(255, 255, 255, 0.5);
 }
 
@@ -864,24 +859,9 @@
 	display: none;
 }
 
-/* Nav Indicator */
+/* Nav Indicator - REMOVIDO */
 .nav-indicator {
-	position: absolute;
-	right: 12px;
-	width: 4px;
-	height: 0;
-	background: linear-gradient(180deg, #667eea, #a78bfa);
-	border-radius: 10px;
-	transition: height 0.3s ease;
-}
-
-.nav-item:hover .nav-indicator {
-	height: 60%;
-}
-
-.nav-item.active .nav-indicator {
-	height: 80%;
-	box-shadow: 0 0 10px #667eea;
+	display: none !important;
 }
 
 /* Nav Badge (New indicator) */

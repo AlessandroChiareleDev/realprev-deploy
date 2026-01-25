@@ -1,6 +1,144 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import '../App.css';
+import ReposWebServiceS2500Content from './ReposWebServiceS2500';
+
+// Estilos do Toggle Animado
+const toggleStyles = `
+@keyframes toggleGlow {
+  0%, 100% { box-shadow: 0 0 20px rgba(102, 126, 234, 0.4), 0 0 40px rgba(102, 126, 234, 0.2); }
+  50% { box-shadow: 0 0 30px rgba(118, 75, 162, 0.5), 0 0 60px rgba(118, 75, 162, 0.3); }
+}
+
+@keyframes slideRight {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(100%); }
+}
+
+@keyframes slideLeft {
+  0% { transform: translateX(100%); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes pulseGradient {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.event-toggle-container {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 25px;
+  padding: 20px;
+}
+
+.event-toggle-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 8px;
+  background: rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-radius: 50px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  box-shadow: 
+    0 8px 32px rgba(102, 126, 234, 0.2),
+    inset 0 0 20px rgba(255, 255, 255, 0.1);
+  animation: toggleGlow 3s ease-in-out infinite;
+}
+
+.event-toggle-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: #555;
+  padding: 12px 20px;
+  border-radius: 40px;
+  cursor: pointer;
+  transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  user-select: none;
+  position: relative;
+  z-index: 2;
+  min-width: 140px;
+  text-align: center;
+}
+
+.event-toggle-label:hover {
+  color: #333;
+  transform: scale(1.02);
+}
+
+.event-toggle-label.active {
+  color: white;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+.event-toggle-slider {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  width: calc(50% - 8px);
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 50%, #f093fb 100%);
+  background-size: 200% 200%;
+  border-radius: 40px;
+  transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow: 
+    0 4px 15px rgba(102, 126, 234, 0.4),
+    0 2px 5px rgba(0, 0, 0, 0.1);
+  animation: pulseGradient 3s ease infinite;
+  z-index: 1;
+}
+
+.event-toggle-slider.left {
+  left: 8px;
+}
+
+.event-toggle-slider.right {
+  left: calc(50%);
+}
+
+.event-toggle-icon {
+  font-size: 18px;
+  margin-right: 8px;
+  transition: transform 0.3s ease;
+}
+
+.event-toggle-label:hover .event-toggle-icon {
+  transform: scale(1.2);
+}
+
+.event-toggle-label.active .event-toggle-icon {
+  animation: bounce 0.5s ease;
+}
+
+@keyframes bounce {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.3); }
+}
+
+.toggle-title {
+  text-align: center;
+  font-size: 12px;
+  color: #888;
+  margin-bottom: 8px;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  font-weight: 500;
+}
+`;
+
+// Injetar estilos do toggle
+if (typeof document !== 'undefined') {
+  const styleId = 'event-toggle-styles';
+  if (!document.getElementById(styleId)) {
+    const styleSheet = document.createElement('style');
+    styleSheet.id = styleId;
+    styleSheet.textContent = toggleStyles;
+    document.head.appendChild(styleSheet);
+  }
+}
 
 // Função para validar CPF
 const validateCPF = (cpf) => {
@@ -92,6 +230,9 @@ const validateCNPJ = (cnpj) => {
 };
 
 const ReposWebService = () => {
+    // Toggle entre S-2501 e S-2500
+    const [activeEvent, setActiveEvent] = useState('S-2501');
+    
     const [records, setRecords] = useState([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
@@ -1380,6 +1521,39 @@ const ReposWebService = () => {
     return (
         <div className="form-container">
             <h2 className="form-title">📡 Repositório WebService</h2>
+            
+            {/* Toggle Animado S-2501 / S-2500 */}
+            <div className="event-toggle-container">
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <div className="toggle-title">Selecione o Evento</div>
+                    <div className="event-toggle-wrapper">
+                        <div className={`event-toggle-slider ${activeEvent === 'S-2501' ? 'left' : 'right'}`}></div>
+                        <div 
+                            className={`event-toggle-label ${activeEvent === 'S-2501' ? 'active' : ''}`}
+                            onClick={() => setActiveEvent('S-2501')}
+                        >
+                            <span className="event-toggle-icon">💰</span>
+                            S-2501
+                        </div>
+                        <div 
+                            className={`event-toggle-label ${activeEvent === 'S-2500' ? 'active' : ''}`}
+                            onClick={() => setActiveEvent('S-2500')}
+                        >
+                            <span className="event-toggle-icon">⚖️</span>
+                            S-2500
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {/* Conteúdo S-2500 */}
+            {activeEvent === 'S-2500' && (
+                <ReposWebServiceS2500Content />
+            )}
+
+            {/* Conteúdo S-2501 (original) */}
+            {activeEvent === 'S-2501' && (
+                <>
             <div style={{ 
                 fontSize: '12px', 
                 color: '#666', 
@@ -3521,6 +3695,8 @@ const ReposWebService = () => {
                         </div>
                     </div>
                 </div>
+            )}
+            </>
             )}
         </div>
     );

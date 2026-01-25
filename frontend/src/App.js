@@ -21,7 +21,8 @@ import Employees from './components/Employees';
 import WizardS2500 from './components/wizard/WizardS2500';
 import CertificadoManager from './components/CertificadoManager';
 import ReposWebService from './components/ReposWebService';
-import ReposWebServiceS2500 from './components/ReposWebServiceS2500';
+import Ajustes from './components/Ajustes';
+// ReposWebServiceS2500 é importado dentro do ReposWebService via toggle
 
 // A component to handle protected routes
 const PrivateRoute = ({ children }) => {
@@ -100,6 +101,16 @@ function App() {
               <PrivateRoute>
                 <DashboardLayout>
                   <MainForm />
+                </DashboardLayout>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/ajustes" 
+            element={
+              <PrivateRoute>
+                <DashboardLayout>
+                  <Ajustes />
                 </DashboardLayout>
               </PrivateRoute>
             }
@@ -288,18 +299,6 @@ function App() {
                 <PolicyRoute permissionKey="canEdit">
                   <DashboardLayout>
                     <ReposWebService />
-                  </DashboardLayout>
-                </PolicyRoute>
-              </PrivateRoute>
-            }
-          />
-          <Route 
-            path="/webservice-s2500" 
-            element={
-              <PrivateRoute>
-                <PolicyRoute permissionKey="canEdit">
-                  <DashboardLayout>
-                    <ReposWebServiceS2500 />
                   </DashboardLayout>
                 </PolicyRoute>
               </PrivateRoute>

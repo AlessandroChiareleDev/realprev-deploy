@@ -1,0 +1,799 @@
+/* ========================================
+   📂 REPOS WEBSERVICE S-2500 - ULTRA MODERN
+   Glassmorphism + Gradients + Animations
+   ======================================== */
+
+/* ========================================
+   📌 PAGE CONTAINER
+   ======================================== */
+.repos-page {
+  min-height: 100%;
+  background: linear-gradient(135deg, #f5f7fa 0%, #e4e8ec 100%);
+  padding: 0;
+}
+
+/* ========================================
+   🎯 HEADER
+   ======================================== */
+.repos-header {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  padding: 32px 40px;
+  border-radius: 0 0 30px 30px;
+  margin-bottom: 32px;
+  box-shadow: 0 10px 40px rgba(102, 126, 234, 0.3);
+  position: relative;
+  overflow: hidden;
+}
+
+.repos-header::before {
+  content: '';
+  position: absolute;
+  top: -50%;
+  right: -20%;
+  width: 60%;
+  height: 200%;
+  background: radial-gradient(circle, rgba(255,255,255,0.1) 0%, transparent 60%);
+  pointer-events: none;
+}
+
+.repos-header-content {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  position: relative;
+  z-index: 1;
+}
+
+.repos-icon {
+  width: 60px;
+  height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(10px);
+  border-radius: 16px;
+  font-size: 2rem;
+  animation: float 3s ease-in-out infinite;
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+
+.repos-title {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 2px 10px rgba(0,0,0,0.2);
+}
+
+.repos-subtitle {
+  margin: 4px 0 0;
+  font-size: 1rem;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* ========================================
+   📦 CONTENT AREA
+   ======================================== */
+.repos-content {
+  padding: 0 32px 32px;
+}
+
+/* ========================================
+   🔍 FILTER BAR
+   ======================================== */
+.repos-filter-bar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(20px);
+  padding: 20px 24px;
+  border-radius: 16px;
+  box-shadow: 
+    0 4px 24px rgba(0, 0, 0, 0.06),
+    0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.repos-filter-input {
+  padding: 12px 16px;
+  border: 2px solid #e2e8f0;
+  border-radius: 12px;
+  font-size: 0.95rem;
+  width: 220px;
+  transition: all 0.3s ease;
+  background: #fff;
+}
+
+.repos-filter-input:focus {
+  outline: none;
+  border-color: #667eea;
+  box-shadow: 0 0 0 4px rgba(102, 126, 234, 0.15);
+}
+
+.repos-filter-input::placeholder {
+  color: #94a3b8;
+}
+
+.repos-count {
+  margin-left: auto;
+  font-size: 0.9rem;
+  color: #64748b;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.repos-count-badge {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: #fff;
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+/* ========================================
+   🎨 GLASS CARD
+   ======================================== */
+.repos-card {
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(20px);
+  border-radius: 24px;
+  padding: 0;
+  margin-bottom: 24px;
+  box-shadow: 
+    0 4px 24px rgba(0, 0, 0, 0.06),
+    0 1px 2px rgba(0, 0, 0, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  overflow: hidden;
+}
+
+/* ========================================
+   📊 TABLE STYLES
+   ======================================== */
+.repos-table-container {
+  overflow-x: auto;
+  max-height: 600px;
+  overflow-y: auto;
+}
+
+.repos-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.repos-table thead {
+  background: linear-gradient(90deg, #667eea, #764ba2, #f093fb, #f5576c, #764ba2, #667eea);
+  background-size: 300% 100%;
+  animation: gradientFlow 4s ease infinite;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+@keyframes gradientFlow {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.repos-table th {
+  padding: 18px 14px;
+  text-align: center;
+  font-weight: 700;
+  color: #fff;
+  text-transform: uppercase;
+  font-size: 0.8rem;
+  letter-spacing: 0.8px;
+  white-space: nowrap;
+}
+
+.repos-table tbody tr {
+  transition: all 0.2s ease;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.repos-table tbody tr:hover {
+  background: linear-gradient(135deg, rgba(102, 126, 234, 0.05) 0%, rgba(118, 75, 162, 0.05) 100%);
+}
+
+.repos-table tbody tr.loading-row {
+  background: #f8fafc;
+  opacity: 0.7;
+}
+
+.repos-table td {
+  padding: 18px 14px;
+  color: #475569;
+  text-align: center;
+  vertical-align: middle;
+}
+
+/* ID Column */
+.repos-id {
+  font-family: 'Monaco', 'Consolas', monospace;
+  font-size: 0.75rem;
+  color: #94a3b8;
+  background: #f8fafc;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+/* CPF Column */
+.repos-cpf {
+  font-family: 'Monaco', 'Consolas', monospace;
+  font-size: 0.85rem;
+  background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%);
+  padding: 6px 10px;
+  border-radius: 8px;
+  display: inline-block;
+}
+
+/* Worker name */
+.repos-worker {
+  font-weight: 700;
+  color: #1e293b;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.95rem;
+}
+
+/* Process number */
+.repos-process {
+  font-family: 'Monaco', 'Consolas', monospace;
+  font-size: 0.85rem;
+  color: #1e293b;
+  font-weight: 500;
+  background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
+  padding: 6px 10px;
+  border-radius: 8px;
+  display: inline-block;
+}
+
+/* Protocol */
+.repos-protocol {
+  font-family: 'Monaco', 'Consolas', monospace;
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+/* Date */
+.repos-date {
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+/* ========================================
+   🏷️ STATUS BADGES
+   ======================================== */
+.repos-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: 25px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+
+.repos-status.draft {
+  background: linear-gradient(135deg, #e2e8f0 0%, #cbd5e1 100%);
+  color: #64748b;
+}
+
+.repos-status.generated {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: #fff;
+}
+
+.repos-status.signed {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  color: #fff;
+}
+
+.repos-status.sent {
+  background: linear-gradient(135deg, #f472b6 0%, #db2777 100%);
+  color: #fff;
+}
+
+.repos-status.processed {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: #fff;
+}
+
+.repos-status.rejected {
+  background: linear-gradient(135deg, #fee2e2 0%, #fecaca 100%);
+  color: #b91c1c;
+}
+
+.repos-status.error {
+  background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+  color: #fff;
+}
+
+/* ========================================
+   🔘 ACTION BUTTONS
+   ======================================== */
+.repos-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: nowrap;
+}
+
+.repos-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 14px;
+  border: none;
+  border-radius: 12px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  min-width: 42px;
+  min-height: 42px;
+}
+
+.repos-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none !important;
+}
+
+.repos-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.repos-btn-view {
+  background: linear-gradient(135deg, #9333ea 0%, #7c3aed 100%);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(147, 51, 234, 0.3);
+}
+
+.repos-btn-view:hover:not(:disabled) {
+  box-shadow: 0 6px 20px rgba(147, 51, 234, 0.4);
+}
+
+.repos-btn-download {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(245, 158, 11, 0.3);
+}
+
+.repos-btn-download:hover:not(:disabled) {
+  box-shadow: 0 6px 20px rgba(245, 158, 11, 0.4);
+}
+
+.repos-btn-sign {
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+}
+
+.repos-btn-sign:hover:not(:disabled) {
+  box-shadow: 0 6px 20px rgba(59, 130, 246, 0.4);
+}
+
+.repos-btn-send {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+}
+
+.repos-btn-send:hover:not(:disabled) {
+  box-shadow: 0 6px 20px rgba(16, 185, 129, 0.4);
+}
+
+.repos-btn-query {
+  background: linear-gradient(135deg, #06b6d4 0%, #0891b2 100%);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(6, 182, 212, 0.3);
+}
+
+.repos-btn-query:hover:not(:disabled) {
+  box-shadow: 0 6px 20px rgba(6, 182, 212, 0.4);
+}
+
+.repos-btn-primary {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: #fff;
+  box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+}
+
+.repos-btn-primary:hover:not(:disabled) {
+  box-shadow: 0 6px 25px rgba(102, 126, 234, 0.5);
+}
+
+.repos-btn-secondary {
+  background: linear-gradient(135deg, #64748b 0%, #475569 100%);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(100, 116, 139, 0.3);
+}
+
+.repos-btn-secondary:hover:not(:disabled) {
+  box-shadow: 0 6px 20px rgba(100, 116, 139, 0.4);
+}
+
+/* ========================================
+   📄 PAGINATION
+   ======================================== */
+.repos-pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+  background: #f8fafc;
+  border-top: 1px solid #e2e8f0;
+}
+
+.repos-pagination-info {
+  font-size: 0.9rem;
+  color: #64748b;
+  font-weight: 500;
+}
+
+/* ========================================
+   🔲 MODALS
+   ======================================== */
+.repos-modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(15, 12, 41, 0.7);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  animation: fadeIn 0.3s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.repos-modal {
+  background: #fff;
+  border-radius: 24px;
+  padding: 0;
+  max-width: 520px;
+  width: 90%;
+  box-shadow: 
+    0 25px 50px rgba(0, 0, 0, 0.25),
+    0 0 0 1px rgba(255, 255, 255, 0.1);
+  animation: slideUp 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  overflow: hidden;
+}
+
+.repos-modal.wide {
+  max-width: 900px;
+}
+
+.repos-modal.xml-modal {
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+}
+
+@keyframes slideUp {
+  from { 
+    opacity: 0;
+    transform: translateY(30px) scale(0.95);
+  }
+  to { 
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.repos-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24px 28px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: #fff;
+}
+
+.repos-modal-header-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.repos-modal-icon {
+  width: 50px;
+  height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(10px);
+  border-radius: 14px;
+  font-size: 1.5rem;
+}
+
+.repos-modal-title {
+  margin: 0;
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+
+.repos-modal-close {
+  background: rgba(255, 255, 255, 0.2);
+  border: none;
+  color: #fff;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  font-size: 1.2rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.repos-modal-close:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.repos-modal-body {
+  padding: 24px 28px;
+  flex: 1;
+  overflow: auto;
+}
+
+.repos-modal-footer {
+  display: flex;
+  gap: 12px;
+  padding: 20px 28px;
+  border-top: 2px solid #f1f5f9;
+  justify-content: flex-end;
+  background: #f8fafc;
+}
+
+/* XML Preview */
+.repos-xml-preview {
+  background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+  padding: 20px;
+  border-radius: 16px;
+  overflow: auto;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  font-family: 'Fira Code', 'Consolas', 'Monaco', monospace;
+  color: #e2e8f0;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 400px;
+}
+
+/* ========================================
+   📝 FORM ELEMENTS
+   ======================================== */
+.repos-form-group {
+  margin-bottom: 20px;
+}
+
+.repos-form-group label {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #475569;
+  margin-bottom: 8px;
+}
+
+.repos-form-group select {
+  width: 100%;
+  padding: 12px 16px;
+  border: 2px solid #e2e8f0;
+  border-radius: 12px;
+  font-size: 0.95rem;
+  color: #1e293b;
+  background: #fff;
+  transition: all 0.3s ease;
+  cursor: pointer;
+}
+
+.repos-form-group select:focus {
+  outline: none;
+  border-color: #667eea;
+  box-shadow: 0 0 0 4px rgba(102, 126, 234, 0.15);
+}
+
+.repos-modal-description {
+  color: #64748b;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  margin-bottom: 20px;
+}
+
+/* ========================================
+   📌 LEGEND
+   ======================================== */
+.repos-legend {
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(20px);
+  border-radius: 20px;
+  padding: 24px;
+  margin-top: 24px;
+  box-shadow: 
+    0 4px 24px rgba(0, 0, 0, 0.06),
+    0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.repos-legend-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #1e293b;
+  margin: 0 0 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.repos-legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.repos-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: #475569;
+}
+
+.repos-legend-flow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+}
+
+.repos-legend-arrow {
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+/* ========================================
+   📭 EMPTY STATE
+   ======================================== */
+.repos-empty {
+  text-align: center;
+  padding: 60px 24px;
+  color: #64748b;
+}
+
+.repos-empty-icon {
+  font-size: 4rem;
+  margin-bottom: 16px;
+  opacity: 0.5;
+}
+
+.repos-empty-text {
+  font-size: 1.1rem;
+  margin: 0;
+}
+
+/* ========================================
+   ⏳ LOADING STATE
+   ======================================== */
+.repos-loading {
+  text-align: center;
+  padding: 60px 24px;
+  color: #64748b;
+}
+
+.repos-loading-spinner {
+  display: inline-block;
+  font-size: 2.5rem;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* ========================================
+   ❌ ERROR STATE
+   ======================================== */
+.repos-error {
+  background: linear-gradient(135deg, #fee2e2 0%, #fecaca 100%);
+  color: #b91c1c;
+  padding: 16px 20px;
+  border-radius: 12px;
+  margin-bottom: 20px;
+  font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ========================================
+   📱 RESPONSIVE
+   ======================================== */
+@media (max-width: 768px) {
+  .repos-header {
+    padding: 24px;
+    border-radius: 0 0 20px 20px;
+  }
+
+  .repos-header-content {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .repos-title {
+    font-size: 1.5rem;
+  }
+
+  .repos-content {
+    padding: 0 16px 24px;
+  }
+
+  .repos-filter-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .repos-filter-input {
+    width: 100%;
+  }
+
+  .repos-count {
+    margin-left: 0;
+    justify-content: center;
+  }
+
+  .repos-table th,
+  .repos-table td {
+    padding: 10px 8px;
+    font-size: 0.8rem;
+  }
+
+  .repos-actions {
+    flex-direction: column;
+  }
+
+  .repos-modal {
+    margin: 16px;
+    max-height: 90vh;
+  }
+
+  .repos-modal-header {
+    padding: 20px;
+  }
+
+  .repos-modal-body {
+    padding: 20px;
+  }
+
+  .repos-legend-row {
+    flex-direction: column;
+  }
+}

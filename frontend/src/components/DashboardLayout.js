@@ -49,6 +49,12 @@ const Icons = {
       <path d="m4.93 19.07 4.24-4.24m5.66-5.66 4.24-4.24"/>
     </svg>
   ),
+  ajustes: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="3"/>
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+    </svg>
+  ),
   admin: (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
@@ -260,13 +266,7 @@ const DashboardLayout = ({ children }) => {
           </Link>
           <Link to="/webservice" className={`nav-item ${isActive('/webservice')}`}>
             <span className="nav-icon">{Icons.webservice}</span>
-            <span className="nav-label">Repos WebService S-2501</span>
-            <span className="nav-indicator"></span>
-          </Link>
-          <Link to="/webservice-s2500" className={`nav-item ${isActive('/webservice-s2500')}`}>
-            <span className="nav-icon">{Icons.webservice}</span>
-            <span className="nav-label">Repos WebService S-2500</span>
-            <span className="nav-badge">Novo</span>
+            <span className="nav-label">Repositório WebService</span>
             <span className="nav-indicator"></span>
           </Link>
           
@@ -276,38 +276,19 @@ const DashboardLayout = ({ children }) => {
               const canSettings = !policy || policy[userInfo.role]?.canSettings;
               const canAdmin = !policy || policy[userInfo.role]?.canAdmin;
               const canTabelas = !policy || policy[userInfo.role]?.canTabelas;
+              const showAjustes = canSettings || canAdmin || canTabelas;
               return (
                 <>
-                  {(canSettings || canAdmin) && (
+                  {showAjustes && (
                     <div className="nav-section">
                       <span className="nav-section-title">Sistema</span>
                     </div>
                   )}
-                  {canSettings && (
-                    <Link to="/settings" className={`nav-item ${isActive('/settings')}`}>
-                      <span className="nav-icon">{Icons.settings}</span>
-                      <span className="nav-label">Configurações</span>
+                  {showAjustes && (
+                    <Link to="/ajustes" className={`nav-item ${isActive('/ajustes') || isActive('/settings') || isActive('/admin') || isActive('/logs') || isActive('/tabelas')}`}>
+                      <span className="nav-icon">{Icons.ajustes}</span>
+                      <span className="nav-label">Ajustes</span>
                       <span className="nav-indicator"></span>
-                    </Link>
-                  )}
-                  {canAdmin && (
-                    <Link to="/admin" className={`nav-item ${isActive('/admin')}`}>
-                      <span className="nav-icon">{Icons.admin}</span>
-                      <span className="nav-label">Admin Usuários</span>
-                      <span className="nav-indicator"></span>
-                    </Link>
-                  )}
-                  {canAdmin && (
-                    <Link to="/logs" className={`nav-item ${isActive('/logs')}`}>
-                      <span className="nav-icon">{Icons.logs}</span>
-                      <span className="nav-label">Logs de Auditoria</span>
-                      <span className="nav-indicator"></span>
-                    </Link>
-                  )}
-                  {canTabelas && (
-                    <Link to="/tabelas" className={`nav-item ${isActive('/tabelas')}`}>
-                      <span className="nav-icon">📑</span>
-                      <span className="nav-label">Tabelas</span>
                     </Link>
                   )}
                 </>
@@ -318,24 +299,10 @@ const DashboardLayout = ({ children }) => {
                   <div className="nav-section">
                     <span className="nav-section-title">Sistema</span>
                   </div>
-                  <Link to="/settings" className={`nav-item ${isActive('/settings')}`}>
-                    <span className="nav-icon">{Icons.settings}</span>
-                    <span className="nav-label">Configurações</span>
+                  <Link to="/ajustes" className={`nav-item ${isActive('/ajustes') || isActive('/settings') || isActive('/admin') || isActive('/logs') || isActive('/tabelas')}`}>
+                    <span className="nav-icon">{Icons.ajustes}</span>
+                    <span className="nav-label">Ajustes</span>
                     <span className="nav-indicator"></span>
-                  </Link>
-                  <Link to="/admin" className={`nav-item ${isActive('/admin')}`}>
-                    <span className="nav-icon">{Icons.admin}</span>
-                    <span className="nav-label">Admin Usuários</span>
-                    <span className="nav-indicator"></span>
-                  </Link>
-                  <Link to="/logs" className={`nav-item ${isActive('/logs')}`}>
-                    <span className="nav-icon">{Icons.logs}</span>
-                    <span className="nav-label">Logs de Auditoria</span>
-                    <span className="nav-indicator"></span>
-                  </Link>
-                  <Link to="/tabelas" className={`nav-item ${isActive('/tabelas')}`}>
-                    <span className="nav-icon">📑</span>
-                    <span className="nav-label">Tabelas</span>
                   </Link>
                 </>
               ) : null;
