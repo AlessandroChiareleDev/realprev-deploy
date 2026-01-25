@@ -222,7 +222,11 @@ export default function Employees() {
       cpf: unformatCPF(formData.cpf),
       nome: formData.nome,
       data_nascimento: formData.data_nascimento || null,
-      company_id: selectedCompany.id
+      company_id: selectedCompany.id,
+      // Incluir dados do CAEPF se foram consultados
+      tem_caepf: caepfData?.tem_inscricao ?? null,
+      caepf_numero: caepfData?.inscricoes?.[0]?.numeroInscricao ?? null,
+      caepf_tipo: caepfData?.inscricoes?.[0]?.tipoInscricao ?? null
     };
     
     try {

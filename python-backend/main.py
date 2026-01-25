@@ -2133,7 +2133,12 @@ def create_company(
             coop=company.get('coop', 'N'),
             ccp=company.get('ccp', 'N'),
             agro=company.get('agro', 'N'),
-            user_id=current_user.id  # SALVAR USUARIO CRIADOR
+            user_id=current_user.id,  # SALVAR USUARIO CRIADOR
+            # Dados do Simples Nacional (se enviados)
+            optante_simples=company.get('optante_simples'),
+            optante_mei=company.get('optante_mei'),
+            data_opcao_simples=company.get('data_opcao_simples'),
+            data_opcao_mei=company.get('data_opcao_mei')
         )
         db.add(new_company)
         db.commit()
@@ -2178,6 +2183,15 @@ def update_company(
             db_company.ccp = company['ccp']
         if 'agro' in company:
             db_company.agro = company['agro']
+        # Dados do Simples Nacional
+        if 'optante_simples' in company and company['optante_simples'] is not None:
+            db_company.optante_simples = company['optante_simples']
+        if 'optante_mei' in company and company['optante_mei'] is not None:
+            db_company.optante_mei = company['optante_mei']
+        if 'data_opcao_simples' in company:
+            db_company.data_opcao_simples = company['data_opcao_simples']
+        if 'data_opcao_mei' in company:
+            db_company.data_opcao_mei = company['data_opcao_mei']
         
         db.commit()
         return {"message": "Empresa atualizada com sucesso"}
@@ -2296,7 +2310,11 @@ def create_employee(
             observacao=employee.get('nome', ''),
             company_id=company_id,
             data_nascimento=employee.get('data_nascimento', ''),
-            user_id=current_user.id  # SALVAR USUARIO CRIADOR
+            user_id=current_user.id,  # SALVAR USUARIO CRIADOR
+            # Dados do CAEPF (se enviados)
+            tem_caepf=employee.get('tem_caepf'),
+            caepf_numero=employee.get('caepf_numero'),
+            caepf_tipo=employee.get('caepf_tipo')
         )
         db.add(new_employee)
         db.commit()
@@ -2329,6 +2347,13 @@ def update_employee(
             db_employee.observacao = employee['nome']
         if 'data_nascimento' in employee:
             db_employee.data_nascimento = employee['data_nascimento']
+        # Dados do CAEPF
+        if 'tem_caepf' in employee and employee['tem_caepf'] is not None:
+            db_employee.tem_caepf = employee['tem_caepf']
+        if 'caepf_numero' in employee:
+            db_employee.caepf_numero = employee['caepf_numero']
+        if 'caepf_tipo' in employee:
+            db_employee.caepf_tipo = employee['caepf_tipo']
         
         db.commit()
         return {"message": "Funcionário atualizado com sucesso"}
@@ -3073,6 +3098,12 @@ async def consultar_simples_nacional(
                     data = cached["data"]
                     data["from_cache"] = True
                     
+                    # GARANTIR que optante_simples e optante_mei estejam no retorno
+                    if "optante_simples" not in data:
+                        data["optante_simples"] = data.get("situacao_simples") == "OPTANTE"
+                    if "optante_mei" not in data:
+                        data["optante_mei"] = data.get("situacao_mei") == "ENQUADRADO"
+                    
                     # SALVAR NA TABELA SQL TAMBÉM QUANDO VIER DO CACHE
                     if salvar_empresa:
                         try:
@@ -3080,8 +3111,8 @@ async def consultar_simples_nacional(
                                 models.IdeEmpregador.nrinsc.like(f"%{cnpj_clean}%")
                             ).first()
                             if empresa and empresa.optante_simples is None:
-                                empresa.optante_simples = data.get("optante_simples", data.get("situacao_simples") == "OPTANTE")
-                                empresa.optante_mei = data.get("optante_mei", data.get("situacao_mei") == "ENQUADRADO")
+                                empresa.optante_simples = data.get("optante_simples", False)
+                                empresa.optante_mei = data.get("optante_mei", False)
                                 empresa.data_opcao_simples = data.get("data_opcao_simples")
                                 empresa.data_opcao_mei = data.get("data_opcao_mei")
                                 empresa.simples_consultado_em = datetime.utcnow()
@@ -3195,6 +3226,30 @@ async def consultar_caepf(
                     logging.info(f"SERPRO CAEPF {cpf_clean[:3]}***: CACHE HIT")
                     data = cached["data"]
                     data["from_cache"] = True
+                    
+                    # TAMBÉM SALVAR NA TABELA SQL QUANDO VIER DO CACHE
+                    if salvar_funcionario:
+                        try:
+                            query = db.query(models.IdeTrab).filter(models.IdeTrab.cpfTrab == cpf_clean)
+                            if company_id:
+                                query = query.filter(models.IdeTrab.company_id == company_id)
+                            funcionarios = query.all()
+                            
+                            for func in funcionarios:
+                                if func.tem_caepf is None:  # Só atualiza se ainda não foi salvo
+                                    func.tem_caepf = data.get("tem_inscricao", False)
+                                    if data.get("inscricoes") and len(data["inscricoes"]) > 0:
+                                        primeira = data["inscricoes"][0]
+                                        func.caepf_numero = primeira.get("numeroInscricao", "")
+                                        func.caepf_tipo = primeira.get("tipoInscricao", "")
+                                    func.caepf_consultado_em = datetime.utcnow()
+                            
+                            if funcionarios:
+                                db.commit()
+                                logging.info(f"SERPRO CAEPF {cpf_clean[:3]}***: CACHE -> SALVO EM {len(funcionarios)} funcionário(s)")
+                        except Exception as sql_err:
+                            logging.warning(f"Erro ao salvar CAEPF do cache no funcionário: {sql_err}")
+                    
                     return data
             except Exception as cache_err:
                 logging.warning(f"Cache error: {cache_err}")
