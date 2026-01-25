@@ -530,6 +530,78 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
         
         db.flush()
 
+        # Consultar Simples Nacional automaticamente se for CNPJ e ainda não foi consultado
+        # tplnsc == 1 significa CNPJ (pode vir como int ou string)
+        is_cnpj = str(data.ideEmpregador.tplnsc) == "1"
+        if is_cnpj and db_empregador.optante_simples is None:
+            try:
+                from services.serpro_service import SerproSimplesCAEPFService
+                from mongodb_config import get_sync_db
+                import asyncio
+                
+                cnpj_clean = "".join(c for c in data.ideEmpregador.nrinsc if c.isdigit())
+                logging.info(f"S-2501: Consultando Simples Nacional automaticamente para CNPJ {cnpj_clean}...")
+                
+                # Tentar cache MongoDB primeiro
+                simples_data = None
+                mongo_db = get_sync_db()
+                if mongo_db is not None:
+                    try:
+                        cache_collection = mongo_db.serpro_simples_cache
+                        cached = cache_collection.find_one({
+                            "cnpj": cnpj_clean,
+                            "expires_at": {"$gt": datetime.utcnow()}
+                        })
+                        if cached and cached.get("data"):
+                            simples_data = cached["data"]
+                            logging.info(f"S-2501 Simples Nacional {cnpj_clean}: CACHE HIT")
+                    except Exception as cache_err:
+                        logging.warning(f"Cache error: {cache_err}")
+                
+                # Se não tem cache, consultar API SERPRO
+                if simples_data is None:
+                    try:
+                        service = SerproSimplesCAEPFService()
+                        # Executar async em contexto sync
+                        loop = asyncio.new_event_loop()
+                        simples_data = loop.run_until_complete(service.consultar_simples(cnpj_clean))
+                        loop.close()
+                        
+                        # Salvar no cache MongoDB
+                        if mongo_db is not None and simples_data and not simples_data.get("erro"):
+                            try:
+                                cache_collection = mongo_db.serpro_simples_cache
+                                cache_collection.update_one(
+                                    {"cnpj": cnpj_clean},
+                                    {
+                                        "$set": {
+                                            "cnpj": cnpj_clean,
+                                            "data": simples_data,
+                                            "cached_at": datetime.utcnow(),
+                                            "expires_at": datetime.utcnow() + timedelta(days=90),
+                                            "cached_by": current_user.username
+                                        }
+                                    },
+                                    upsert=True
+                                )
+                                logging.info(f"S-2501 Simples Nacional {cnpj_clean}: SALVO NO CACHE MongoDB")
+                            except Exception as cache_err:
+                                logging.warning(f"Erro ao salvar cache: {cache_err}")
+                    except Exception as api_err:
+                        logging.warning(f"Erro ao consultar Simples Nacional API: {api_err}")
+                
+                # Atualizar registro do empregador com dados de Simples Nacional
+                if simples_data and not simples_data.get("erro"):
+                    db_empregador.optante_simples = simples_data.get("optante_simples", False)
+                    db_empregador.optante_mei = simples_data.get("optante_mei", False)
+                    db_empregador.data_opcao_simples = simples_data.get("data_opcao_simples")
+                    db_empregador.data_opcao_mei = simples_data.get("data_opcao_mei")
+                    db_empregador.simples_consultado_em = datetime.utcnow()
+                    logging.info(f"S-2501: Simples Nacional salvo para {cnpj_clean} - Optante: {db_empregador.optante_simples}, MEI: {db_empregador.optante_mei}")
+            except Exception as simples_err:
+                logging.warning(f"Erro ao consultar/salvar Simples Nacional: {simples_err}")
+                # Não bloqueia o salvamento principal
+
         # Criar trabalhador se for novo
         if not db_ide_trab:
             db_ide_trab = models.IdeTrab(cpfTrab=cleaned_cpf)

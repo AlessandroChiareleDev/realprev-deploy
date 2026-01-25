@@ -1313,6 +1313,10 @@ function MainForm() {
     const [cnaeOrgFormatado, setCnaeOrgFormatado] = useState('');
     const [isLoadingCnaeOpcoes, setIsLoadingCnaeOpcoes] = useState(false);
     
+    // Estados para Simples Nacional (modal FPAS)
+    const [simplesNacionalData, setSimplesNacionalData] = useState(null);
+    const [isLoadingSimplesNacional, setIsLoadingSimplesNacional] = useState(false);
+    
     // Estados para parcelamento IRRF
     const [isParcelamentoIRRFModalOpen, setIsParcelamentoIRRFModalOpen] = useState(false);
     
@@ -3618,6 +3622,30 @@ function MainForm() {
             setCnaeOrgFormatado('');
         }
         
+        // Consultar Simples Nacional se for CNPJ (tplnsc == 1)
+        const tplnsc = formData.ideEmpregador.tplnsc;
+        const cnpj = formData.ideEmpregador.nrinsc;
+        if (String(tplnsc) === '1' && cnpj) {
+            setIsLoadingSimplesNacional(true);
+            setSimplesNacionalData(null);
+            try {
+                const cleanedCnpj = cnpj.replace(/\D/g, '');
+                const response = await axios.get(
+                    `http://localhost:8001/api/serpro/simples/${cleanedCnpj}?salvar_empresa=false`,
+                    { headers: getAuthHeaders() }
+                );
+                setSimplesNacionalData(response.data);
+                console.log('Simples Nacional consultado:', response.data);
+            } catch (error) {
+                console.error('Erro ao consultar Simples Nacional:', error);
+                setSimplesNacionalData({ erro: true, mensagem: error.response?.data?.detail || 'Erro ao consultar' });
+            } finally {
+                setIsLoadingSimplesNacional(false);
+            }
+        } else {
+            setSimplesNacionalData(null);
+        }
+        
         // Abrir modal de opções FPAS
         setIsFpasOptionsModalOpen(true);
     };
@@ -5152,6 +5180,87 @@ function MainForm() {
                                     <p className="cnae-info-mensagem">
                                         Nenhuma opção encontrada para o CNAE {cnaeOrgFormatado || formData.ideEmpregador.codCNAE}. 
                                         Acesse a <strong>Aba Tabelas</strong> do lado esquerdo para cadastrar as opções.
+                                    </p>
+                                )}
+                            </div>
+                        )}
+                        
+                        {/* Seção de Simples Nacional / MEI */}
+                        {String(formData.ideEmpregador.tplnsc) === '1' && (
+                            <div className="simples-nacional-section" style={{ 
+                                marginBottom: '20px', 
+                                padding: '15px', 
+                                borderRadius: '8px',
+                                backgroundColor: simplesNacionalData?.optante_simples ? '#e8f5e9' : '#fff3e0',
+                                border: `1px solid ${simplesNacionalData?.optante_simples ? '#4caf50' : '#ff9800'}`
+                            }}>
+                                <p style={{ fontWeight: 'bold', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    {simplesNacionalData?.optante_simples ? '✅' : '⚠️'} 
+                                    <span>Consulta Simples Nacional / MEI (SERPRO)</span>
+                                </p>
+                                
+                                {isLoadingSimplesNacional ? (
+                                    <p style={{ textAlign: 'center', color: '#666' }}>
+                                        🔄 Consultando Simples Nacional na Receita Federal...
+                                    </p>
+                                ) : simplesNacionalData?.erro ? (
+                                    <p style={{ color: '#d32f2f' }}>
+                                        ❌ Erro ao consultar: {simplesNacionalData.mensagem}
+                                    </p>
+                                ) : simplesNacionalData ? (
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
+                                        <div>
+                                            <strong>Optante Simples Nacional:</strong>{' '}
+                                            <span style={{ 
+                                                color: simplesNacionalData.optante_simples ? '#2e7d32' : '#d32f2f',
+                                                fontWeight: 'bold'
+                                            }}>
+                                                {simplesNacionalData.optante_simples ? 'SIM' : 'NÃO'}
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <strong>Optante MEI:</strong>{' '}
+                                            <span style={{ 
+                                                color: simplesNacionalData.optante_mei ? '#2e7d32' : '#d32f2f',
+                                                fontWeight: 'bold'
+                                            }}>
+                                                {simplesNacionalData.optante_mei ? 'SIM' : 'NÃO'}
+                                            </span>
+                                        </div>
+                                        {simplesNacionalData.data_opcao_simples && (
+                                            <div>
+                                                <strong>Data Opção Simples:</strong>{' '}
+                                                {simplesNacionalData.data_opcao_simples}
+                                            </div>
+                                        )}
+                                        {simplesNacionalData.situacao_simples && (
+                                            <div>
+                                                <strong>Situação:</strong>{' '}
+                                                {simplesNacionalData.situacao_simples}
+                                            </div>
+                                        )}
+                                        {simplesNacionalData.from_cache && (
+                                            <div style={{ gridColumn: 'span 2', fontSize: '0.85em', color: '#666' }}>
+                                                <em>ℹ️ Dados obtidos do cache (última consulta há menos de 90 dias)</em>
+                                            </div>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <p style={{ color: '#666' }}>
+                                        Nenhuma informação disponível do Simples Nacional.
+                                    </p>
+                                )}
+                                
+                                {simplesNacionalData?.optante_simples && (
+                                    <p style={{ 
+                                        marginTop: '10px', 
+                                        padding: '10px', 
+                                        backgroundColor: '#c8e6c9', 
+                                        borderRadius: '4px',
+                                        fontSize: '0.9em'
+                                    }}>
+                                        💡 <strong>Importante:</strong> Empresas optantes pelo Simples Nacional possuem tratamento tributário diferenciado. 
+                                        Verifique se o cálculo deve considerar as alíquotas do Simples.
                                     </p>
                                 )}
                             </div>
