@@ -384,7 +384,7 @@ ${interm.hrsTrab ? `                <hrsTrab>${interm.hrsTrab}</hrsTrab>\n` : ''
           employee_id: employeeId ? parseInt(employeeId) : null,
           formData,
           xmlContent,
-          status: 'draft',
+          status: xmlContent ? 'generated' : 'draft',
           createdAt: new Date().toISOString()
         })
       });

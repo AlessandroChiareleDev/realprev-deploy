@@ -19,6 +19,9 @@ import Tabelas from './components/Tabelas';
 import Companies from './components/Companies';
 import Employees from './components/Employees';
 import WizardS2500 from './components/wizard/WizardS2500';
+import CertificadoManager from './components/CertificadoManager';
+import ReposWebService from './components/ReposWebService';
+import ReposWebServiceS2500 from './components/ReposWebServiceS2500';
 
 // A component to handle protected routes
 const PrivateRoute = ({ children }) => {
@@ -261,6 +264,42 @@ function App() {
                       <h2>📋 S-2501 - Conversão de S-2500</h2>
                       <p>Convertendo dados do processo S-2500...</p>
                     </div>
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/certificado" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canSettings">
+                  <DashboardLayout>
+                    <CertificadoManager />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/webservice" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canEdit">
+                  <DashboardLayout>
+                    <ReposWebService />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/webservice-s2500" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canEdit">
+                  <DashboardLayout>
+                    <ReposWebServiceS2500 />
                   </DashboardLayout>
                 </PolicyRoute>
               </PrivateRoute>

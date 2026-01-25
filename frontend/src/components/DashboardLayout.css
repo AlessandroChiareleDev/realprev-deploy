@@ -205,12 +205,13 @@
 	gap: 14px;
 	padding: 14px 16px;
 	border-radius: 16px;
-	color: rgba(255, 255, 255, 0.75);
+	color: rgba(255, 255, 255, 0.85);
 	text-decoration: none;
 	transition: var(--transition-smooth);
 	border: 1px solid transparent;
 	overflow: hidden;
 	animation: slideInLeft 0.5s ease forwards;
+	opacity: 1;
 }
 
 /* Staggered animation for nav items */
@@ -221,6 +222,15 @@
 .nav-item:nth-child(5) { animation-delay: 0.3s; }
 .nav-item:nth-child(6) { animation-delay: 0.35s; }
 .nav-item:nth-child(7) { animation-delay: 0.4s; }
+.nav-item:nth-child(8) { animation-delay: 0.45s; }
+.nav-item:nth-child(9) { animation-delay: 0.5s; }
+.nav-item:nth-child(10) { animation-delay: 0.55s; }
+.nav-item:nth-child(11) { animation-delay: 0.6s; }
+.nav-item:nth-child(12) { animation-delay: 0.65s; }
+.nav-item:nth-child(13) { animation-delay: 0.7s; }
+.nav-item:nth-child(14) { animation-delay: 0.75s; }
+.nav-item:nth-child(15) { animation-delay: 0.8s; }
+.nav-item:nth-child(16) { animation-delay: 0.85s; }
 
 /* Hover glow effect */
 .nav-item::before {
@@ -306,6 +316,8 @@
 	font-weight: 500;
 	letter-spacing: 0.3px;
 	transition: var(--transition-smooth);
+	color: #ffffff !important;
+	text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
 /* ========================================

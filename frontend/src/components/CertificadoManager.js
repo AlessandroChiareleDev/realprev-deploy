@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import '../App.css';
 
 const CertificadoManager = () => {
     const [certificado, setCertificado] = useState(null);
@@ -125,8 +126,8 @@ const CertificadoManager = () => {
     };
 
     return (
-        <div style={{ padding: '20px' }}>
-            <h2>🔐 Certificado Digital A1</h2>
+        <div className="form-container">
+            <h2 className="form-title">🔐 Certificado Digital A1</h2>
             
             {message.text && (
                 <div style={{

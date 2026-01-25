@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta
 from typing import Optional, List
 from decimal import Decimal, InvalidOperation
 import os
+import ntpath  # Para parsear caminhos Windows em containers Linux
 import pytz
 
 # Configure root logger once
@@ -2702,6 +2703,561 @@ def delete_s2500_draft(
 
 
 # ============================================================================
+# S-2500 - ASSINATURA E ENVIO AO ESOCIAL
+# ============================================================================
+
+@app.post("/api/s2500/sign/{draft_id}")
+def sign_s2500_xml(
+    draft_id: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Assina digitalmente o XML de um rascunho S-2500
+    
+    1. Busca o draft no MongoDB
+    2. Extrai o xmlGerado do formData
+    3. Salva em arquivo temporário
+    4. Assina com certificado digital ativo
+    5. Atualiza o draft com status e caminho do XML assinado
+    
+    Returns:
+        Caminho do XML assinado e status
+    """
+    try:
+        from mongodb_config import get_sync_db
+        from bson import ObjectId
+        from esocial.xml_signer import XMLSignatureManager
+        from datetime import datetime
+        import os
+        
+        mongo_db = get_sync_db()
+        if mongo_db is None:
+            raise HTTPException(status_code=500, detail="MongoDB não disponível")
+        
+        # 1. Buscar draft
+        collection = mongo_db.s2500_drafts
+        draft = collection.find_one({"_id": ObjectId(draft_id)})
+        
+        if not draft:
+            raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
+        
+        # 2. Extrair XML do formData
+        form_data = draft.get("formData", {})
+        xml_gerado = form_data.get("xmlGerado")
+        
+        if not xml_gerado:
+            raise HTTPException(
+                status_code=400, 
+                detail="XML não foi gerado para este rascunho. Vá até o Step 8 e gere o XML primeiro."
+            )
+        
+        # Se xmlGerado é um dict (bug do MongoDB com strings longas), reconstruir
+        if isinstance(xml_gerado, dict):
+            chars = [''] * (max(int(k) for k in xml_gerado.keys()) + 1)
+            for k, v in xml_gerado.items():
+                chars[int(k)] = v
+            xml_gerado = ''.join(chars)
+        
+        # 3. Verificar se já está assinado
+        if draft.get("status") == "signed":
+            raise HTTPException(status_code=400, detail="Este XML já está assinado")
+        
+        # 4. Buscar certificado ativo
+        certificado = db.query(models.Certificado).filter(
+            models.Certificado.ativo == True
+        ).first()
+        
+        if not certificado:
+            raise HTTPException(
+                status_code=404, 
+                detail="Nenhum certificado digital ativo encontrado. Faça o upload de um certificado primeiro."
+            )
+        
+        # Verificar validade do certificado
+        if certificado.validade < datetime.now():
+            raise HTTPException(
+                status_code=400, 
+                detail=f"Certificado vencido em {certificado.validade.strftime('%d/%m/%Y')}"
+            )
+        
+        # 5. Recuperar senha do certificado
+        if not certificado.senha_encrypted:
+            raise HTTPException(
+                status_code=400,
+                detail="Certificado sem senha armazenada. Faça upload novamente do certificado."
+            )
+        
+        try:
+            senha_certificado = CertificateManager.decrypt_password(certificado.senha_encrypted)
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Erro ao recuperar senha do certificado: {str(e)}"
+            )
+        
+        # 6. Criar diretório para XMLs S-2500 se não existir
+        xml_dir = os.path.join(os.path.dirname(__file__), "Repositorio_XML", "S2500")
+        os.makedirs(xml_dir, exist_ok=True)
+        
+        # 7. Gerar nome do arquivo - extrair dados do formData
+        cpf_trab = (form_data.get("ideTrab", {}).get("cpfTrab") or 
+                    draft.get("cpfTrab", "000")).replace(".", "").replace("-", "")
+        nr_proc = (form_data.get("infoProcesso", {}).get("nrProcTrab") or 
+                   draft.get("nrProcTrab", "000")).replace("/", "-").replace(".", "-")
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        xml_filename = f"S2500_{cpf_trab}_{nr_proc}_{timestamp}.xml"
+        xml_path = os.path.join(xml_dir, xml_filename)
+        
+        # 8. Salvar XML bruto
+        with open(xml_path, 'w', encoding='utf-8') as f:
+            f.write(xml_gerado)
+        
+        # 9. Assinar XML
+        try:
+            # Normalizar caminho do certificado (pode estar salvo com caminho Windows absoluto)
+            cert_path = certificado.arquivo_path
+            # Usar ntpath.basename para parsear caminhos Windows em Linux
+            cert_filename = ntpath.basename(cert_path)
+            # Construir caminho correto dentro do container
+            cert_full_path = os.path.join(os.path.dirname(__file__), "certificados", cert_filename)
+            
+            if not os.path.exists(cert_full_path):
+                raise HTTPException(
+                    status_code=404, 
+                    detail=f"Certificado não encontrado: {cert_filename}. Faça upload novamente."
+                )
+            
+            signed_xml_path = XMLSignatureManager.sign_xml(
+                xml_path,
+                cert_full_path,
+                senha_certificado
+            )
+        except ValueError as e:
+            # Remover arquivo bruto em caso de erro
+            if os.path.exists(xml_path):
+                os.remove(xml_path)
+            raise HTTPException(status_code=400, detail=f"Erro ao assinar: {str(e)}")
+        
+        # 10. Atualizar draft no MongoDB
+        signed_filename = os.path.basename(signed_xml_path)
+        collection.update_one(
+            {"_id": ObjectId(draft_id)},
+            {
+                "$set": {
+                    "status": "signed",
+                    "xml_path": f"S2500/{signed_filename}",
+                    "xml_raw_path": f"S2500/{xml_filename}",
+                    "signed_at": datetime.utcnow(),
+                    "signed_by": current_user.username,
+                    "certificado_usado": certificado.nome_titular,
+                    "updatedAt": datetime.utcnow()
+                }
+            }
+        )
+        
+        logging.info(f"S2500 XML assinado: draft_id={draft_id}, user={current_user.username}")
+        
+        return {
+            "success": True,
+            "message": "XML S-2500 assinado com sucesso",
+            "xml_assinado": f"S2500/{signed_filename}",
+            "draft_id": draft_id,
+            "certificado": certificado.nome_titular
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao assinar S-2500: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao assinar XML: {str(e)}")
+
+
+@app.post("/api/s2500/send/{draft_id}")
+def send_s2500_esocial(
+    draft_id: str,
+    ambiente: str = Form(ESOCIAL_AMBIENTE),  # Padrão via config.py
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Envia XML S-2500 assinado para webservice eSocial
+    
+    Segue o mesmo padrão do S-2501 (POST /api/esocial/enviar/{record_id})
+    
+    Args:
+        draft_id: ID do draft S-2500 no MongoDB
+        ambiente: 'homologacao', 'producao_restrita' ou 'producao'
+        
+    Returns:
+        Protocolo de recebimento e status
+    """
+    try:
+        from mongodb_config import get_sync_db
+        from bson import ObjectId
+        from esocial.esocial_client import ESocialClient
+        from datetime import datetime
+        import pytz
+        import os
+        
+        mongo_db = get_sync_db()
+        if mongo_db is None:
+            raise HTTPException(status_code=500, detail="MongoDB não disponível")
+        
+        # 1. Buscar draft
+        collection = mongo_db.s2500_drafts
+        draft = collection.find_one({"_id": ObjectId(draft_id)})
+        
+        if not draft:
+            raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
+        
+        # 2. Verificar se XML está assinado
+        if draft.get("status") != "signed":
+            raise HTTPException(
+                status_code=400, 
+                detail="XML não está assinado. Use /api/s2500/sign/{draft_id} primeiro."
+            )
+        
+        xml_path = draft.get("xml_path")
+        if not xml_path or "_ASSINADO" not in xml_path:
+            raise HTTPException(status_code=400, detail="XML assinado não encontrado no draft")
+        
+        # 3. Verificar arquivo físico
+        xml_full_path = os.path.join(
+            os.path.dirname(__file__),
+            "Repositorio_XML",
+            xml_path
+        )
+        
+        if not os.path.exists(xml_full_path):
+            raise HTTPException(status_code=404, detail="Arquivo XML assinado não encontrado no disco")
+        
+        # 4. Buscar certificado ativo
+        certificado = db.query(models.Certificado).filter(
+            models.Certificado.ativo == True
+        ).first()
+        
+        if not certificado:
+            raise HTTPException(
+                status_code=404, 
+                detail="Nenhum certificado ativo encontrado. Faça upload de um certificado antes de enviar."
+            )
+        
+        # 5. Recuperar senha do certificado
+        if not certificado.senha_encrypted:
+            raise HTTPException(
+                status_code=400,
+                detail="Certificado sem senha armazenada. Faça upload novamente do certificado."
+            )
+        
+        try:
+            senha_certificado = CertificateManager.decrypt_password(certificado.senha_encrypted)
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Erro ao recuperar senha do certificado: {str(e)}"
+            )
+        
+        # 6. Caminho do certificado - normalizar (pode estar salvo com caminho Windows absoluto)
+        # Usar ntpath.basename para parsear caminhos Windows em Linux
+        cert_filename = ntpath.basename(certificado.arquivo_path)
+        cert_full_path = os.path.join(
+            os.path.dirname(__file__),
+            "certificados",
+            cert_filename
+        )
+        
+        if not os.path.exists(cert_full_path):
+            raise HTTPException(status_code=404, detail=f"Certificado não encontrado: {cert_filename}. Faça upload novamente.")
+        
+        # 7. Buscar dados do empregador do formData do draft
+        form_data = draft.get("formData", {})
+        ide_empregador = form_data.get("ideEmpregador", {})
+        
+        tp_insc_empregador = ide_empregador.get("tpInsc", "1")
+        nr_insc_empregador = ''.join(filter(str.isdigit, ide_empregador.get("nrInsc", "")))
+        
+        # Se não tem no draft, buscar do banco SQLite
+        if not nr_insc_empregador:
+            empregador = db.query(models.IdeEmpregador).first()
+            if empregador:
+                tp_insc_empregador = str(empregador.tplnsc) if empregador.tplnsc else '1'
+                nr_insc_empregador = ''.join(filter(str.isdigit, empregador.nrinsc or ''))
+        
+        if not nr_insc_empregador:
+            raise HTTPException(
+                status_code=400, 
+                detail="Dados do empregador não encontrados. Preencha o formulário corretamente."
+            )
+        
+        # 8. Determinar transmissor (certificado)
+        if certificado.cnpj:
+            tp_insc_transmissor = '1'  # CNPJ
+            nr_insc_transmissor = ''.join(filter(str.isdigit, certificado.cnpj))
+        else:
+            # Certificado é e-CPF
+            tp_insc_transmissor = '2'  # CPF
+            # Extrair CPF do nome do titular (formato: NOME:CPF)
+            nome_titular = certificado.nome_titular or ''
+            if ':' in nome_titular:
+                nr_insc_transmissor = nome_titular.split(':')[-1].strip()
+            else:
+                nr_insc_transmissor = ''.join(filter(str.isdigit, nome_titular))
+        
+        # 9. Criar cliente eSocial e enviar
+        client = ESocialClient(ambiente=ambiente)
+        
+        resultado = client.enviar_lote(
+            xml_assinado_path=xml_full_path,
+            cert_path=cert_full_path,
+            cert_password=senha_certificado,
+            grupo='1',  # Grupo 1 para eventos não periódicos (S-2500)
+            tp_insc_empregador=tp_insc_empregador,
+            nr_insc_empregador=nr_insc_empregador,
+            tp_insc_transmissor=tp_insc_transmissor,
+            nr_insc_transmissor=nr_insc_transmissor
+        )
+        
+        # 10. Processar resultado
+        now = datetime.now(pytz.timezone('America/Sao_Paulo'))
+        
+        if not resultado.get('sucesso'):
+            erro_msg = resultado.get('erro') or resultado.get('descricao') or 'Erro desconhecido'
+            ocorrencias = resultado.get('ocorrencias')
+            if ocorrencias:
+                erro_msg += f" - Ocorrências: {'; '.join(ocorrencias)}"
+            
+            # Atualizar draft com erro
+            collection.update_one(
+                {"_id": ObjectId(draft_id)},
+                {
+                    "$set": {
+                        "status": "error",
+                        "send_error": erro_msg,
+                        "send_attempted_at": now,
+                        "ambiente": ambiente,
+                        "updatedAt": datetime.utcnow()
+                    }
+                }
+            )
+            
+            raise HTTPException(status_code=400, detail=erro_msg)
+        
+        # 11. Sucesso - atualizar draft
+        protocolo = resultado.get('protocolo')
+        dh_recepcao = resultado.get('dh_recepcao')
+        
+        update_data = {
+            "status": "sent",
+            "protocolo": protocolo,
+            "dh_recepcao": dh_recepcao,
+            "sent_at": now,
+            "sent_by": current_user.username,
+            "ambiente": ambiente,
+            "descricao_resposta": resultado.get('descricao'),
+            "updatedAt": datetime.utcnow()
+        }
+        
+        # Salvar caminho do retorno se disponível
+        if resultado.get('retorno_path'):
+            update_data["retorno_path"] = resultado['retorno_path']
+        
+        collection.update_one(
+            {"_id": ObjectId(draft_id)},
+            {"$set": update_data}
+        )
+        
+        logging.info(
+            f"S2500 ENVIADO - draft_id={draft_id}, protocolo={protocolo}, user={current_user.username}, ambiente={ambiente}"
+        )
+        
+        # 12. Retornar sucesso
+        response = {
+            "success": True,
+            "message": "XML S-2500 enviado com sucesso para eSocial",
+            "protocolo": protocolo,
+            "dh_recepcao": dh_recepcao,
+            "descricao": resultado.get('descricao'),
+            "draft_id": draft_id,
+            "ambiente": ambiente
+        }
+        
+        if resultado.get('retorno_path'):
+            response["retorno_path"] = os.path.basename(resultado['retorno_path'])
+        
+        return response
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao enviar S-2500 para eSocial: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao enviar para eSocial: {str(e)}")
+
+
+@app.get("/api/s2500/consultar/{draft_id}")
+def consultar_s2500_esocial(
+    draft_id: str,
+    ambiente: str = ESOCIAL_AMBIENTE,  # Padrão via config.py
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Consulta protocolo de lote S-2500 enviado para eSocial
+    
+    Segue o mesmo padrão do S-2501 (GET /api/esocial/consultar/{record_id})
+    
+    Args:
+        draft_id: ID do draft S-2500 no MongoDB
+        ambiente: 'homologacao', 'producao_restrita' ou 'producao'
+        
+    Returns:
+        Status do processamento e recibos
+    """
+    try:
+        from mongodb_config import get_sync_db
+        from bson import ObjectId
+        from esocial.esocial_client import ESocialClient
+        from datetime import datetime
+        import os
+        
+        mongo_db = get_sync_db()
+        if mongo_db is None:
+            raise HTTPException(status_code=500, detail="MongoDB não disponível")
+        
+        # 1. Buscar draft
+        collection = mongo_db.s2500_drafts
+        draft = collection.find_one({"_id": ObjectId(draft_id)})
+        
+        if not draft:
+            raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
+        
+        # 2. Verificar se tem protocolo
+        protocolo = draft.get("protocolo")
+        if not protocolo:
+            raise HTTPException(
+                status_code=400, 
+                detail="Este draft não possui protocolo. Envie primeiro usando /api/s2500/send/{draft_id}"
+            )
+        
+        # 3. Buscar certificado ativo
+        certificado = db.query(models.Certificado).filter(
+            models.Certificado.ativo == True
+        ).first()
+        
+        if not certificado:
+            raise HTTPException(
+                status_code=404, 
+                detail="Nenhum certificado ativo encontrado."
+            )
+        
+        # 4. Recuperar senha do certificado
+        if not certificado.senha_encrypted:
+            raise HTTPException(
+                status_code=400,
+                detail="Certificado sem senha armazenada. Faça upload novamente do certificado."
+            )
+        
+        try:
+            senha_certificado = CertificateManager.decrypt_password(certificado.senha_encrypted)
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Erro ao recuperar senha do certificado: {str(e)}"
+            )
+        
+        # 5. Caminho do certificado - normalizar (pode estar salvo com caminho Windows absoluto)
+        # Usar ntpath.basename para parsear caminhos Windows em Linux
+        cert_filename = ntpath.basename(certificado.arquivo_path)
+        cert_full_path = os.path.join(
+            os.path.dirname(__file__),
+            "certificados",
+            cert_filename
+        )
+        
+        if not os.path.exists(cert_full_path):
+            raise HTTPException(status_code=404, detail=f"Certificado não encontrado: {cert_filename}. Faça upload novamente.")
+        
+        # 6. Criar cliente eSocial e consultar
+        client = ESocialClient(ambiente=ambiente)
+        
+        resultado = client.consultar_lote(
+            protocolo=protocolo,
+            cert_path=cert_full_path,
+            cert_password=senha_certificado
+        )
+        
+        # 7. Processar resultado
+        if not resultado.get('sucesso'):
+            erro_msg = resultado.get('erro') or resultado.get('descricao') or 'Erro desconhecido'
+            
+            # Atualizar draft com erro de consulta
+            collection.update_one(
+                {"_id": ObjectId(draft_id)},
+                {
+                    "$set": {
+                        "consulta_erro": erro_msg,
+                        "consulta_at": datetime.utcnow(),
+                        "updatedAt": datetime.utcnow()
+                    }
+                }
+            )
+            
+            raise HTTPException(status_code=400, detail=erro_msg)
+        
+        # 8. Sucesso - atualizar draft com resultado
+        recibos = resultado.get('recibos', [])
+        
+        update_data = {
+            "consulta_status": "success",
+            "consulta_codigo": resultado.get('codigo_resposta'),
+            "consulta_descricao": resultado.get('descricao'),
+            "recibos": recibos,
+            "consulta_at": datetime.utcnow(),
+            "updatedAt": datetime.utcnow()
+        }
+        
+        # Se tem recibos, significa que foi processado com sucesso
+        if recibos:
+            update_data["status"] = "processed"
+            update_data["nr_recibo"] = recibos[0] if len(recibos) == 1 else recibos
+        
+        # Ocorrências (erros de validação)
+        if resultado.get('ocorrencias'):
+            update_data["ocorrencias"] = resultado['ocorrencias']
+            update_data["status"] = "rejected"
+        
+        collection.update_one(
+            {"_id": ObjectId(draft_id)},
+            {"$set": update_data}
+        )
+        
+        # Determinar status final
+        final_status = update_data.get("status", "pending")
+        
+        logging.info(
+            f"S2500 CONSULTA - draft_id={draft_id}, protocolo={protocolo}, recibos={recibos}, status={final_status}, user={current_user.username}"
+        )
+        
+        return {
+            "success": True,
+            "status": final_status,
+            "codigo_resposta": resultado.get('codigo_resposta'),
+            "descricao": resultado.get('descricao'),
+            "protocolo": protocolo,
+            "recibos": recibos,
+            "ocorrencias": resultado.get('ocorrencias'),
+            "draft_id": draft_id,
+            "ambiente": ambiente
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao consultar S-2500 no eSocial: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao consultar eSocial: {str(e)}")
+
+
+# ============================================================================
 # CACHE S-2500 → S-2501
 # Endpoints para compartilhar dados do S-2500 com o S-2501
 # ============================================================================
@@ -3665,11 +4221,24 @@ def assinar_xml(
                 detail=f"Erro ao recuperar senha do certificado: {str(e)}"
             )
         
+        # Normalizar caminho do certificado (pode estar salvo com caminho Windows absoluto)
+        cert_path = certificado.arquivo_path
+        # Usar ntpath.basename para parsear caminhos Windows em Linux
+        cert_filename = ntpath.basename(cert_path)
+        # Construir caminho correto dentro do container
+        cert_full_path = os.path.join(os.path.dirname(__file__), "certificados", cert_filename)
+        
+        if not os.path.exists(cert_full_path):
+            raise HTTPException(
+                status_code=404, 
+                detail=f"Certificado não encontrado: {cert_filename}. Faça upload novamente."
+            )
+        
         # Assinar XML
         try:
             signed_xml_path = XMLSignatureManager.sign_xml(
                 xml_full_path,
-                certificado.arquivo_path,
+                cert_full_path,
                 senha_certificado
             )
         except ValueError as e:
@@ -4551,14 +5120,18 @@ async def enviar_esocial(
                 detail=f"Erro ao recuperar senha do certificado: {str(e)}"
             )
         
-        # Caminho do certificado
-        cert_full_path = os.path.join(
-            os.path.dirname(__file__),
-            certificado.arquivo_path
-        )
+        # Normalizar caminho do certificado (pode estar salvo com caminho Windows absoluto)
+        cert_path = certificado.arquivo_path
+        # Usar ntpath.basename para parsear caminhos Windows em Linux
+        cert_filename = ntpath.basename(cert_path)
+        # Construir caminho correto dentro do container
+        cert_full_path = os.path.join(os.path.dirname(__file__), "certificados", cert_filename)
         
         if not os.path.exists(cert_full_path):
-            raise HTTPException(status_code=404, detail="Arquivo de certificado não encontrado")
+            raise HTTPException(
+                status_code=404, 
+                detail=f"Certificado não encontrado: {cert_filename}. Faça upload novamente."
+            )
         
         # Buscar dados do empregador para o lote
         # Usar cnpjEmpr do record para buscar o empregador

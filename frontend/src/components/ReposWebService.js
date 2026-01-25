@@ -1378,13 +1378,8 @@ const ReposWebService = () => {
     };
 
     return (
-        <div className="repos-webservice-container" style={{ 
-            maxWidth: '100%',
-            overflow: 'hidden',
-            padding: '20px',
-            boxSizing: 'border-box'
-        }}>
-            <h2 style={{ fontSize: '24px', marginBottom: '5px' }}>Repositório WebService</h2>
+        <div className="form-container">
+            <h2 className="form-title">📡 Repositório WebService</h2>
             <div style={{ 
                 fontSize: '12px', 
                 color: '#666', 

@@ -61,6 +61,20 @@ const Icons = {
       <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
     </svg>
   ),
+  certificate: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+      <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+      <circle cx="12" cy="16" r="1"/>
+    </svg>
+  ),
+  webservice: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="10"/>
+      <line x1="2" y1="12" x2="22" y2="12"/>
+      <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+    </svg>
+  ),
   logout: (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
@@ -239,6 +253,22 @@ const DashboardLayout = ({ children }) => {
             <span className="nav-label">Formulário S2501</span>
             <span className="nav-indicator"></span>
           </Link>
+          <Link to="/certificado" className={`nav-item ${isActive('/certificado')}`}>
+            <span className="nav-icon">{Icons.certificate}</span>
+            <span className="nav-label">Certificado Digital</span>
+            <span className="nav-indicator"></span>
+          </Link>
+          <Link to="/webservice" className={`nav-item ${isActive('/webservice')}`}>
+            <span className="nav-icon">{Icons.webservice}</span>
+            <span className="nav-label">Repos WebService S-2501</span>
+            <span className="nav-indicator"></span>
+          </Link>
+          <Link to="/webservice-s2500" className={`nav-item ${isActive('/webservice-s2500')}`}>
+            <span className="nav-icon">{Icons.webservice}</span>
+            <span className="nav-label">Repos WebService S-2500</span>
+            <span className="nav-badge">Novo</span>
+            <span className="nav-indicator"></span>
+          </Link>
           
           {(() => {
             try {
@@ -351,7 +381,9 @@ const DashboardLayout = ({ children }) => {
                  location.pathname === '/wizard-s2500' ? 'S-2500' :
                  location.pathname === '/settings' ? 'Configurações' :
                  location.pathname === '/admin' ? 'Admin Usuários' :
-                 location.pathname === '/logs' ? 'Logs' : 'Página'}
+                 location.pathname === '/logs' ? 'Logs' :
+                 location.pathname === '/certificado' ? 'Certificado Digital' :
+                 location.pathname === '/webservice' ? 'Repositório WebService' : 'Página'}
               </span>
             </div>
           </div>

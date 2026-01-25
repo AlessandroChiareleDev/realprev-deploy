@@ -277,7 +277,8 @@ export default function Step7Validation() {
     }
 
     // Validar Step 6 - Períodos
-    if (!formData.infoBaseTrib?.periodos || formData.infoBaseTrib.periodos.length === 0) {
+    // idePeriodo já foi definido no início da função (linha 87)
+    if (!idePeriodo || idePeriodo.length === 0) {
       // Só é erro se indReperc exigir
       if (['1', '5'].includes(indReperc)) {
         errors.push({ step: 6, field: 'periodos', message: 'Adicione pelo menos um período de apuração' });
@@ -538,7 +539,7 @@ export default function Step7Validation() {
             <div style={styles.reviewItem}>
               <span style={styles.reviewLabel}>Quantidade:</span>
               <span style={styles.reviewValue}>
-                {formData.infoBaseTrib?.periodos?.length || 0} período(s)
+                {formData.infoContr?.ideEstab?.infoVlr?.idePeriodo?.length || 0} período(s)
               </span>
             </div>
           </div>
