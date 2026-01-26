@@ -4101,14 +4101,23 @@ async def criar_empresa_serpro(
     current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.user]))
 ):
     """
-    Cria ou atualiza empresa usando dados do SERPRO
+    Cria ou atualiza empresa usando dados do SERPRO + consulta Simples Nacional
     """
     try:
-        from services.serpro_service import SerpoCNPJService
+        from services.serpro_service import SerpoCNPJService, SerproSimplesCAEPFService
         service = SerpoCNPJService()
         data = await service.query_basica(cnpj)
         
         cnpj_clean = "".join(c for c in cnpj if c.isdigit())
+        
+        # Consultar Simples Nacional (SERPRO ou CNPJá fallback)
+        simples_data = None
+        try:
+            simples_service = SerproSimplesCAEPFService()
+            simples_data = await simples_service.consultar_simples(cnpj_clean)
+            logging.info(f"Simples Nacional consultado para {cnpj_clean}: {simples_data}")
+        except Exception as simples_err:
+            logging.warning(f"Erro ao consultar Simples Nacional: {simples_err}")
         
         # Verificar se já existe
         existing = db.query(models.IdeEmpregador).filter(
@@ -4123,8 +4132,15 @@ async def criar_empresa_serpro(
                 existing.codCNAE = data.get("cnaePrincipal", {}).get("codigo", "")
             if data.get("naturezaJuridica", {}).get("codigo"):
                 existing.natJur = data.get("naturezaJuridica", {}).get("codigo", "")
+            # Atualizar dados do Simples Nacional
+            if simples_data and not simples_data.get("erro"):
+                existing.optante_simples = simples_data.get("optante_simples", False)
+                existing.optante_mei = simples_data.get("optante_mei", False)
+                existing.data_opcao_simples = simples_data.get("data_opcao_simples") if simples_data.get("optante_simples") else None
+                existing.data_opcao_mei = simples_data.get("data_opcao_mei") if simples_data.get("optante_mei") else None
+                existing.simples_consultado_em = datetime.utcnow()
             db.commit()
-            return {"message": "Empresa atualizada com dados do SERPRO", "id": existing.id}
+            return {"message": "Empresa atualizada com dados do SERPRO", "id": existing.id, "simples": simples_data}
         else:
             # Criar nova
             new_company = models.IdeEmpregador(
@@ -4134,12 +4150,17 @@ async def criar_empresa_serpro(
                 nome_fantasia=data.get("nomeFantasia", ""),
                 codCNAE=data.get("cnaePrincipal", {}).get("codigo", ""),
                 natJur=data.get("naturezaJuridica", {}).get("codigo", ""),
-                user_id=current_user.id  # CORRIGIDO: atribuir user_id do usuário logado
+                user_id=current_user.id,
+                optante_simples=simples_data.get("optante_simples", False) if simples_data and not simples_data.get("erro") else False,
+                optante_mei=simples_data.get("optante_mei", False) if simples_data and not simples_data.get("erro") else False,
+                data_opcao_simples=simples_data.get("data_opcao_simples") if simples_data and simples_data.get("optante_simples") else None,
+                data_opcao_mei=simples_data.get("data_opcao_mei") if simples_data and simples_data.get("optante_mei") else None,
+                simples_consultado_em=datetime.utcnow() if simples_data else None
             )
             db.add(new_company)
             db.commit()
             db.refresh(new_company)
-            return {"message": "Empresa criada com dados do SERPRO", "id": new_company.id}
+            return {"message": "Empresa criada com dados do SERPRO", "id": new_company.id, "simples": simples_data}
     except Exception as e:
         logging.error(f"Erro ao criar empresa via SERPRO: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Erro ao criar empresa via SERPRO: {str(e)}")
