@@ -147,13 +147,26 @@ export function WizardProvider({ children, companyId, employeeId, existingDraft 
   const [visitedSteps, setVisitedSteps] = useState(new Set([0])); // Track visited steps (0-based)
 
   const updateFormData = useCallback((section, data) => {
-    setFormData(prev => ({
-      ...prev,
-      [section]: {
-        ...prev[section],
-        ...data
+    setFormData(prev => {
+      // Se data é um valor primitivo (string, number, null, boolean),
+      // substitui diretamente em vez de fazer merge
+      // Isso corrige o bug onde xmlGerado (string) era transformado em objeto
+      if (data === null || typeof data !== 'object') {
+        return {
+          ...prev,
+          [section]: data
+        };
       }
-    }));
+      
+      // Para objetos, faz o merge normal
+      return {
+        ...prev,
+        [section]: {
+          ...prev[section],
+          ...data
+        }
+      };
+    });
   }, []);
 
   const setFormDataFull = useCallback((data) => {

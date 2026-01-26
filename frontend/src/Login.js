@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './Login.css';
+import Logo from './components/Logo';
 
 function Login() {
   const [username, setUsername] = useState('');
@@ -149,11 +150,7 @@ function Login() {
     </svg>
   );
 
-  const LogoIcon = () => (
-    <svg viewBox="0 0 24 24" fill="currentColor">
-      <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
-    </svg>
-  );
+  // Logo é importado do componente Logo.jsx
 
   return (
     <div className="login-page">
@@ -181,10 +178,8 @@ function Login() {
       {/* Login Card */}
       <div className="login-card">
         <div className="login-header">
-          <div className="login-logo">
-            <LogoIcon />
-          </div>
-          <h1 className="login-title">eSocial</h1>
+          <Logo size={120} animated={true} />
+          <h1 className="login-title">Realizando</h1>
           <p className="login-subtitle">Sistema de Eventos Trabalhistas</p>
         </div>
 

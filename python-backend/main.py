@@ -2973,6 +2973,21 @@ def sign_s2500_xml(
                 chars[int(k)] = v
             xml_gerado = ''.join(chars)
         
+        # Validar estrutura básica do XML antes de tentar assinar
+        xml_gerado = xml_gerado.strip()
+        if not xml_gerado.startswith('<?xml') or not xml_gerado.endswith('</eSocial>'):
+            raise HTTPException(
+                status_code=400, 
+                detail="XML corrompido detectado. Por favor, volte ao Step 8, clique em 'Gerar XML' novamente e salve o rascunho."
+            )
+        
+        # Verificar se há múltiplos documentos XML (bug de concatenação)
+        if xml_gerado.count('<?xml') > 1 or xml_gerado.count('</eSocial>') > 1:
+            raise HTTPException(
+                status_code=400, 
+                detail="XML contém múltiplos documentos concatenados. Por favor, regenere o XML no Step 8 e salve novamente."
+            )
+        
         # 3. Verificar se já está assinado
         if draft.get("status") == "signed":
             raise HTTPException(status_code=400, detail="Este XML já está assinado")

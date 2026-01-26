@@ -1,0 +1,78 @@
+/* ========================================
+   🎨 LOGO COMPONENT - Animações e Estilos
+   ======================================== */
+
+.logo-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.logo-image {
+  transition: all 0.3s ease;
+  filter: drop-shadow(0 4px 15px rgba(102, 126, 234, 0.3));
+}
+
+/* ========================================
+   🎭 ANIMAÇÃO FLOAT (Sobe e Desce)
+   ======================================== */
+.logo-animated {
+  animation: logoFloat 3s ease-in-out infinite;
+}
+
+@keyframes logoFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+/* ========================================
+   ✨ EFEITO GLOW PULSANTE
+   ======================================== */
+.logo-animated .logo-image {
+  animation: logoGlow 4s ease-in-out infinite;
+}
+
+@keyframes logoGlow {
+  0%, 100% {
+    filter: drop-shadow(0 4px 15px rgba(102, 126, 234, 0.3));
+  }
+  50% {
+    filter: drop-shadow(0 8px 25px rgba(118, 75, 162, 0.5));
+  }
+}
+
+/* ========================================
+   🖱️ HOVER EFFECTS
+   ======================================== */
+.logo-container:hover .logo-image {
+  transform: scale(1.05);
+  filter: drop-shadow(0 8px 30px rgba(102, 126, 234, 0.6));
+}
+
+/* ========================================
+   📱 VARIANTES DE TAMANHO
+   ======================================== */
+.logo-small {
+  width: 32px !important;
+  height: 32px !important;
+}
+
+.logo-medium {
+  width: 60px !important;
+  height: 60px !important;
+}
+
+.logo-large {
+  width: 100px !important;
+  height: 100px !important;
+}
+
+.logo-xlarge {
+  width: 150px !important;
+  height: 150px !important;
+}

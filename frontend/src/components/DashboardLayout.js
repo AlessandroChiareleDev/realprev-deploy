@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import './DashboardLayout.css';
 import { decodeJwtRole, getRbacPolicy } from '../utils/rbac';
+import Logo from './Logo';
 
 // Modern SVG Icons
 const Icons = {
@@ -207,15 +208,7 @@ const DashboardLayout = ({ children }) => {
         <div className="sidebar-glow"></div>
         <div className="sidebar-header">
           <div className="logo-container">
-            <div className="logo-icon">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <polygon points="12,2 22,8.5 22,15.5 12,22 2,15.5 2,8.5"/>
-                <line x1="12" y1="22" x2="12" y2="15.5"/>
-                <polyline points="22,8.5 12,15.5 2,8.5"/>
-                <polyline points="2,15.5 12,8.5 22,15.5"/>
-                <line x1="12" y1="2" x2="12" y2="8.5"/>
-              </svg>
-            </div>
+            <Logo size={45} animated={true} className="sidebar-logo" />
             <h2 className="sidebar-title">
               <span className="title-realizando">REALIZANDO</span>
               <span className="title-prev">PREV</span>
