@@ -340,61 +340,90 @@ class SerproSimplesCAEPFService:
         """
         Consulta Simples Nacional por CNPJ
         
+        Primeiro tenta API SERPRO, se falhar usa CNPJá (API pública gratuita)
+        
         Args:
             cnpj: CNPJ (14 dígitos, com ou sem formatação)
         
         Returns:
-            Dict com dados do Simples Nacional:
-            {
-                "ni": "34238864000168",
-                "dataOpcaoSimples": "2018-02-01",
-                "dataBaixaSimples": null,
-                "dataExclusaoSimples": null,
-                "dataOpcaoSimei": "2018-02-01",
-                "dataBaixaSimei": null,
-                "situacaoSimples": "OPTANTE",
-                "situacaoSimei": "ENQUADRADO"
-            }
+            Dict com dados do Simples Nacional
         """
+        import httpx
+        
         cnpj_clean = "".join(c for c in cnpj if c.isdigit())
         
         if len(cnpj_clean) != 14:
             return {"erro": "CNPJ deve ter 14 dígitos", "status": 400}
         
-        logger.info(f"Consultando Simples Nacional para CNPJ: {cnpj_clean[:8]}***")
+        # 1. Tentar SERPRO primeiro
+        logger.info(f"Consultando Simples Nacional SERPRO para CNPJ: {cnpj_clean[:8]}***")
         url = f"{self.simples_url}/{cnpj_clean}"
         
         result = await self._make_request(url)
         
-        if result.get("erro") == "nao_encontrado":
-            # CNPJ não encontrado pode significar que não é optante
+        # Se SERPRO retornou dados válidos
+        if not result.get("erro") and result.get("situacaoSimples"):
+            logger.info(f"SERPRO OK: {result.get('situacaoSimples')}")
             return {
-                "ni": cnpj_clean,
-                "optante_simples": False,
-                "optante_mei": False,
-                "situacao_simples": "NAO_OPTANTE",
-                "situacao_mei": "NAO_ENQUADRADO",
+                "ni": result.get("ni", cnpj_clean),
+                "optante_simples": result.get("situacaoSimples") == "OPTANTE",
+                "optante_mei": result.get("situacaoSimei") == "ENQUADRADO",
+                "situacao_simples": result.get("situacaoSimples", ""),
+                "situacao_mei": result.get("situacaoSimei", ""),
+                "data_opcao_simples": result.get("dataOpcaoSimples"),
+                "data_baixa_simples": result.get("dataBaixaSimples"),
+                "data_exclusao_simples": result.get("dataExclusaoSimples"),
+                "data_opcao_mei": result.get("dataOpcaoSimei"),
+                "data_baixa_mei": result.get("dataBaixaSimei"),
                 "data_consulta": datetime.utcnow().isoformat(),
                 "from_serpro": True
             }
         
-        if result.get("erro"):
-            return result
+        # 2. Fallback para CNPJá (API pública gratuita)
+        logger.info(f"SERPRO falhou ({result.get('erro', 'sem dados')}), tentando CNPJá...")
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                cnpja_resp = await client.get(f"https://publica.cnpj.ws/cnpj/{cnpj_clean}")
+                
+                if cnpja_resp.status_code == 200:
+                    data = cnpja_resp.json()
+                    simples = data.get("simples", {})
+                    
+                    # CNPJá retorna "Sim" ou "Não" como strings
+                    is_simples = simples.get("simples", "").lower() == "sim" if simples else False
+                    is_mei = simples.get("mei", "").lower() == "sim" if simples else False
+                    
+                    logger.info(f"CNPJá OK: Simples={is_simples}, MEI={is_mei}")
+                    
+                    return {
+                        "ni": cnpj_clean,
+                        "optante_simples": is_simples,
+                        "optante_mei": is_mei,
+                        "situacao_simples": "OPTANTE" if is_simples else "NAO_OPTANTE",
+                        "situacao_mei": "ENQUADRADO" if is_mei else "NAO_ENQUADRADO",
+                        "data_opcao_simples": simples.get("data_opcao_simples"),
+                        "data_opcao_mei": simples.get("data_opcao_mei"),
+                        "data_consulta": datetime.utcnow().isoformat(),
+                        "from_cnpja": True
+                    }
+                elif cnpja_resp.status_code == 429:
+                    logger.warning("CNPJá rate limit (5 req/min)")
+                else:
+                    logger.warning(f"CNPJá retornou {cnpja_resp.status_code}")
+                    
+        except Exception as e:
+            logger.error(f"Erro CNPJá: {e}")
         
-        # Processar resposta do SERPRO
+        # 3. Se nenhum funcionou, retornar não optante
         return {
-            "ni": result.get("ni", cnpj_clean),
-            "optante_simples": result.get("situacaoSimples") == "OPTANTE",
-            "optante_mei": result.get("situacaoSimei") == "ENQUADRADO",
-            "situacao_simples": result.get("situacaoSimples", ""),
-            "situacao_mei": result.get("situacaoSimei", ""),
-            "data_opcao_simples": result.get("dataOpcaoSimples"),
-            "data_baixa_simples": result.get("dataBaixaSimples"),
-            "data_exclusao_simples": result.get("dataExclusaoSimples"),
-            "data_opcao_mei": result.get("dataOpcaoSimei"),
-            "data_baixa_mei": result.get("dataBaixaSimei"),
+            "ni": cnpj_clean,
+            "optante_simples": False,
+            "optante_mei": False,
+            "situacao_simples": "NAO_OPTANTE",
+            "situacao_mei": "NAO_ENQUADRADO",
             "data_consulta": datetime.utcnow().isoformat(),
-            "from_serpro": True
+            "from_serpro": False,
+            "erro_consulta": True
         }
     
     async def consultar_caepf(self, cpf: str) -> Dict[str, Any]:
