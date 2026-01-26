@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import './Login.css';
 
 function Login() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
+  const [messageType, setMessageType] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -13,7 +16,9 @@ function Login() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setMessage('Logging in...');
+    setMessage('Autenticando...');
+    setMessageType('info');
+    setIsLoading(true);
 
     const formData = new URLSearchParams();
     formData.append('username', username);
@@ -27,13 +32,14 @@ function Login() {
       });
 
       if (!response.ok) {
-        throw new Error('Login failed!');
+        throw new Error('Credenciais inválidas!');
       }
 
       const data = await response.json();
       localStorage.setItem('access_token', data.access_token);
-      localStorage.removeItem('force_password_change'); // Limpa qualquer flag antigo
-      setMessage('Login successful!');
+      localStorage.removeItem('force_password_change');
+      setMessage('Login realizado com sucesso!');
+      setMessageType('success');
       
       // Tentar ativar modo fullscreen
       try {
@@ -48,10 +54,13 @@ function Login() {
         console.log('Fullscreen não disponível ou bloqueado:', err);
       }
       
-      navigate('/'); // Redirect to the main form page
+      setTimeout(() => navigate('/'), 500);
 
     } catch (error) {
       setMessage(error.message);
+      setMessageType('error');
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -80,7 +89,6 @@ function Login() {
     }
 
     try {
-      // Primeiro, faz login para obter o token
       const formData = new URLSearchParams();
       formData.append('username', username);
       formData.append('password', password);
@@ -98,7 +106,6 @@ function Login() {
       const loginData = await loginResponse.json();
       const token = loginData.access_token;
 
-      // Agora altera a senha
       const changeResponse = await fetch(`${process.env.REACT_APP_API_URL || 'http://localhost:8001'}/users/me/password`, {
         method: 'PUT',
         headers: {
@@ -127,142 +134,211 @@ function Login() {
     }
   };
 
-  return (
-    <div className="form-container login-container">
-      <h2>Login</h2>
-      <form onSubmit={handleSubmit}>
-        <div className="form-group">
-          <label htmlFor="username">Username</label>
-          <input
-            type="text"
-            id="username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            required
-          />
-        </div>
-        <div className="form-group">
-          <label htmlFor="password">Password</label>
-          <input
-            type="password"
-            id="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-        </div>
-        <button type="submit" className="submit-button">Login</button>
-      </form>
-      <button 
-        type="button" 
-        onClick={() => setShowChangePassword(true)}
-        style={{ 
-          marginTop: '10px', 
-          background: 'transparent', 
-          border: 'none', 
-          color: '#667eea', 
-          textDecoration: 'underline', 
-          cursor: 'pointer',
-          fontSize: '14px'
-        }}
-      >
-        Alterar Senha
-      </button>
-      {message && <p style={{ marginTop: '20px', fontWeight: 'bold' }}>{message}</p>}
+  // Ícones SVG
+  const UserIcon = () => (
+    <svg className="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+      <circle cx="12" cy="7" r="4" />
+    </svg>
+  );
 
+  const LockIcon = () => (
+    <svg className="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+    </svg>
+  );
+
+  const LogoIcon = () => (
+    <svg viewBox="0 0 24 24" fill="currentColor">
+      <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
+    </svg>
+  );
+
+  return (
+    <div className="login-page">
+      {/* Floating Orbs Background */}
+      <div className="login-orbs">
+        <div className="orb orb-1"></div>
+        <div className="orb orb-2"></div>
+        <div className="orb orb-3"></div>
+        <div className="orb orb-4"></div>
+        <div className="orb orb-5"></div>
+      </div>
+
+      {/* Floating Particles */}
+      <div className="login-particles">
+        <div className="particle"></div>
+        <div className="particle"></div>
+        <div className="particle"></div>
+        <div className="particle"></div>
+        <div className="particle"></div>
+        <div className="particle"></div>
+        <div className="particle"></div>
+        <div className="particle"></div>
+      </div>
+
+      {/* Login Card */}
+      <div className="login-card">
+        <div className="login-header">
+          <div className="login-logo">
+            <LogoIcon />
+          </div>
+          <h1 className="login-title">eSocial</h1>
+          <p className="login-subtitle">Sistema de Eventos Trabalhistas</p>
+        </div>
+
+        <form className="login-form" onSubmit={handleSubmit}>
+          <div className="input-group">
+            <label htmlFor="username">Usuário</label>
+            <div className="input-wrapper">
+              <UserIcon />
+              <input
+                type="text"
+                id="username"
+                className="login-input"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="Digite seu usuário"
+                required
+                autoComplete="username"
+              />
+            </div>
+          </div>
+
+          <div className="input-group">
+            <label htmlFor="password">Senha</label>
+            <div className="input-wrapper">
+              <LockIcon />
+              <input
+                type="password"
+                id="password"
+                className="login-input"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Digite sua senha"
+                required
+                autoComplete="current-password"
+              />
+            </div>
+          </div>
+
+          <button 
+            type="submit" 
+            className="login-button"
+            disabled={isLoading}
+          >
+            {isLoading ? 'Entrando...' : 'Entrar'}
+          </button>
+        </form>
+
+        {message && (
+          <div className={`login-message ${messageType}`}>
+            {message}
+          </div>
+        )}
+
+        <button 
+          type="button" 
+          className="change-password-link"
+          onClick={() => setShowChangePassword(true)}
+        >
+          Esqueceu a senha? Alterar Senha
+        </button>
+      </div>
+
+      {/* Modal de Alteração de Senha */}
       {showChangePassword && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: 'rgba(0, 0, 0, 0.5)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1000
-        }}>
-          <div style={{
-            backgroundColor: 'white',
-            padding: '30px',
-            borderRadius: '12px',
-            boxShadow: '0 4px 20px rgba(0, 0, 0, 0.15)',
-            maxWidth: '500px',
-            width: '90%'
-          }}>
-            <h3 style={{ marginTop: 0, marginBottom: '20px' }}>Alterar Senha</h3>
-            <form onSubmit={handleChangePassword}>
-              <div className="form-group">
+        <div className="modal-overlay">
+          <div className="modal-card">
+            <div className="modal-header">
+              <h2 className="modal-title">🔐 Alterar Senha</h2>
+            </div>
+
+            <form className="login-form" onSubmit={handleChangePassword}>
+              <div className="input-group">
                 <label htmlFor="change-username">Usuário</label>
-                <input
-                  type="text"
-                  id="change-username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  required
-                  placeholder="Digite seu usuário"
-                />
+                <div className="input-wrapper">
+                  <UserIcon />
+                  <input
+                    type="text"
+                    id="change-username"
+                    className="login-input"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="Digite seu usuário"
+                    required
+                  />
+                </div>
               </div>
-              <div className="form-group">
+
+              <div className="input-group">
                 <label htmlFor="current-password">Senha Atual</label>
-                <input
-                  type="password"
-                  id="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  placeholder="Digite sua senha atual"
-                />
+                <div className="input-wrapper">
+                  <LockIcon />
+                  <input
+                    type="password"
+                    id="current-password"
+                    className="login-input"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Digite sua senha atual"
+                    required
+                  />
+                </div>
               </div>
-              <div className="form-group">
+
+              <div className="input-group">
                 <label htmlFor="new-password">Nova Senha</label>
-                <input
-                  type="password"
-                  id="new-password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  required
-                  placeholder="Digite a nova senha"
-                />
+                <div className="input-wrapper">
+                  <LockIcon />
+                  <input
+                    type="password"
+                    id="new-password"
+                    className="login-input"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Digite a nova senha"
+                    required
+                  />
+                </div>
               </div>
-              <div className="form-group">
+
+              <div className="input-group">
                 <label htmlFor="confirm-password">Confirmar Nova Senha</label>
-                <input
-                  type="password"
-                  id="confirm-password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  required
-                  placeholder="Confirme a nova senha"
-                />
+                <div className="input-wrapper">
+                  <LockIcon />
+                  <input
+                    type="password"
+                    id="confirm-password"
+                    className="login-input"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Confirme a nova senha"
+                    required
+                  />
+                </div>
               </div>
+
               {changePasswordMessage && (
-                <p style={{ 
-                  marginTop: '15px', 
-                  padding: '10px', 
-                  backgroundColor: '#f0f4f8', 
-                  borderRadius: '8px', 
-                  color: changePasswordMessage.includes('sucesso') ? '#22863a' : '#cb2431',
-                  fontSize: '14px'
-                }}>
+                <div className={`login-message ${changePasswordMessage.includes('sucesso') ? 'success' : 'error'}`}>
                   {changePasswordMessage}
-                </p>
+                </div>
               )}
-              <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
-                <button type="submit" className="gradient-button" style={{ flex: 1 }}>
+
+              <div className="modal-buttons">
+                <button type="submit" className="modal-button primary">
                   Alterar Senha
                 </button>
                 <button 
                   type="button" 
+                  className="modal-button secondary"
                   onClick={() => {
                     setShowChangePassword(false);
                     setNewPassword('');
                     setConfirmPassword('');
                     setChangePasswordMessage('');
                   }}
-                  className="gradient-button"
-                  style={{ flex: 1, background: 'linear-gradient(135deg, #6c757d 0%, #495057 100%)', boxShadow: '0 4px 15px rgba(108, 117, 125, 0.4)' }}
                 >
                   Cancelar
                 </button>
