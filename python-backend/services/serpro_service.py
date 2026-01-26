@@ -363,17 +363,20 @@ class SerproSimplesCAEPFService:
         
         # Se SERPRO retornou dados válidos
         if not result.get("erro") and result.get("situacaoSimples"):
+            is_simples = result.get("situacaoSimples") == "OPTANTE"
+            is_mei = result.get("situacaoSimei") == "ENQUADRADO"
             logger.info(f"SERPRO OK: {result.get('situacaoSimples')}")
             return {
                 "ni": result.get("ni", cnpj_clean),
-                "optante_simples": result.get("situacaoSimples") == "OPTANTE",
-                "optante_mei": result.get("situacaoSimei") == "ENQUADRADO",
+                "optante_simples": is_simples,
+                "optante_mei": is_mei,
                 "situacao_simples": result.get("situacaoSimples", ""),
                 "situacao_mei": result.get("situacaoSimei", ""),
-                "data_opcao_simples": result.get("dataOpcaoSimples"),
+                # Só mostrar data se for optante
+                "data_opcao_simples": result.get("dataOpcaoSimples") if is_simples else None,
                 "data_baixa_simples": result.get("dataBaixaSimples"),
                 "data_exclusao_simples": result.get("dataExclusaoSimples"),
-                "data_opcao_mei": result.get("dataOpcaoSimei"),
+                "data_opcao_mei": result.get("dataOpcaoSimei") if is_mei else None,
                 "data_baixa_mei": result.get("dataBaixaSimei"),
                 "data_consulta": datetime.utcnow().isoformat(),
                 "from_serpro": True
@@ -401,8 +404,9 @@ class SerproSimplesCAEPFService:
                         "optante_mei": is_mei,
                         "situacao_simples": "OPTANTE" if is_simples else "NAO_OPTANTE",
                         "situacao_mei": "ENQUADRADO" if is_mei else "NAO_ENQUADRADO",
-                        "data_opcao_simples": simples.get("data_opcao_simples"),
-                        "data_opcao_mei": simples.get("data_opcao_mei"),
+                        # Só mostrar data se for optante
+                        "data_opcao_simples": simples.get("data_opcao_simples") if is_simples else None,
+                        "data_opcao_mei": simples.get("data_opcao_mei") if is_mei else None,
                         "data_consulta": datetime.utcnow().isoformat(),
                         "from_cnpja": True
                     }
