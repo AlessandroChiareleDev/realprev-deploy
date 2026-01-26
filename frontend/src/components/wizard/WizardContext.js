@@ -208,7 +208,7 @@ export function WizardProvider({ children, companyId, employeeId, existingDraft 
       case 4: // Step 5 - Contrato
         return formData.infoContr?.tpContr && formData.infoContr?.codCateg;
       case 5: // Step 6 - Bases/Tributos
-        return formData.infoBaseTrib?.periodos?.length > 0;
+        return formData.infoContr?.ideEstab?.infoVlr?.idePeriodo?.length > 0;
       case 6: // Step 7 - Validação
         return formData.validacao?.isValid;
       case 7: // Step 8 - XML

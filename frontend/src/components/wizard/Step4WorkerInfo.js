@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useWizard } from './WizardContext';
 import axios from 'axios';
 
-const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
 
 /**
  * Step 4: Informações do Trabalhador S-2500

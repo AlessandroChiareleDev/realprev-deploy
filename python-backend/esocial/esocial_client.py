@@ -99,7 +99,10 @@ class ESocialClient:
             transport = Transport(session=session)
             
             # Criar cliente SOAP
+            # Adicionar ?wsdl para WCF services
             url = self.urls[servico]
+            if not url.endswith('?wsdl'):
+                url = url + '?wsdl'
             client = Client(url, transport=transport)
             
             return client
@@ -474,7 +477,7 @@ class ESocialClient:
     
     def consultar_lote(self, protocolo, cert_path, cert_password):
         """
-        Consulta protocolo de lote enviado
+        Consulta protocolo de lote enviado usando requests (sem zeep que tem problema com Any)
         
         Args:
             protocolo: número do protocolo retornado no envio
@@ -485,16 +488,113 @@ class ESocialClient:
             dict com resultado do processamento
         """
         try:
-            # Criar cliente SOAP
-            client = self._create_soap_client('consulta', cert_path, cert_password)
+            # Preparar certificado
+            with open(cert_path, 'rb') as f:
+                pfx_data = f.read()
             
-            # Consultar protocolo
-            response = client.service.ConsultarLoteEventos(protocolo)
+            private_key, certificate, additional_certificates = pkcs12.load_key_and_certificates(
+                pfx_data,
+                cert_password.encode() if isinstance(cert_password, str) else cert_password,
+                backend=default_backend()
+            )
             
-            # Parsear resposta
-            resultado = self._parsear_resposta_consulta(response)
+            temp_cert = tempfile.NamedTemporaryFile(mode='wb', delete=False, suffix='.pem')
+            temp_key = tempfile.NamedTemporaryFile(mode='wb', delete=False, suffix='.pem')
             
-            return resultado
+            try:
+                # Escrever certificado e chave em PEM
+                cert_pem = certificate.public_bytes(Encoding.PEM)
+                temp_cert.write(cert_pem)
+                temp_cert.close()
+                
+                key_pem = private_key.private_bytes(
+                    encoding=Encoding.PEM,
+                    format=PrivateFormat.TraditionalOpenSSL,
+                    encryption_algorithm=NoEncryption()
+                )
+                temp_key.write(key_pem)
+                temp_key.close()
+                
+                # Fazer requisição SOAP de consulta usando requests
+                import requests
+                import urllib3
+                urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+                
+                url = self.urls['consulta']
+                if url.endswith('?wsdl'):
+                    url = url[:-5]  # Remover ?wsdl
+                
+                # Envelope SOAP para consulta
+                soap_envelope = f"""<?xml version="1.0" encoding="UTF-8"?>
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:v1="http://www.esocial.gov.br/servicos/empregador/lote/eventos/envio/consulta/retornoProcessamento/v1_1_0">
+   <soapenv:Header/>
+   <soapenv:Body>
+      <v1:ConsultarLoteEventos>
+         <v1:consulta>
+            <eSocial xmlns="http://www.esocial.gov.br/schema/lote/eventos/envio/consulta/retornoProcessamento/v1_0_0">
+               <consultaLoteEventos>
+                  <protocoloEnvio>{protocolo}</protocoloEnvio>
+               </consultaLoteEventos>
+            </eSocial>
+         </v1:consulta>
+      </v1:ConsultarLoteEventos>
+   </soapenv:Body>
+</soapenv:Envelope>"""
+                
+                headers = {
+                    'Content-Type': 'text/xml; charset=utf-8',
+                    'SOAPAction': 'http://www.esocial.gov.br/servicos/empregador/lote/eventos/envio/consulta/retornoProcessamento/v1_1_0/ServicoConsultarLoteEventos/ConsultarLoteEventos'
+                }
+                
+                response = requests.post(
+                    url,
+                    data=soap_envelope.encode('utf-8'),
+                    headers=headers,
+                    cert=(temp_cert.name, temp_key.name),
+                    verify=False,
+                    timeout=60
+                )
+                
+                if response.status_code != 200:
+                    return {
+                        'sucesso': False,
+                        'erro': f'Erro HTTP {response.status_code}: {response.reason}',
+                        'detalhes': response.text[:1000] if response.text else 'Sem detalhes'
+                    }
+                
+                # Parsear resposta XML
+                xml_response = etree.fromstring(response.text.encode('utf-8'))
+                
+                # Extrair status
+                status = xml_response.xpath('//*[local-name()="cdResposta"]/text()')
+                descricao = xml_response.xpath('//*[local-name()="descResposta"]/text()')
+                recibos = xml_response.xpath('//*[local-name()="nrRecibo"]/text()')
+                
+                # Extrair ocorrências
+                ocorrencias_lista = []
+                ocorrencias = xml_response.xpath('//*[local-name()="ocorrencia"]')
+                for oc in ocorrencias:
+                    codigo = oc.xpath('.//*[local-name()="codigo"]/text()')
+                    desc_oc = oc.xpath('.//*[local-name()="descricao"]/text()')
+                    if codigo and desc_oc:
+                        ocorrencias_lista.append(f"{codigo[0]}: {desc_oc[0]}")
+                
+                return {
+                    'sucesso': status[0] == '201' if status else False,
+                    'codigo_resposta': status[0] if status else None,
+                    'descricao': descricao[0] if descricao else None,
+                    'recibos': recibos if recibos else None,
+                    'ocorrencias': ocorrencias_lista if ocorrencias_lista else None,
+                    'xml_resposta': response.text
+                }
+                
+            finally:
+                # Limpar arquivos temporários
+                try:
+                    os.unlink(temp_cert.name)
+                    os.unlink(temp_key.name)
+                except:
+                    pass
             
         except Exception as e:
             return {

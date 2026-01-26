@@ -12,7 +12,7 @@ import Step6BaseTributos from './Step6BaseTributos';
 import Step7Validation from './Step7Validation';
 import Step8XMLGeneration from './Step8XMLGeneration';
 
-const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
 
 /**
  * Main Wizard S-2500 Component

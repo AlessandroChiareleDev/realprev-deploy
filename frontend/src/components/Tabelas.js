@@ -97,7 +97,7 @@ const Tabelas = () => {
       params.limit = REGISTROS_POR_PAGINA;
       params.skip = pagina * REGISTROS_POR_PAGINA;
 
-      const response = await axios.get('http://localhost:8000/tabelas/cnae/', {
+      const response = await axios.get('http://localhost:8001/tabelas/cnae/', {
         params,
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -160,13 +160,13 @@ const Tabelas = () => {
     setLoading(true);
     try {
       if (cnaeCriando) {
-        await axios.post('http://localhost:8000/tabelas/cnae/', cnaeForm, {
+        await axios.post('http://localhost:8001/tabelas/cnae/', cnaeForm, {
           headers: { Authorization: `Bearer ${token}` }
         });
         showMessage('CNAE criado com sucesso!', 'success');
       } else if (cnaeEditando) {
         await axios.put(
-          `http://localhost:8000/tabelas/cnae/${cnaeEditando.codcnae}/${cnaeEditando.codfpas}/${cnaeEditando.cod_terc}`,
+          `http://localhost:8001/tabelas/cnae/${cnaeEditando.codcnae}/${cnaeEditando.codfpas}/${cnaeEditando.cod_terc}`,
           cnaeForm,
           { headers: { Authorization: `Bearer ${token}` } }
         );
@@ -199,7 +199,7 @@ const Tabelas = () => {
       params.limit = REGISTROS_POR_PAGINA;
       params.skip = pagina * REGISTROS_POR_PAGINA;
 
-      const response = await axios.get('http://localhost:8000/tabelas/fpas/', {
+      const response = await axios.get('http://localhost:8001/tabelas/fpas/', {
         params,
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -267,13 +267,13 @@ const Tabelas = () => {
     setLoading(true);
     try {
       if (fpasCriando) {
-        await axios.post('http://localhost:8000/tabelas/fpas/', fpasForm, {
+        await axios.post('http://localhost:8001/tabelas/fpas/', fpasForm, {
           headers: { Authorization: `Bearer ${token}` }
         });
         showMessage('FPAS criado com sucesso!', 'success');
       } else if (fpasEditando) {
         await axios.put(
-          `http://localhost:8000/tabelas/fpas/${fpasEditando.id}`,
+          `http://localhost:8001/tabelas/fpas/${fpasEditando.id}`,
           fpasForm,
           { headers: { Authorization: `Bearer ${token}` } }
         );

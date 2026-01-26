@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import './CertificadoManager.css';
 
 const CertificadoManager = () => {
     const [certificado, setCertificado] = useState(null);
@@ -19,13 +20,12 @@ const CertificadoManager = () => {
         try {
             const token = localStorage.getItem('access_token');
             
-            // Se não houver token, não tentar buscar
             if (!token) {
                 setCertificado(null);
                 return;
             }
             
-            const response = await axios.get('http://localhost:8000/api/certificado/ativo', {
+            const response = await axios.get('http://localhost:8001/api/certificado/ativo', {
                 headers: { Authorization: `Bearer ${token}` }
             });
 
@@ -35,7 +35,6 @@ const CertificadoManager = () => {
                 setCertificado(null);
             }
         } catch (error) {
-            // Silenciar erro 401 (não autenticado) e 404 (sem certificado)
             if (error.response?.status !== 401 && error.response?.status !== 404) {
                 console.error('Erro ao carregar certificado:', error);
             }
@@ -72,7 +71,7 @@ const CertificadoManager = () => {
             formData.append('senha', uploadForm.senha);
 
             const response = await axios.post(
-                'http://localhost:8000/api/certificado/upload',
+                'http://localhost:8001/api/certificado/upload',
                 formData,
                 {
                     headers: {
@@ -106,7 +105,7 @@ const CertificadoManager = () => {
         try {
             const token = localStorage.getItem('access_token');
             const response = await axios.delete(
-                `http://localhost:8000/api/certificado/${certificado.id}`,
+                `http://localhost:8001/api/certificado/${certificado.id}`,
                 {
                     headers: { Authorization: `Bearer ${token}` }
                 }
@@ -124,138 +123,189 @@ const CertificadoManager = () => {
         }
     };
 
+    const getValidityStatus = () => {
+        if (!certificado) return null;
+        if (certificado.vencido) return 'expired';
+        if (certificado.dias_restantes < 30) return 'warning';
+        return 'valid';
+    };
+
+    const getValidityText = () => {
+        if (!certificado) return '';
+        if (certificado.vencido) return '⚠️ Vencido';
+        if (certificado.dias_restantes < 30) return '⏳ Expirando';
+        return '✅ Válido';
+    };
+
     return (
-        <div style={{ padding: '20px' }}>
-            <h2>🔐 Certificado Digital A1</h2>
-            
+        <div className="cert-container">
+            {/* Header */}
+            <div className="cert-header">
+                <h1 className="cert-title">🔐 Certificado Digital A1</h1>
+                <p className="cert-subtitle">Gerencie seu certificado para assinatura de eventos eSocial</p>
+            </div>
+
+            {/* Message */}
             {message.text && (
-                <div style={{
-                    padding: '10px',
-                    marginBottom: '15px',
-                    borderRadius: '4px',
-                    backgroundColor: message.type === 'error' ? '#ffebee' : '#e8f5e9',
-                    color: message.type === 'error' ? '#c62828' : '#2e7d32',
-                    border: `1px solid ${message.type === 'error' ? '#ef5350' : '#66bb6a'}`
-                }}>
-                    {message.text}
+                <div className={`cert-message ${message.type}`}>
+                    <span className="cert-message-icon">
+                        {message.type === 'error' ? '❌' : '✅'}
+                    </span>
+                    <span>{message.text}</span>
                 </div>
             )}
 
+            {/* Certificado Card */}
             {certificado ? (
-                <div style={{
-                    border: '1px solid #ddd',
-                    borderRadius: '8px',
-                    padding: '20px',
-                    backgroundColor: '#f9f9f9'
-                }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start' }}>
-                        <div>
-                            <h3 style={{ margin: '0 0 15px 0', color: '#2196F3' }}>
-                                📜 {certificado.nome_titular}
-                            </h3>
-                            
-                            <div style={{ display: 'grid', gridTemplateColumns: '150px 1fr', gap: '10px', fontSize: '14px' }}>
-                                <strong>CNPJ:</strong>
-                                <span>{certificado.cnpj}</span>
-                                
-                                <strong>Validade:</strong>
-                                <span style={{ 
-                                    color: certificado.vencido ? '#f44336' : certificado.dias_restantes < 30 ? '#ff9800' : '#4caf50' 
-                                }}>
-                                    {certificado.validade} 
-                                    {!certificado.vencido && ` (${certificado.dias_restantes} dias restantes)`}
-                                    {certificado.vencido && ' ⚠️ VENCIDO'}
-                                </span>
-                                
-                                <strong>Emissor:</strong>
-                                <span>{certificado.emissor}</span>
-                                
-                                <strong>Upload em:</strong>
-                                <span>{certificado.upload_em} por {certificado.upload_por}</span>
+                <>
+                    <div className="cert-card">
+                        <div className="cert-card-header">
+                            <div className="cert-icon-wrapper">
+                                📜
+                            </div>
+                            <div className="cert-titular">
+                                <h2 className="cert-titular-name">{certificado.nome_titular}</h2>
+                                <div className="cert-titular-type">
+                                    <span className="cert-type-badge">A1</span>
+                                    <span>Certificado Digital ICP-Brasil</span>
+                                </div>
                             </div>
                         </div>
-                        
-                        <button
-                            onClick={handleDelete}
-                            className="gradient-button delete-button"
-                            disabled={loading}
-                            style={{ background: 'linear-gradient(135deg, #f44336 0%, #d32f2f 100%)' }}
-                        >
-                            🗑️ Remover
-                        </button>
+
+                        <div className="cert-details">
+                            <div className="cert-detail-item">
+                                <div className="cert-detail-label">
+                                    <span>🏢</span> CNPJ
+                                </div>
+                                <div className="cert-detail-value">{certificado.cnpj}</div>
+                            </div>
+
+                            <div className="cert-detail-item">
+                                <div className="cert-detail-label">
+                                    <span>📅</span> Validade
+                                </div>
+                                <div className="cert-detail-value">
+                                    <div className="cert-validity">
+                                        <span className={`cert-validity-badge ${getValidityStatus()}`}>
+                                            {getValidityText()}
+                                        </span>
+                                    </div>
+                                    <div className="cert-days-left">
+                                        {certificado.validade}
+                                        {!certificado.vencido && ` • ${certificado.dias_restantes} dias restantes`}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="cert-detail-item">
+                                <div className="cert-detail-label">
+                                    <span>🏛️</span> Autoridade Certificadora
+                                </div>
+                                <div className="cert-detail-value">{certificado.emissor}</div>
+                            </div>
+
+                            <div className="cert-detail-item">
+                                <div className="cert-detail-label">
+                                    <span>📤</span> Upload
+                                </div>
+                                <div className="cert-detail-value">
+                                    {certificado.upload_em}
+                                    <div className="cert-days-left">por {certificado.upload_por}</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="cert-actions">
+                            <button
+                                onClick={handleDelete}
+                                className="cert-btn cert-btn-danger"
+                                disabled={loading}
+                            >
+                                <span className="cert-btn-icon">🗑️</span>
+                                Remover
+                            </button>
+                            <button
+                                onClick={() => setShowUploadModal(true)}
+                                className="cert-btn cert-btn-primary"
+                                disabled={loading}
+                            >
+                                <span className="cert-btn-icon">🔄</span>
+                                Atualizar Certificado
+                            </button>
+                        </div>
                     </div>
-                </div>
+                </>
             ) : (
-                <div style={{ textAlign: 'center', padding: '40px', color: '#666' }}>
-                    <p style={{ fontSize: '16px', marginBottom: '20px' }}>
-                        ℹ️ Nenhum certificado digital cadastrado
+                <div className="cert-empty">
+                    <div className="cert-empty-icon">🔒</div>
+                    <h2 className="cert-empty-title">Nenhum certificado cadastrado</h2>
+                    <p className="cert-empty-text">
+                        Para assinar e enviar eventos ao eSocial, você precisa cadastrar um certificado digital A1 válido.
                     </p>
-                    <p style={{ fontSize: '14px', marginBottom: '20px' }}>
-                        Para assinar e enviar XMLs ao eSocial, você precisa cadastrar um certificado digital A1.
-                    </p>
+                    
+                    <div className="cert-empty-features">
+                        <div className="cert-feature">
+                            <span className="cert-feature-icon">✍️</span>
+                            <span>Assinar XMLs</span>
+                        </div>
+                        <div className="cert-feature">
+                            <span className="cert-feature-icon">📤</span>
+                            <span>Enviar ao eSocial</span>
+                        </div>
+                        <div className="cert-feature">
+                            <span className="cert-feature-icon">🔐</span>
+                            <span>Autenticação segura</span>
+                        </div>
+                    </div>
+
                     <button
                         onClick={() => setShowUploadModal(true)}
-                        className="gradient-button"
-                        style={{ background: 'linear-gradient(135deg, #4CAF50 0%, #45a049 100%)' }}
+                        className="cert-btn cert-btn-success"
                     >
-                        📤 Fazer Upload de Certificado
+                        <span className="cert-btn-icon">📤</span>
+                        Fazer Upload de Certificado
                     </button>
                 </div>
             )}
 
-            {certificado && (
-                <button
-                    onClick={() => setShowUploadModal(true)}
-                    className="gradient-button"
-                    style={{ marginTop: '15px' }}
-                >
-                    🔄 Atualizar Certificado
-                </button>
-            )}
-
             {/* Modal de Upload */}
             {showUploadModal && (
-                <div style={{
-                    position: 'fixed',
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    backgroundColor: 'rgba(0,0,0,0.5)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    zIndex: 1000
+                <div className="cert-modal-overlay" onClick={(e) => {
+                    if (e.target === e.currentTarget) {
+                        setShowUploadModal(false);
+                        setUploadForm({ file: null, senha: '' });
+                        setMessage({ type: '', text: '' });
+                    }
                 }}>
-                    <div style={{
-                        backgroundColor: 'white',
-                        padding: '30px',
-                        borderRadius: '8px',
-                        width: '500px',
-                        maxWidth: '90%'
-                    }}>
-                        <h3>📤 Upload de Certificado Digital</h3>
-                        <p style={{ color: '#666', fontSize: '14px', marginBottom: '20px' }}>
-                            Selecione o arquivo .pfx do seu certificado digital A1 e informe a senha.
-                        </p>
+                    <div className="cert-modal">
+                        <div className="cert-modal-header">
+                            <div className="cert-modal-icon">📤</div>
+                            <div>
+                                <h2 className="cert-modal-title">Upload de Certificado</h2>
+                                <p className="cert-modal-subtitle">Arquivo .pfx do seu certificado digital A1</p>
+                            </div>
+                        </div>
 
                         <form onSubmit={handleUpload}>
-                            <div style={{ marginBottom: '15px' }}>
-                                <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
-                                    Arquivo .pfx: *
+                            <div className="cert-form-group">
+                                <label className="cert-form-label">
+                                    Arquivo do Certificado <span>*</span>
                                 </label>
                                 <input
                                     type="file"
                                     accept=".pfx"
                                     onChange={handleFileChange}
                                     required
-                                    style={{ width: '100%', padding: '10px', fontSize: '14px' }}
+                                    className="cert-file-input"
                                 />
+                                <div className="cert-form-hint">
+                                    <span>ℹ️</span> Selecione o arquivo .pfx do seu certificado A1
+                                </div>
                             </div>
 
-                            <div style={{ marginBottom: '20px' }}>
-                                <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
-                                    Senha do Certificado: *
+                            <div className="cert-form-group">
+                                <label className="cert-form-label">
+                                    Senha do Certificado <span>*</span>
                                 </label>
                                 <input
                                     type="password"
@@ -263,14 +313,14 @@ const CertificadoManager = () => {
                                     onChange={(e) => setUploadForm(prev => ({ ...prev, senha: e.target.value }))}
                                     placeholder="Digite a senha do certificado"
                                     required
-                                    style={{ width: '100%', padding: '10px', fontSize: '14px' }}
+                                    className="cert-text-input"
                                 />
-                                <small style={{ color: '#666' }}>
-                                    A senha será armazenada de forma segura (hash)
-                                </small>
+                                <div className="cert-form-hint">
+                                    <span>🔒</span> A senha é armazenada de forma segura (criptografada)
+                                </div>
                             </div>
 
-                            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+                            <div className="cert-modal-actions">
                                 <button
                                     type="button"
                                     onClick={() => {
@@ -278,18 +328,28 @@ const CertificadoManager = () => {
                                         setUploadForm({ file: null, senha: '' });
                                         setMessage({ type: '', text: '' });
                                     }}
-                                    className="gradient-button delete-button"
+                                    className="cert-btn cert-btn-danger"
                                     disabled={loading}
                                 >
+                                    <span className="cert-btn-icon">✖️</span>
                                     Cancelar
                                 </button>
                                 <button
                                     type="submit"
-                                    className="gradient-button"
+                                    className="cert-btn cert-btn-success"
                                     disabled={loading}
-                                    style={{ background: 'linear-gradient(135deg, #4CAF50 0%, #45a049 100%)' }}
                                 >
-                                    {loading ? 'Validando...' : '✅ Enviar'}
+                                    {loading ? (
+                                        <>
+                                            <span className="cert-btn-icon cert-loading-icon">⏳</span>
+                                            Validando...
+                                        </>
+                                    ) : (
+                                        <>
+                                            <span className="cert-btn-icon">✅</span>
+                                            Enviar Certificado
+                                        </>
+                                    )}
                                 </button>
                             </div>
                         </form>

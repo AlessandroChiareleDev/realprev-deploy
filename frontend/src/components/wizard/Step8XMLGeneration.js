@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useWizard } from './WizardContext';
 
-const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
 
 /**
  * Step 8: Geração XML S-2500
@@ -384,7 +384,7 @@ ${interm.hrsTrab ? `                <hrsTrab>${interm.hrsTrab}</hrsTrab>\n` : ''
           employee_id: employeeId ? parseInt(employeeId) : null,
           formData,
           xmlContent,
-          status: 'draft',
+          status: xmlContent ? 'generated' : 'draft',
           createdAt: new Date().toISOString()
         })
       });
