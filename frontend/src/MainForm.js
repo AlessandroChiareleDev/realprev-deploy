@@ -1823,7 +1823,7 @@ function MainForm() {
         let mounted = true;
         const loadFae = async () => {
             try {
-                const resp = await axios.get('http://localhost:8000/api/fae/');
+                const resp = await axios.get('http://localhost:8001/api/fae/');
                 if (!mounted) return;
                 if (resp && resp.status === 200) {
                     setFaeList(Array.isArray(resp.data) ? resp.data : []);
@@ -1843,7 +1843,7 @@ function MainForm() {
         let mounted = true;
         const loadTipoDepen = async () => {
             try {
-                const resp = await axios.get('http://localhost:8000/tipodepen/');
+                const resp = await axios.get('http://localhost:8001/tipodepen/');
                 if (!mounted) return;
                 if (resp && resp.status === 200) {
                     setTipoDepenData(Array.isArray(resp.data) ? resp.data : []);
@@ -1863,7 +1863,7 @@ function MainForm() {
         let mounted = true;
         const loadCr = async () => {
             try {
-                const resp = await axios.get('http://localhost:8000/tabcrprev/');
+                const resp = await axios.get('http://localhost:8001/tabcrprev/');
                 if (!mounted) return;
                 if (resp && resp.status === 200) {
                     setCrData(Array.isArray(resp.data) ? resp.data : []);
@@ -1957,7 +1957,7 @@ function MainForm() {
     const handleOpenSelectWorkerModal = async () => {
         try {
             setMessage('Buscando lista de trabalhadores...');
-            const response = await axios.get('http://localhost:8000/workers/', { headers: getAuthHeaders() });
+            const response = await axios.get('http://localhost:8001/workers/', { headers: getAuthHeaders() });
             if (response.status === 200) {
                 // Normalize possible response shapes:
                 // - Array of CPF strings: ["123...", ...]
@@ -2013,7 +2013,7 @@ function MainForm() {
             const cpf = formData.ideTrab.cpfTrab || 'N/A';
             // Registrar log de auditoria especial (não deletável)
             try {
-                await axios.post('http://localhost:8000/user-logs/manual-entry', {
+                await axios.post('http://localhost:8001/user-logs/manual-entry', {
                     cpf_trabalhador: cpf,
                     action: 'manual_entry_enabled',
                     description: `Usuário optou por lançamentos manuais para CPF ${cpf}`
@@ -3405,9 +3405,9 @@ function MainForm() {
             console.log('infoCRIRRF detalhes:', JSON.stringify(dataToSend.infoCRIRRF, null, 2));
             console.log('Tipo de tpCR:', typeof dataToSend.infoCRIRRF?.tpCR, '- Valor:', dataToSend.infoCRIRRF?.tpCR, '(deve ser string)');
             console.log('Headers:', getAuthHeaders());
-            console.log('Enviando requisição para: http://localhost:8000/evtcontproc/');
+            console.log('Enviando requisição para: http://localhost:8001/evtcontproc/');
 
-            const response = await axios.post('http://localhost:8000/evtcontproc/', dataToSend, { 
+            const response = await axios.post('http://localhost:8001/evtcontproc/', dataToSend, { 
                 headers: getAuthHeaders(),
                 timeout: 120000 // 120 segundos (2 minutos)
             });
@@ -3558,7 +3558,7 @@ function MainForm() {
         try {
             const cleanCpf = cpfToDelete.replace(/\D/g, '');
             const reposResponse = await axios.get(
-                `http://localhost:8000/repos-webservice/${cleanCpf}`,
+                `http://localhost:8001/repos-webservice/${cleanCpf}`,
                 { headers: getAuthHeaders() }
             );
             
@@ -3584,7 +3584,7 @@ function MainForm() {
         if (!window.confirm(`Tem certeza que deseja EXCLUIR TODOS os dados cadastrados para o CPF ${cpfToDelete}? Esta ação não pode ser desfeita.`)) return;
         try {
             setMessage('Excluindo todos os dados do trabalhador...');
-            const response = await axios.delete(`http://localhost:8000/calculation/${cpfToDelete.replace(/\D/g, '')}`, { headers: getAuthHeaders() });
+            const response = await axios.delete(`http://localhost:8001/calculation/${cpfToDelete.replace(/\D/g, '')}`, { headers: getAuthHeaders() });
             if (response.status === 200) {
                 // Clear form after deletion with success message
                 setMessage('Todos os dados foram excluídos com sucesso! Formulário será limpo...');
@@ -3607,7 +3607,7 @@ function MainForm() {
         try {
             setMessage('Consultando dados...');
             // Query the detailed worker record from the evtcontproc endpoint
-            const response = await axios.get(`http://localhost:8000/evtcontproc/${cpfToQuery.replace(/\D/g, '')}`, { headers: getAuthHeaders() });
+            const response = await axios.get(`http://localhost:8001/evtcontproc/${cpfToQuery.replace(/\D/g, '')}`, { headers: getAuthHeaders() });
             if (response.status === 200) {
                 const formattedData = formatBackendData(response.data);
                 setFormData(formattedData);
@@ -3638,7 +3638,7 @@ function MainForm() {
                 if (response.data.has_installment) {
                     try {
                         const parcelamentoResponse = await axios.get(
-                            `http://localhost:8000/api/parcelamento/${cpfToQuery.replace(/\D/g, '')}/detalhes`,
+                            `http://localhost:8001/api/parcelamento/${cpfToQuery.replace(/\D/g, '')}/detalhes`,
                             { headers: getAuthHeaders() }
                         );
                         if (parcelamentoResponse.status === 200 && parcelamentoResponse.data) {
@@ -3679,7 +3679,7 @@ function MainForm() {
         try {
             const cleanCpf = cpfToDelete.replace(/\D/g, '');
             const reposResponse = await axios.get(
-                `http://localhost:8000/repos-webservice/${cleanCpf}`,
+                `http://localhost:8001/repos-webservice/${cleanCpf}`,
                 { headers: getAuthHeaders() }
             );
             
@@ -3706,7 +3706,7 @@ function MainForm() {
             try {
                 setMessage('Excluindo cálculo...');
                 const response = await axios.delete(
-                    `http://localhost:8000/calculation/${cpfToDelete.replace(/\D/g, '')}`,
+                    `http://localhost:8001/calculation/${cpfToDelete.replace(/\D/g, '')}`,
                     { headers: getAuthHeaders() }
                 );
                 if (response.status === 200) {
@@ -3795,7 +3795,7 @@ function MainForm() {
             const perApurPgto = formData.evtContProc.perApurPgto || new Date().toISOString().slice(0, 7).replace('-', '/');
 
             const response = await axios.post(
-                'http://localhost:8000/api/parcelamento/calcular-preview',
+                'http://localhost:8001/api/parcelamento/calcular-preview',
                 {
                     tipo_parcelamento: tipoParcelamento,
                     num_parcelas: qtdParcelas,
@@ -3828,7 +3828,7 @@ function MainForm() {
 
         try {
             const response = await axios.get(
-                `http://localhost:8000/api/parcelamento/${formData.ideTrab.cpfTrab.replace(/\D/g, '')}`,
+                `http://localhost:8001/api/parcelamento/${formData.ideTrab.cpfTrab.replace(/\D/g, '')}`,
                 { headers: getAuthHeaders() }
             );
 
@@ -3857,7 +3857,7 @@ function MainForm() {
 
         try {
             const response = await axios.post(
-                'http://localhost:8000/api/parcelamento/salvar',
+                'http://localhost:8001/api/parcelamento/salvar',
                 {
                     cpfTrab: parcelamentoIRRFData.cpfTrab,
                     tipo_parcelamento: parcelamentoIRRFData.tipo_parcelamento,
@@ -3900,7 +3900,7 @@ function MainForm() {
             try {
                 const cleanedCnae = codCNAE.replace(/\D/g, '');
                 const response = await axios.get(
-                    `http://localhost:8000/tabelas/cnae/opcoes/${cleanedCnae}`,
+                    `http://localhost:8001/tabelas/cnae/opcoes/${cleanedCnae}`,
                     { headers: getAuthHeaders() }
                 );
                 setCnaeOpcoes(response.data.opcoes || []);
@@ -3926,7 +3926,7 @@ function MainForm() {
             try {
                 const cleanedCnpj = cnpj.replace(/\D/g, '');
                 const response = await axios.get(
-                    `http://localhost:8000/api/serpro/simples/${cleanedCnpj}?salvar_empresa=false`,
+                    `http://localhost:8001/api/serpro/simples/${cleanedCnpj}?salvar_empresa=false`,
                     { headers: getAuthHeaders() }
                 );
                 setSimplesNacionalData(response.data);
@@ -3980,7 +3980,7 @@ function MainForm() {
             // IMPORTANTE: não enviar gilrat_adjustments aqui — o cálculo deverá ler do banco
 
             const response = await axios.post(
-                `http://localhost:8000/calculate-preview/${cpfToCalculate.replace(/\D/g, '')}`,
+                `http://localhost:8001/calculate-preview/${cpfToCalculate.replace(/\D/g, '')}`,
                 payload,
                 { headers: getAuthHeaders() }
             );
