@@ -9,7 +9,7 @@ const roles = [
   { value: 'user', label: 'Usuário', icon: '👤' }
 ];
 
-const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
 
 export default function AdminUsers() {
   const [username, setUsername] = useState('');

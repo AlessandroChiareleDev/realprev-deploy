@@ -25,7 +25,7 @@ const CertificadoManager = () => {
                 return;
             }
             
-            const response = await axios.get('http://localhost:8000/api/certificado/ativo', {
+            const response = await axios.get('http://localhost:8001/api/certificado/ativo', {
                 headers: { Authorization: `Bearer ${token}` }
             });
 
@@ -71,7 +71,7 @@ const CertificadoManager = () => {
             formData.append('senha', uploadForm.senha);
 
             const response = await axios.post(
-                'http://localhost:8000/api/certificado/upload',
+                'http://localhost:8001/api/certificado/upload',
                 formData,
                 {
                     headers: {
@@ -105,7 +105,7 @@ const CertificadoManager = () => {
         try {
             const token = localStorage.getItem('access_token');
             const response = await axios.delete(
-                `http://localhost:8000/api/certificado/${certificado.id}`,
+                `http://localhost:8001/api/certificado/${certificado.id}`,
                 {
                     headers: { Authorization: `Bearer ${token}` }
                 }
