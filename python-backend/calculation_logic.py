@@ -206,13 +206,13 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
 
         logging.info(f"")
         logging.info(f"🔍 BUSCA DE CONTRIBUIÇÕES FPAS:")
-        logging.info(f"   Critérios: codfpas={cod_fpas}, coop={coop}, ccp={ccp}, agro={agro}")
+        logging.info(f"   Critérios empregador: codfpas={cod_fpas}, coop={coop}, ccp={ccp}, agro={agro}")
         
+        # Buscar contribuições FPAS apenas por codfpas e coop
+        # Os campos ccp e agro na tabela FPAS indicam características da CONTRIBUIÇÃO, não do empregador
         fpas_contribuicoes = db.query(models.Fpas).filter(
             models.Fpas.codfpas == cod_fpas,
-            models.Fpas.coop == coop,
-            models.Fpas.ccp == ccp,
-            models.Fpas.agro == agro
+            models.Fpas.coop == coop
         ).all()
         
         if not fpas_contribuicoes:
@@ -256,22 +256,33 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
             logging.info(f"   13º: R$ {vr_inss_13:,.2f}")
             logging.info(f"   Total: R$ {(vr_inss_mensal + vr_inss_13):,.2f}")
             
-            # Solução provisória até ter a API SERPRO: verificar natureza jurídica para códigos de receita
-            nat_jur = getattr(ide_empregador, 'natJur', '') or ''
-            # Normalizar natJur removendo hífen para comparação
-            nat_jur_limpo = nat_jur.replace('-', '')
-            nat_jur_especiais = ['2038', '2046', '2054', '2062', '2070', '2089', '2097', '2127', '2143']
-            is_nat_jur_especial = nat_jur_limpo in nat_jur_especiais
+            # ========================================
+            # DETERMINAÇÃO CÓDIGO DE RECEITA INSS via API SERPRO
+            # ========================================
+            # Verificar Simples Nacional e MEI (já consultado via API SERPRO)
+            optante_simples = getattr(ide_empregador, 'optante_simples', None)
+            optante_mei = getattr(ide_empregador, 'optante_mei', None)
+            cnae_limpo = "".join(filter(str.isdigit, ide_empregador.codCNAE or ""))
+            is_entidade_sem_fins_lucrativos = cnae_limpo == "9700500"
             
             logging.info(f"")
-            logging.info(f"🏢 VERIFICAÇÃO NATUREZA JURÍDICA:")
-            logging.info(f"   Natureza: {nat_jur} (limpo: {nat_jur_limpo})")
-            logging.info(f"   É especial: {'SIM' if is_nat_jur_especial else 'NÃO'}")
+            logging.info(f"⚠️ CONSULTA SIMPLES NACIONAL / MEI (SERPRO):")
+            logging.info(f"   Optante Simples Nacional: {optante_simples if optante_simples is not None else 'NÃO CONSULTADO'}")
+            logging.info(f"   Optante MEI: {optante_mei if optante_mei is not None else 'NÃO CONSULTADO'}")
+            logging.info(f"   Situação: {'NAO_OPTANTE' if optante_simples is False and optante_mei is False else 'CONSULTAR'}")
+            logging.info(f"   CNAE: {ide_empregador.codCNAE} (limpo: {cnae_limpo})")
+            logging.info(f"   Entidade sem fins lucrativos (CNAE 9700-5/00): {'SIM' if is_entidade_sem_fins_lucrativos else 'NÃO'}")
             
             # Código receita INSS
-            if is_nat_jur_especial:
-                cod_receita_inss = '108251'
-                logging.info(f"   📝 Código Receita INSS (natJur especial): {cod_receita_inss}")
+            # Se NÃO é optante Simples Nacional E NÃO é MEI E CNAE <> 9700-5/00 → código padrão
+            # Se é entidade sem fins lucrativos (CNAE 9700-5/00) → código especial 108253
+            if is_entidade_sem_fins_lucrativos:
+                cod_receita_inss = '108253'
+                logging.info(f"   📝 Código Receita INSS (Entidade sem fins lucrativos CNAE 9700-5/00): {cod_receita_inss}")
+            elif optante_simples is False and optante_mei is False:
+                info_cr_contrib_inss = next((c for c in calc_trib_period.infoCRContrib if c.tpCR == "108201"), None)
+                cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss and info_cr_contrib_inss.descrRec else '108201'
+                logging.info(f"   📝 Código Receita INSS (NÃO Optante - via SERPRO): {cod_receita_inss}")
             else:
                 info_cr_contrib_inss = next((c for c in calc_trib_period.infoCRContrib if c.tpCR == "108201"), None)
                 cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss and info_cr_contrib_inss.descrRec else '108201'
@@ -306,13 +317,18 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
             logging.info(f"   Base: R$ {base_calculo_total:,.2f}")
             logging.info(f"   GILRAT = R$ {base_calculo_total:,.2f} × {gilrat_percentual_final} = R$ {result['gilrat']:,.2f}")
         
-            # Código receita GILRAT
-            # Para empresas normais (não especiais), o código padrão é 164651 (codtp=01)
-            # A tabela gilrat contém apenas códigos tipo 01, 02, 03, 04 para diferentes tipos de contribuição:
+            # ========================================
+            # DETERMINAÇÃO CÓDIGO DE RECEITA GILRAT via API SERPRO
+            # ========================================
+            # Código receita GILRAT baseado em Simples Nacional/MEI (API SERPRO)
             # 01=164651 (empresa normal), 02=164659 (doméstico), 03=164652 (SIMPLES concomitante), 04=114152 (adicional SIMPLES)
-            if is_nat_jur_especial:
+            # Se NÃO é optante Simples Nacional E NÃO é MEI E CNAE <> 9700-5/00 → código padrão 164651
+            if is_entidade_sem_fins_lucrativos:
                 result["codreceitagilrat"] = '164651'
-                logging.info(f"   📝 Código Receita GILRAT (natJur especial): 164651")
+                logging.info(f"   📝 Código Receita GILRAT (Entidade sem fins lucrativos CNAE 9700-5/00): 164651")
+            elif optante_simples is False and optante_mei is False:
+                result["codreceitagilrat"] = '164651'
+                logging.info(f"   📝 Código Receita GILRAT (NÃO Optante - via SERPRO): 164651")
             else:
                 # Usar código padrão 164651 (codtp=01) para empresas normais
                 result["codreceitagilrat"] = '164651'
@@ -726,17 +742,17 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
             logging.info(f"  [SUB-STEP] >> Percentual final para {year}: {gilrat_percentual_final}")
         
         logging.info("[CALC-STEP] Buscando contribuições FPAS...")
-        logging.info(f"[CALC-STEP] >> Critérios FPAS: codfpas={cod_fpas}, coop={coop}, ccp={ccp}, agro={agro}")
+        logging.info(f"[CALC-STEP] >> Critérios empregador: codfpas={cod_fpas}, coop={coop}, ccp={ccp}, agro={agro}")
         
+        # Buscar contribuições FPAS apenas por codfpas e coop
+        # Os campos ccp e agro na tabela FPAS indicam características da CONTRIBUIÇÃO, não do empregador
         fpas_contribuicoes = db.query(models.Fpas).filter(
             models.Fpas.codfpas == cod_fpas,
-            models.Fpas.coop == coop,
-            models.Fpas.ccp == ccp,
-            models.Fpas.agro == agro
+            models.Fpas.coop == coop
         ).all()
         if not fpas_contribuicoes:
-            logging.error(f"[CALC-ERROR] Nenhuma contribuição FPAS encontrada para o código {cod_fpas} com os critérios fornecidos.")
-            raise ValueError(f"No FPAS contributions found for code {cod_fpas} with provided criteria.")
+            logging.error(f"[CALC-ERROR] Nenhuma contribuição FPAS encontrada para o código {cod_fpas} com coop={coop}.")
+            raise ValueError(f"No FPAS contributions found for code {cod_fpas} with coop={coop}.")
         logging.info(f"[CALC-STEP] >> {len(fpas_contribuicoes)} contribuições FPAS encontradas.")
         
         logging.info(f"[CALC-STEP] Deletando resultados de cálculos anteriores para CPF {cleaned_cpf} e processo {ide_proc.nrProc}")
@@ -807,25 +823,37 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
                 db.add(result)
                 continue  # Pular para o próximo período (não calcula FPAS/terceiros)
             
-            # Solução provisória até ter a API SERPRO: verificar natureza jurídica para códigos de receita
-            nat_jur = getattr(ide_empregador, 'natJur', '') or ''
-            # Normalizar natJur removendo hífen para comparação
-            nat_jur_limpo = nat_jur.replace('-', '')
-            nat_jur_especiais = ['2038', '2046', '2054', '2062', '2070', '2089', '2097', '2127', '2143']
-            is_nat_jur_especial = nat_jur_limpo in nat_jur_especiais
-            logging.info(f"[PERIOD-LOOP] >> Natureza Jurídica: {nat_jur} (limpo: {nat_jur_limpo}), É especial: {is_nat_jur_especial}")
+            # ========================================
+            # DETERMINAÇÃO CÓDIGO DE RECEITA INSS via API SERPRO
+            # ========================================
+            # Verificar Simples Nacional e MEI (já consultado via API SERPRO)
+            optante_simples = getattr(ide_empregador, 'optante_simples', None)
+            optante_mei_check = getattr(ide_empregador, 'optante_mei', None)
+            cnae_limpo = "".join(filter(str.isdigit, ide_empregador.codCNAE or ""))
+            is_entidade_sem_fins_lucrativos = cnae_limpo == "9700500"
+            
+            logging.info(f"[PERIOD-LOOP] >> Simples Nacional: {optante_simples}, MEI: {optante_mei_check}, CNAE: {cnae_limpo}, Entidade sem fins lucrativos: {is_entidade_sem_fins_lucrativos}")
             
             # Código receita INSS
-            if is_nat_jur_especial:
-                cod_receita_inss = '108251'
-                logging.info(f"[PERIOD-LOOP] >> Código Receita INSS (via natJur especial {nat_jur}): {cod_receita_inss}")
+            # Se NÃO é optante Simples Nacional E NÃO é MEI E CNAE <> 9700-5/00 → código padrão
+            # Se é entidade sem fins lucrativos (CNAE 9700-5/00) → código especial 108253
+            if is_entidade_sem_fins_lucrativos:
+                cod_receita_inss = '108253'
+                logging.info(f"[PERIOD-LOOP] >> Código Receita INSS (Entidade sem fins lucrativos CNAE 9700-5/00): {cod_receita_inss}")
+            elif optante_simples is False and optante_mei_check is False:
+                info_cr_contrib_inss = db.query(models.InfoCRContrib).filter(
+                    models.InfoCRContrib.calc_trib_id == calc_trib_period.id,
+                    models.InfoCRContrib.tpCR == 108201
+                ).first()
+                cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss and info_cr_contrib_inss.descrRec else '108201'
+                logging.info(f"[PERIOD-LOOP] >> Código Receita INSS (NÃO Optante - via SERPRO): {cod_receita_inss}")
             else:
                 info_cr_contrib_inss = db.query(models.InfoCRContrib).filter(
                     models.InfoCRContrib.calc_trib_id == calc_trib_period.id,
                     models.InfoCRContrib.tpCR == 108201
                 ).first()
                 cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss and info_cr_contrib_inss.descrRec else '108201'
-                logging.info(f"[PERIOD-LOOP] >> Código Receita INSS: {cod_receita_inss}")
+                logging.info(f"[PERIOD-LOOP] >> Código Receita INSS (padrão): {cod_receita_inss}")
         
             result = models.ResultCalc(
                 cpf=cleaned_cpf,
@@ -848,17 +876,22 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
             result.gilrat = gilrat_valor_monetario.quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
             logging.info(f"[PERIOD-LOOP] >> Base de cálculo total ({base_calculo_total}) * Percentual ({gilrat_percentual_final}) = Valor ({result.gilrat})")
         
-            # Código receita GILRAT
-            # Para empresas normais (não especiais), o código padrão é 164651 (codtp=01)
-            # A tabela gilrat contém apenas códigos tipo 01, 02, 03, 04 para diferentes tipos de contribuição:
+            # ========================================
+            # DETERMINAÇÃO CÓDIGO DE RECEITA GILRAT via API SERPRO
+            # ========================================
+            # Código receita GILRAT baseado em Simples Nacional/MEI (API SERPRO)
             # 01=164651 (empresa normal), 02=164659 (doméstico), 03=164652 (SIMPLES concomitante), 04=114152 (adicional SIMPLES)
-            if is_nat_jur_especial:
+            # Se NÃO é optante Simples Nacional E NÃO é MEI E CNAE <> 9700-5/00 → código padrão 164651
+            if is_entidade_sem_fins_lucrativos:
                 result.codreceitagilrat = '164651'
-                logging.info(f"[PERIOD-LOOP] >> Código Receita GILRAT (via natJur especial {nat_jur}): {result.codreceitagilrat}")
+                logging.info(f"[PERIOD-LOOP] >> Código Receita GILRAT (Entidade sem fins lucrativos CNAE 9700-5/00): {result.codreceitagilrat}")
+            elif optante_simples is False and optante_mei_check is False:
+                result.codreceitagilrat = '164651'
+                logging.info(f"[PERIOD-LOOP] >> Código Receita GILRAT (NÃO Optante - via SERPRO): {result.codreceitagilrat}")
             else:
                 # Usar código padrão 164651 (codtp=01) para empresas normais
                 result.codreceitagilrat = '164651'
-                logging.info(f"[PERIOD-LOOP] >> Código Receita GILRAT (padrão empresa): 164651")
+                logging.info(f"[PERIOD-LOOP] >> Código Receita GILRAT (padrão): 164651")
         
             logging.info("[PERIOD-LOOP] --- Calculando Outras Contribuições (Terceiros) ---")
             for contribuicao in fpas_contribuicoes:

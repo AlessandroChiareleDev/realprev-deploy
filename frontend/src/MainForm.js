@@ -609,19 +609,57 @@ const ResultadosModal = ({ data, onClose, title, logs }) => {
             { key: 'sescoopreceita', label: 'Cod. Receita SESCOOP' } // Vírgula removida aqui
         ];
 
+        // Mapeamento de códigos de receita para suas colunas de valor correspondentes
+        const receitaToValorMap = {
+            'codreceitainss': 'insstotal',
+            'codreceitagilrat': 'gilrat',
+            'contribpatrondecreceita': 'contribpatronal',
+            'saleducreceita': 'saleduc',
+            'incrareceita': 'incra',
+            'senaireceita': 'senai',
+            'sesireceita': 'sesi',
+            'sebraireceita': 'sebrae',
+            'senacreceita': 'senac',
+            'sescreceita': 'sesc',
+            'dpcreceita': 'dpc',
+            'fundaerocreceita': 'fundaerov',
+            'sestreceita': 'sest',
+            'senatreceita': 'senat',
+            'senarreceita': 'senar',
+            'sescoopreceita': 'sescoop'
+        };
+
         const visibleKeys = new Set(['periodo', 'codfpas', 'cod_terc']);
         if (records && records.length > 0) {
             records.forEach(record => {
                 for (const col of allColumns) {
                     const value = record[col.key];
-                    if (typeof value === 'number' && value > 0) {
-                        visibleKeys.add(col.key);
-                    } else if (typeof value === 'string' && value.trim() !== '') {
-                        const numericValue = parseFloat(String(value).replace(/\./g, '').replace(',', '.'));
-                        if (!isNaN(numericValue) && numericValue > 0) {
+                    
+                    // Se for uma coluna de código de receita, verificar se a coluna de valor correspondente existe
+                    if (receitaToValorMap[col.key]) {
+                        const valorKey = receitaToValorMap[col.key];
+                        const valorValue = record[valorKey];
+                        
+                        // Só adiciona o código de receita se houver valor monetário correspondente
+                        if (valorValue && typeof valorValue === 'number' && valorValue > 0) {
                             visibleKeys.add(col.key);
-                        } else if (isNaN(numericValue)) {
-                             visibleKeys.add(col.key);
+                        } else if (valorValue && typeof valorValue === 'string') {
+                            const numericValue = parseFloat(String(valorValue).replace(/\./g, '').replace(',', '.'));
+                            if (!isNaN(numericValue) && numericValue > 0) {
+                                visibleKeys.add(col.key);
+                            }
+                        }
+                    } else {
+                        // Para colunas normais (não códigos de receita), manter lógica original
+                        if (typeof value === 'number' && value > 0) {
+                            visibleKeys.add(col.key);
+                        } else if (typeof value === 'string' && value.trim() !== '') {
+                            const numericValue = parseFloat(String(value).replace(/\./g, '').replace(',', '.'));
+                            if (!isNaN(numericValue) && numericValue > 0) {
+                                visibleKeys.add(col.key);
+                            } else if (isNaN(numericValue)) {
+                                visibleKeys.add(col.key);
+                            }
                         }
                     }
                 }
@@ -1346,8 +1384,8 @@ const ParcelamentoIRRFModal = ({ data, onClose, title }) => {
                         </>
                     )}
                     
-                    {/* Seção de Logs Detalhados */}
-                    {logs && logs.length > 0 && (
+                    {/* Seção de Logs Detalhados - Comentada temporariamente */}
+                    {/* {logs && logs.length > 0 && (
                         <div style={{ 
                             marginTop: '30px', 
                             padding: '15px', 
@@ -1389,7 +1427,7 @@ const ParcelamentoIRRFModal = ({ data, onClose, title }) => {
                                 ))}
                             </div>
                         </div>
-                    )}
+                    )} */}
                 </div>
             </div>
         </div>
