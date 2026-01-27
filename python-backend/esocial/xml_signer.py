@@ -1,6 +1,7 @@
 """
 Assinatura Digital de XML com padrão XMLDSig
 Utilizado para assinar XMLs do eSocial
+Implementação compatível com padrão eSocial
 """
 
 from lxml import etree
@@ -8,6 +9,9 @@ import signxml
 from signxml import XMLSigner, XMLVerifier
 from cryptography.hazmat.primitives.serialization import pkcs12, Encoding
 from cryptography.hazmat.backends import default_backend
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding
+import base64
 import os
 
 
@@ -54,19 +58,40 @@ class XMLSignatureManager:
                     raise ValueError("Senha do certificado incorreta")
                 raise ValueError(f"Erro ao carregar certificado: {str(e)}")
             
-            # Carregar XML
+            # Carregar XML (já validado no endpoint)
             with open(xml_path, 'rb') as f:
                 xml_data = f.read()
             
             # Parse XML
-            root = etree.fromstring(xml_data)
+            try:
+                root = etree.fromstring(xml_data)
+            except etree.XMLSyntaxError as e:
+                raise ValueError(f"XML inválido (linha {e.lineno}, col {e.offset}): {str(e)}")
             
-            # Encontrar elemento a ser assinado (eSocial usa o elemento raiz do evento)
-            # Para S-2501, é o elemento <evtInfoComplPer>
-            evento_element = root.find('.//{http://www.esocial.gov.br/schema/evt/evtInfoComplPer/v_S_01_03_00}evtInfoComplPer')
+            # Encontrar elemento a ser assinado
+            evento_element = None
             
+            # 1. Tentar namespace genérico (novo formato)
+            evento_element = root.find('./{http://www.esocial.gov.br}evtProcTrab')
             if evento_element is None:
-                # Tentar encontrar qualquer evento
+                evento_element = root.find('./{http://www.esocial.gov.br}evtInfoComplPer')
+            
+            # 2. Tentar namespaces versionados (formato antigo)
+            if evento_element is None:
+                namespaces_to_try = [
+                    'v_S_01_02_00',  # S-1.2 (atual)
+                    'v_S_01_03_00',  # S-1.3
+                    'v_S_01_01_00'   # S-1.1
+                ]
+                
+                for ns_version in namespaces_to_try:
+                    if evento_element is None:
+                        evento_element = root.find(f'.//{{http://www.esocial.gov.br/schema/evt/evtProcTrab/{ns_version}}}evtProcTrab')
+                    if evento_element is None:
+                        evento_element = root.find(f'.//{{http://www.esocial.gov.br/schema/evt/evtInfoComplPer/{ns_version}}}evtInfoComplPer')
+            
+            # 3. Fallback: buscar qualquer elemento com 'evt' no nome
+            if evento_element is None:
                 for child in root:
                     if 'evt' in child.tag.lower():
                         evento_element = child
@@ -75,13 +100,16 @@ class XMLSignatureManager:
             if evento_element is None:
                 raise ValueError("Elemento do evento não encontrado no XML")
             
-            # Adicionar atributo Id se não existir (necessário para assinatura)
-            if 'Id' not in evento_element.attrib:
-                # Gerar ID baseado no evento (padrão eSocial)
-                evento_id = evento_element.attrib.get('id', 'ID1')
-                evento_element.set('Id', evento_id)
+            # Obter ID (suportar 'id' minúsculo e 'Id' maiúsculo)
+            evento_id = evento_element.get('id') or evento_element.get('Id')
             
-            # Configurar assinador
+            # Adicionar atributo id se não existir
+            if not evento_id:
+                evento_id = 'ID1'
+                evento_element.set('id', evento_id)
+            
+            # USAR signxml que funciona corretamente
+            from signxml import XMLSigner
             signer = XMLSigner(
                 method=signxml.methods.enveloped,
                 signature_algorithm="rsa-sha256",
@@ -89,16 +117,15 @@ class XMLSignatureManager:
                 c14n_algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"
             )
             
-            # Converter certificado para bytes PEM
-            from cryptography.hazmat.primitives.serialization import Encoding
+            # Converter certificado para PEM
             cert_pem = certificate.public_bytes(Encoding.PEM)
             
-            # Assinar XML
+            # Assinar com referência ao ID do evento
             signed_root = signer.sign(
                 root,
                 key=private_key,
                 cert=cert_pem,
-                reference_uri='#' + evento_element.get('Id')
+                reference_uri='#' + evento_id
             )
             
             # Gerar nome do arquivo assinado

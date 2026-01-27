@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<eSocial xmlns="http://www.esocial.gov.br/schema/evt/evtProcTrab/v_S_01_02_00">
+  <evtProcTrab Id="ID1955917230001192026012701413852326">
+    <ideEvento>
+      <indRetif>1</indRetif>
+      <tpAmb>2</tpAmb>
+      <procEmi>1</procEmi>
+      <verProc>1.0</verProc>
+    </ideEvento>
+    <ideEmpregador>
+      <tpInsc>1</tpInsc>
+      <nrInsc>95591723000119</nrInsc>
+    </ideEmpregador>
+    <infoProcesso>
+      <origem>1</origem>
+      <nrProcTrab>10016736220245020010</nrProcTrab>
+      <dadosCompl>
+        <infoProcJud>
+          <dtSent>2025-06-09</dtSent>
+          <ufVara>SP</ufVara>
+          <codMunic>3550308</codMunic>
+          <idVara>10</idVara>
+        </infoProcJud>
+      </dadosCompl>
+    </infoProcesso>
+    <ideTrab>
+      <cpfTrab>37152942803</cpfTrab>
+      <nmTrab>JOAO ROSA DA SILVA</nmTrab>
+      <dtNascto>1989-06-24</dtNascto>
+
+      <infoContr>
+        <tpContr>1</tpContr>
+        <indContr>S</indContr>
+        <dtAdmOrig>2008-03-12</dtAdmOrig>
+        <indCateg>N</indCateg>
+        <indNatAtiv>N</indNatAtiv>
+        <indMotDeslig>N</indMotDeslig>
+        <codCateg>101</codCateg>
+        <dtInicio>2023-04-01</dtInicio>
+        <ideEstab>
+          <tpInsc>1</tpInsc>
+          <nrInsc>95591723000119</nrInsc>
+          <infoVlr>
+            <compIni>2023-04</compIni>
+            <compFim>2023-04</compFim>
+            <indReperc>1</indReperc>
+            <idePeriodo>
+              <perRef>2023-04</perRef>
+              <baseCalculo>
+                <vrBcCpMensal>1000.00</vrBcCpMensal>
+                <vrBcCp13>1000.00</vrBcCp13>
+                <infoAgNocivo>
+                  <grauExp>1</grauExp>
+                </infoAgNocivo>
+              </baseCalculo>
+            </idePeriodo>
+          </infoVlr>
+        </ideEstab>
+      </infoContr>
+    </ideTrab>
+  </evtProcTrab>
+</eSocial>

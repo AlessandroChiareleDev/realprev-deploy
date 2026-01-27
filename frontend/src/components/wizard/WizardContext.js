@@ -148,23 +148,17 @@ export function WizardProvider({ children, companyId, employeeId, existingDraft 
 
   const updateFormData = useCallback((section, data) => {
     setFormData(prev => {
-      // Se data é um valor primitivo (string, number, null, boolean),
-      // substitui diretamente em vez de fazer merge
-      // Isso corrige o bug onde xmlGerado (string) era transformado em objeto
-      if (data === null || typeof data !== 'object') {
-        return {
-          ...prev,
-          [section]: data
-        };
-      }
+      // ✅ FIX: Se prev[section] é string/primitivo, não fazer merge
+      // Caso contrário, o spread operator converte string em objeto com índices
+      const prevSection = prev[section];
+      const isObject = prevSection && typeof prevSection === 'object' && !Array.isArray(prevSection);
+      const isDataObject = data && typeof data === 'object' && !Array.isArray(data);
       
-      // Para objetos, faz o merge normal
       return {
         ...prev,
-        [section]: {
-          ...prev[section],
-          ...data
-        }
+        [section]: (isObject && isDataObject)
+          ? { ...prevSection, ...data }  // Merge objetos
+          : data                          // Substitui primitivos (string, number)
       };
     });
   }, []);

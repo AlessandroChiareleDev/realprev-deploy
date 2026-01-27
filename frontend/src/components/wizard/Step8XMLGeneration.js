@@ -21,9 +21,11 @@ export default function Step8XMLGeneration() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveResult, setSaveResult] = useState(null);
+  const [draftId, setDraftId] = useState(null); // Para armazenar ID do draft salvo
 
   const generateXML = () => {
     setIsGenerating(true);
+    setSaveResult(null); // Limpar mensagens anteriores
     
     setTimeout(() => {
       const xml = buildXML();
@@ -31,6 +33,66 @@ export default function Step8XMLGeneration() {
       updateFormData('xmlGerado', xml);
       setIsGenerating(false);
     }, 500);
+  };
+
+  const resetAndRegenerate = async () => {
+    // eslint-disable-next-line no-restricted-globals
+    if (!window.confirm('Isso limpará o rascunho existente e o histórico de assinatura/envio. Deseja continuar?')) {
+      return;
+    }
+
+    try {
+      const token = localStorage.getItem('access_token');
+      
+      // Se temos draftId, usar ele diretamente
+      let targetDraftId = draftId;
+      
+      // Se não temos draftId, buscar pelo company_id e employee_id
+      if (!targetDraftId && companyId && employeeId) {
+        const listResponse = await fetch(`${API_URL}/api/s2500/drafts`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        
+        if (listResponse.ok) {
+          const data = await listResponse.json();
+          const drafts = data.drafts || data || [];
+          
+          // Buscar draft desta empresa + funcionário
+          const existingDraft = drafts.find(d => 
+            d.company_id === parseInt(companyId) && 
+            d.employee_id === parseInt(employeeId)
+          );
+          
+          if (existingDraft) {
+            targetDraftId = existingDraft._id || existingDraft.id;
+          }
+        }
+      }
+
+      if (targetDraftId) {
+        // Deletar o draft existente
+        const deleteResponse = await fetch(`${API_URL}/api/s2500/draft/${targetDraftId}`, {
+          method: 'DELETE',
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+
+        if (!deleteResponse.ok) {
+          const error = await deleteResponse.json();
+          setSaveResult({ success: false, message: error.detail || 'Erro ao deletar rascunho' });
+          return;
+        }
+      }
+
+      // Limpar estado local
+      setDraftId(null);
+      setXmlContent('');
+      updateFormData('xmlGerado', null);
+      setSaveResult({ success: true, message: '✅ Rascunho limpo! Gere o XML novamente com o namespace corrigido.' });
+      
+    } catch (error) {
+      console.error('Erro ao resetar:', error);
+      setSaveResult({ success: false, message: 'Erro de conexão com o servidor' });
+    }
   };
 
   // Helper para escapar XML
@@ -63,7 +125,7 @@ export default function Step8XMLGeneration() {
     const evtId = `ID${ideEmpregador?.tpInsc || '1'}${onlyNumbers(ideEmpregador?.nrInsc).padStart(14, '0')}${timestamp}${seq}`;
     
     let xml = `<?xml version="1.0" encoding="UTF-8"?>
-<eSocial xmlns="http://www.esocial.gov.br/schema/evt/evtProcTrab/v_S_01_03_00">
+<eSocial xmlns="http://www.esocial.gov.br/schema/evt/evtProcTrab/v_S_01_03_00" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <evtProcTrab Id="${evtId}">
     <ideEvento>
       <indRetif>${ideEvento?.indRetif || '1'}</indRetif>
@@ -133,10 +195,7 @@ ${ccp.tpCCP && ['2', '3'].includes(ccp.tpCCP) && ccp.cnpjCCP ? `          <cnpjC
       <cpfTrab>${onlyNumbers(ideTrab?.cpfTrab)}</cpfTrab>
 ${ideTrab?.nmTrab ? `      <nmTrab>${escapeXml(ideTrab.nmTrab)}</nmTrab>\n` : ''}\
 ${ideTrab?.dtNascto ? `      <dtNascto>${ideTrab.dtNascto}</dtNascto>\n` : ''}\
-${ideTrab?.ideSeqTrab ? `      <ideSeqTrab>${ideTrab.ideSeqTrab}</ideSeqTrab>\n` : ''}`;
-
-    // infoContr - DENTRO de ideTrab (até 99 ocorrências)
-    xml += `      <infoContr>
+      <infoContr>
         <tpContr>${infoContr?.tpContr || ''}</tpContr>
         <indContr>${infoContr?.indContr || ''}</indContr>
 ${infoContr?.dtAdmOrig ? `        <dtAdmOrig>${infoContr.dtAdmOrig}</dtAdmOrig>\n` : ''}\
@@ -186,9 +245,11 @@ ${vinc.duracao.objDet ? `              <objDet>${escapeXml(vinc.duracao.objDet)}
             </duracao>\n`;
         }
 
-        // observacoes (opcional)
-        if (vinc.observacoes) {
-          xml += `            <observacoes>${escapeXml(vinc.observacoes)}</observacoes>\n`;
+        // observacoes (opcional) - XSD exige <observacao> dentro de <observacoes>
+        if (vinc.observacoes && typeof vinc.observacoes === 'string' && vinc.observacoes.trim()) {
+          xml += `            <observacoes>
+              <observacao>${escapeXml(vinc.observacoes)}</observacao>
+            </observacoes>\n`;
         }
 
         // sucessaoVinc (opcional - transferência)
@@ -266,8 +327,8 @@ ${unic.dtInicio ? `          <dtInicio>${unic.dtInicio}</dtInicio>\n` : ''}\
             <compIni>${infoVlr.compIni || ''}</compIni>
             <compFim>${infoVlr.compFim || ''}</compFim>
             <indReperc>${infoVlr.indReperc || ''}</indReperc>
-${infoVlr.indenSD ? `            <indenSD>${infoVlr.indenSD}</indenSD>\n` : ''}\
-${infoVlr.indenAbono ? `            <indenAbono>${infoVlr.indenAbono}</indenAbono>\n` : ''}`;
+${infoVlr.indenSD === 'S' ? `            <indenSD>S</indenSD>\n` : ''}\
+${infoVlr.indenAbono === 'S' ? `            <indenAbono>S</indenAbono>\n` : ''}`;
 
     // abono[] (se indenAbono = S)
     if (infoVlr.indenAbono === 'S' && infoVlr.abono && infoVlr.abono.length > 0) {
@@ -391,6 +452,7 @@ ${interm.hrsTrab ? `                <hrsTrab>${interm.hrsTrab}</hrsTrab>\n` : ''
       
       if (response.ok) {
         const data = await response.json();
+        setDraftId(data.id); // Armazenar ID do draft
         setSaveResult({ success: true, message: `Rascunho salvo com ID: ${data.id}` });
       } else {
         const error = await response.json();
@@ -567,6 +629,20 @@ ${interm.hrsTrab ? `                <hrsTrab>${interm.hrsTrab}</hrsTrab>\n` : ''
           >
             {isGenerating ? '⏳ Gerando...' : '📄 Gerar XML'}
           </button>
+
+          {xmlContent && (
+            <button 
+              onClick={resetAndRegenerate} 
+              style={{
+                ...styles.secondaryButton,
+                backgroundColor: '#ff9800',
+                color: 'white',
+                border: 'none'
+              }}
+            >
+              🔄 Limpar e Regenerar
+            </button>
+          )}
           
           <button 
             onClick={downloadXML} 

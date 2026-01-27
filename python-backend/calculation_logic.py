@@ -265,17 +265,31 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
             cnae_limpo = "".join(filter(str.isdigit, ide_empregador.codCNAE or ""))
             is_entidade_sem_fins_lucrativos = cnae_limpo == "9700500"
             
+            # Extrair 3 primeiros dígitos do CNAE para verificação de CNAEs especiais
+            cnae_3_digitos = cnae_limpo[:3] if len(cnae_limpo) >= 3 else ""
+            
+            # Lista de CNAEs especiais para Optantes Simples Nacional
+            # (Construção Civil, Jurídico, Contábil, Serviços)
+            cnaes_especiais_simples = ["411", "412", "421", "422", "429", "431", "432", "433", "439", "691", "692", "811", "812", "813"]
+            is_cnae_especial_simples = cnae_3_digitos in cnaes_especiais_simples
+            
             logging.info(f"")
             logging.info(f"⚠️ CONSULTA SIMPLES NACIONAL / MEI (SERPRO):")
             logging.info(f"   Optante Simples Nacional: {optante_simples if optante_simples is not None else 'NÃO CONSULTADO'}")
             logging.info(f"   Optante MEI: {optante_mei if optante_mei is not None else 'NÃO CONSULTADO'}")
             logging.info(f"   Situação: {'NAO_OPTANTE' if optante_simples is False and optante_mei is False else 'CONSULTAR'}")
             logging.info(f"   CNAE: {ide_empregador.codCNAE} (limpo: {cnae_limpo})")
+            logging.info(f"   CNAE 3 primeiros dígitos: {cnae_3_digitos}")
+            logging.info(f"   CNAE Especial Simples (411, 412, 421, etc.): {'SIM' if is_cnae_especial_simples else 'NÃO'}")
             logging.info(f"   Entidade sem fins lucrativos (CNAE 9700-5/00): {'SIM' if is_entidade_sem_fins_lucrativos else 'NÃO'}")
             
             # Código receita INSS
-            # Se NÃO é optante Simples Nacional E NÃO é MEI E CNAE <> 9700-5/00 → código padrão
-            # Se é entidade sem fins lucrativos (CNAE 9700-5/00) → código especial 108253
+            # Prioridade:
+            # 1. Entidade sem fins lucrativos (CNAE 9700-5/00) → 108253
+            # 2. NÃO optante Simples + NÃO MEI → 108201
+            # 3. Optante Simples + CNAE Especial (411-813) → 108251
+            # 4. Optante Simples + CNAE Regular → 108201
+            # 5. Padrão → 108201
             if is_entidade_sem_fins_lucrativos:
                 cod_receita_inss = '108253'
                 logging.info(f"   📝 Código Receita INSS (Entidade sem fins lucrativos CNAE 9700-5/00): {cod_receita_inss}")
@@ -283,6 +297,12 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
                 info_cr_contrib_inss = next((c for c in calc_trib_period.infoCRContrib if c.tpCR == "108201"), None)
                 cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss and info_cr_contrib_inss.descrRec else '108201'
                 logging.info(f"   📝 Código Receita INSS (NÃO Optante - via SERPRO): {cod_receita_inss}")
+            elif optante_simples is True and is_cnae_especial_simples:
+                cod_receita_inss = '108251'
+                logging.info(f"")
+                logging.info(f"🏗️ OPTANTE SIMPLES + CNAE ESPECIAL DETECTADO:")
+                logging.info(f"   CNAE {cnae_3_digitos} está na lista de CNAEs especiais para Simples Nacional")
+                logging.info(f"   📝 Código Receita INSS (Optante Simples + CNAE Especial): {cod_receita_inss}")
             else:
                 info_cr_contrib_inss = next((c for c in calc_trib_period.infoCRContrib if c.tpCR == "108201"), None)
                 cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss and info_cr_contrib_inss.descrRec else '108201'
@@ -322,13 +342,20 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
             # ========================================
             # Código receita GILRAT baseado em Simples Nacional/MEI (API SERPRO)
             # 01=164651 (empresa normal), 02=164659 (doméstico), 03=164652 (SIMPLES concomitante), 04=114152 (adicional SIMPLES)
-            # Se NÃO é optante Simples Nacional E NÃO é MEI E CNAE <> 9700-5/00 → código padrão 164651
+            # Prioridade:
+            # 1. Entidade sem fins lucrativos → 164651
+            # 2. NÃO optante → 164651
+            # 3. Optante Simples + CNAE Especial → 164652
+            # 4. Padrão → 164651
             if is_entidade_sem_fins_lucrativos:
                 result["codreceitagilrat"] = '164651'
                 logging.info(f"   📝 Código Receita GILRAT (Entidade sem fins lucrativos CNAE 9700-5/00): 164651")
             elif optante_simples is False and optante_mei is False:
                 result["codreceitagilrat"] = '164651'
                 logging.info(f"   📝 Código Receita GILRAT (NÃO Optante - via SERPRO): 164651")
+            elif optante_simples is True and is_cnae_especial_simples:
+                result["codreceitagilrat"] = '164652'
+                logging.info(f"   📝 Código Receita GILRAT (Optante Simples + CNAE Especial): 164652")
             else:
                 # Usar código padrão 164651 (codtp=01) para empresas normais
                 result["codreceitagilrat"] = '164651'
@@ -434,6 +461,36 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
                     logging.info(f"     📝 Código Receita: {contribuicao.cod_receita or 'N/A'}")
 
             logging.info(f"\n🧮 CÁLCULO DAS CONTRIBUIÇÕES FPAS CONCLUÍDO")
+            
+            # ========== REGRA ESPECIAL: OPTANTE SIMPLES + CNAE ESPECIAL ==========
+            # Para Optantes Simples Nacional com CNAEs especiais (411, 412, 421, etc.)
+            # Aplicar códigos de receita diferenciados
+            if optante_simples is True and is_cnae_especial_simples:
+                logging.info(f"")
+                logging.info(f"🏗️ APLICANDO CÓDIGOS ESPECIAIS - OPTANTE SIMPLES + CNAE {cnae_3_digitos}")
+                logging.info(f"   ⚠️ Sobrescrevendo códigos de receita:")
+                logging.info(f"   • INSS Segurado: {result.get('codreceitainss', 'N/A')} → 108251")
+                logging.info(f"   • Contrib. Patronal: {result.get('contribpatrondecreceita', 'N/A')} → 113853")
+                logging.info(f"   • GILRAT: {result.get('codreceitagilrat', 'N/A')} → 164652")
+                
+                # Aplicar códigos especiais
+                result["codreceitainss"] = '108251'
+                result["contribpatrondecreceita"] = '113853'
+                result["codreceitagilrat"] = '164652'
+                
+                # TODO: FAE (Fundo de Apoio ao Trabalhador) - código 114152
+                # Campos 'fae' e 'faereceita' não existem no modelo ResultCalc/parcelamento
+                # Será necessário criar migration para adicionar esses campos
+                # Por enquanto, apenas logando:
+                aliquota_fae_empregador = getattr(ide_empregador, 'fae_id', None)
+                if aliquota_fae_empregador and hasattr(aliquota_fae_empregador, 'aliquota'):
+                    percentual_fae = Decimal(str(aliquota_fae_empregador.aliquota)) / Decimal('100')
+                    valor_fae = (base_calculo_total * percentual_fae).quantize(Decimal("0.00"), rounding=ROUND_HALF_UP)
+                    logging.info(f"   • FAE: {aliquota_fae_empregador.aliquota}% de R$ {base_calculo_total:,.2f} = R$ {valor_fae:,.2f}")
+                    logging.info(f"     📝 Código Receita FAE: 114152 (campo não existe no modelo - TODO)")
+                
+                logging.info(f"   ✅ Códigos OPTANTE SIMPLES + CNAE ESPECIAL aplicados com sucesso")
+            # ======================================================================
             
             # ========== REGRA ESPECIAL: DOMÉSTICO (CNAE 9700500) ==========
             # Para empregadores domésticos, usar códigos de receita específicos
