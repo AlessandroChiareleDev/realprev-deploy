@@ -152,11 +152,12 @@ Usando dados em cache, sem consultar API SERPRO
 
 ---
 
-### **Teste 5: Empresa Optante Simples Nacional**
+### **Teste 5: Optante Simples Nacional - CNAE Regular**
 
 #### Setup:
 ```
 CNPJ: (consultar CNPJ real optante Simples)
+CNAE: 6201-5/00 (Desenvolvimento de software - NÃO está na lista especial)
 ```
 
 #### Passos:
@@ -164,7 +165,8 @@ CNPJ: (consultar CNPJ real optante Simples)
 2. Aguardar consulta SERPRO
 3. Verificar aviso no frontend:
    - 💡 **"Empresas optantes pelo Simples Nacional possuem tratamento tributário diferenciado"**
-4. Executar cálculo
+4. Preencher CNAE **6201-5/00**
+5. Executar cálculo
 
 #### Resultado Esperado:
 ```
@@ -178,9 +180,87 @@ Backend Logs:
    Optante Simples Nacional: True
    Optante MEI: False
    Situação: OPTANTE
-   📝 Código Receita INSS (padrão): 108201
-   📝 Código Receita GILRAT (padrão): 164651
+   CNAE: 6201-5/00 (3 primeiros dígitos: 620 - NÃO está na lista especial)
+   📝 Aplicando cálculo GERAL (CNAE não está na lista Simples especial)
+   📝 Código Receita INSS: 108201
+   📝 Código Receita GILRAT: 164651
+
+Tabela de Resultados:
+┌──────────┬──────────────┬──────────────┬────────────────────┐
+│ Período  │ INSS Valor   │ GILRAT Valor │ Código Receita     │
+├──────────┼──────────────┼──────────────┼────────────────────┤
+│ 01/2024  │ R$ 1.000,00  │ R$ 50,00     │ INSS: 108201       │
+│          │              │              │ GILRAT: 164651     │
+└──────────┴──────────────┴──────────────┴────────────────────┘
 ```
+
+---
+
+### **Teste 6: Optante Simples Nacional - CNAE ESPECIAL (Construção Civil)**
+
+#### Setup:
+```
+CNPJ: (consultar CNPJ real optante Simples)
+CNAE: 4120-4/00 (Construção de edifícios - ESTÁ na lista especial)
+```
+
+**Lista CNAEs Especiais para Simples Nacional:**
+- **411**, **412** (Incorporação, Construção de edifícios)
+- **421**, **422**, **429** (Obras de infraestrutura, Instalações)
+- **431**, **432**, **433**, **439** (Demolição, Instalações elétricas, hidráulicas, etc.)
+- **691**, **692** (Atividades jurídicas, contábeis)
+- **811**, **812**, **813** (Serviços combinados de apoio)
+
+#### Passos:
+1. Preencher CNPJ optante Simples
+2. Aguardar consulta SERPRO confirmar: **Optante Simples = SIM**
+3. Preencher CNAE **4120-4/00** (Construção de edifícios)
+4. Preencher dados trabalhador e processo
+5. Executar cálculo
+
+#### Resultado Esperado:
+```
+Backend Logs:
+⚠️ CONSULTA SIMPLES NACIONAL / MEI (SERPRO):
+   Optante Simples Nacional: True
+   Optante MEI: False
+   Situação: OPTANTE
+   CNAE: 4120-4/00 (3 primeiros dígitos: 412 ✅ - ESTÁ na lista especial)
+   
+🏗️ OPTANTE SIMPLES + CNAE ESPECIAL DETECTADO:
+   Aplicando cálculo diferenciado para Simples Nacional + CNAE 412
+   
+📝 Cálculos aplicados:
+   Contribuição Patronal = (Base + 13º) × FPAS.percentual
+   Código Receita Contrib. Patronal: 113853
+   
+   GILRAT = (Base + 13º) × CNAE.rat
+   Código Receita GILRAT: 164652
+   
+   FAE = (Base + 13º) × Empregador.fae_id
+   Código Receita FAE: 114152
+   
+   INSS Total = (mantém valor calculado)
+   Código Receita INSS: 108251 ⭐
+
+Tabela de Resultados:
+┌──────────┬──────────┬──────────┬──────────┬──────────┬────────────────────┐
+│ Período  │ INSS     │ Contrib  │ GILRAT   │ FAE      │ Código Receita     │
+│          │          │ Patronal │          │          │                    │
+├──────────┼──────────┼──────────┼──────────┼──────────┼────────────────────┤
+│ 01/2024  │ R$ 1.000 │ R$ 200   │ R$ 30    │ R$ 10    │ INSS: 108251 ⭐    │
+│          │          │ (20%)    │ (3%)     │ (1%)     │ Patronal: 113853   │
+│          │          │          │          │          │ GILRAT: 164652     │
+│          │          │          │          │          │ FAE: 114152        │
+└──────────┴──────────┴──────────┴──────────┴──────────┴────────────────────┘
+```
+
+**Validações Importantes:**
+- [ ] CNAE começando com **412** deve acionar lógica especial
+- [ ] Código INSS = **108251** (diferente do padrão 108201)
+- [ ] Código Contrib Patronal = **113853**
+- [ ] Código GILRAT = **164652** (diferente do padrão 164651)
+- [ ] Código FAE = **114152**
 
 ---
 
@@ -195,6 +275,9 @@ Backend Logs:
 - [ ] Exibe ícone de cache (ℹ️) quando usar dados em cache
 - [ ] Loading (🔄) aparece durante consulta
 - [ ] Mensagem de erro (❌) aparece em caso de falha
+- [ ] **NOVO**: Aviso diferenciado para CNAEs especiais do Simples (411, 412, 421, etc.)
+- [ ] Loading (🔄) aparece durante consulta
+- [ ] Mensagem de erro (❌) aparece em caso de falha
 
 ### Backend Logs
 - [ ] Log: `"⚠️ CONSULTA SIMPLES NACIONAL / MEI (SERPRO):"`
@@ -204,6 +287,8 @@ Backend Logs:
 - [ ] Log: `"Entidade sem fins lucrativos (CNAE 9700-5/00): SIM/NÃO"`
 - [ ] Log: `"📝 Código Receita INSS (...)"`
 - [ ] Log: `"📝 Código Receita GILRAT (...)"`
+- [ ] **NOVO**: Log: `"🏗️ OPTANTE SIMPLES + CNAE ESPECIAL DETECTADO"` (quando aplicável)
+- [ ] **NOVO**: Log mostra 3 primeiros dígitos do CNAE: `"CNAE: 4120-4/00 (3 primeiros: 412)"`
 - [ ] **NÃO DEVE aparecer**: `"natJur"`, `"nat_jur_especial"`, `"natJur especial"`
 
 ### Banco de Dados (MongoDB)
@@ -219,6 +304,8 @@ Backend Logs:
 - [ ] Código Receita GILRAT = `164651` para empresas normais
 - [ ] CNAE 9700-5/00 → INSS = `108253`
 - [ ] MEI → INSS = `108257`, Patronal = `113857`, GILRAT = `0.00`
+- [ ] **NOVO**: Optante Simples + CNAE Especial (411-813) → INSS = `108251`, Patronal = `113853`, GILRAT = `164652`, FAE = `114152`
+- [ ] **NOVO**: Optante Simples + CNAE Regular → INSS = `108201`, GILRAT = `164651` (mesmo que não optante)
 
 ---
 
@@ -248,27 +335,55 @@ db.serpro_simples_cache.find().pretty()
 1. Verificar logs do backend: procurar por `"📝 Código Receita"`
 2. Validar se `optante_simples` e `optante_mei` estão corretos
 3. Verificar se CNAE foi processado corretamente
+4. **NOVO**: Se empresa é Optante Simples, verificar se CNAE está na lista especial (411-813)
+5. **NOVO**: Conferir logs: `"CNAE: XXXX-X/XX (3 primeiros: XXX)"`
+
+### **CNAE Especial não detectado**
+```python
+# Verificar no código se está extraindo os 3 primeiros dígitos
+cnae_3_digitos = cnae_limpo[:3]  # "4120400" → "412"
+if cnae_3_digitos in ["411", "412", "421", "422", "429", "431", "432", "433", "439", "691", "692", "811", "812", "813"]:
+    # Aplicar códigos especiais
+```
 
 ---
 
 ## 📊 Tabela de Referência - Códigos Esperados
 
-| Situação | CNAE | Simples | MEI | INSS Esperado | GILRAT Esperado |
-|----------|------|---------|-----|---------------|-----------------|
-| Empresa Normal | 6201-5 | NÃO | NÃO | **108201** | **164651** |
-| Entidade sem Fins Lucrativos | 9700-5/00 | NÃO | NÃO | **108253** | **164651** |
-| MEI | Qualquer | - | SIM | **108257** | **- (0.00)** |
-| Optante Simples | Qualquer | SIM | NÃO | **108201** | **164651** |
+| Situação | CNAE | Simples | MEI | INSS | Contrib Patronal | GILRAT | FAE |
+|----------|------|---------|-----|------|------------------|--------|-----|
+| **Empresa Normal** | 6201-5 | NÃO | NÃO | **108201** | - | **164651** | - |
+| **Entidade sem Fins Lucrativos** | 9700-5/00 | NÃO | NÃO | **108253** | - | **164651** | - |
+| **MEI** | Qualquer | - | SIM | **108257** | **113857** (3%) | **- (0.00)** | - |
+| **Optante Simples - CNAE Regular** | 6201-5 | SIM | NÃO | **108201** | - | **164651** | - |
+| **Optante Simples - CNAE Especial** | 412x-x | SIM | NÃO | **108251** ⭐ | **113853** | **164652** ⭐ | **114152** |
+
+### **CNAEs Especiais para Optantes Simples Nacional**
+
+Quando empresa é **Optante Simples = SIM** + CNAE inicia com:
+- **411, 412** - Incorporação, Construção de edifícios
+- **421, 422, 429** - Obras de infraestrutura, Instalações
+- **431, 432, 433, 439** - Demolição, Instalações elétricas, hidráulicas
+- **691, 692** - Atividades jurídicas, contábeis
+- **811, 812, 813** - Serviços combinados de apoio
+
+**Aplicar códigos diferenciados:**
+- INSS: `108251` (ao invés de `108201`)
+- Contrib Patronal: `113853` 
+- GILRAT: `164652` (ao invés de `164651`)
+- FAE: `114152`
 
 ---
 
 ## ✅ Critérios de Sucesso
 
-1. ✅ **Todos os 5 testes passam sem erros**
+1. ✅ **Todos os 6 testes passam sem erros** (incluindo Optante Simples com CNAE especial)
 2. ✅ **Logs não mencionam `natJur` ou `nat_jur_especial`**
 3. ✅ **Códigos de receita corretos em todos os cenários**
 4. ✅ **Cache MongoDB funciona (consulta rápida na 2ª vez)**
 5. ✅ **Frontend exibe informações SERPRO corretamente**
+6. ✅ **NOVO**: CNAEs especiais (411, 412, 421, etc.) aplicam códigos diferenciados quando Optante Simples = SIM
+7. ✅ **NOVO**: Logs mostram detecção de CNAE especial: `"🏗️ OPTANTE SIMPLES + CNAE ESPECIAL"`
 
 ---
 

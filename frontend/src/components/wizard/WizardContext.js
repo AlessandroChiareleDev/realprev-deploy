@@ -147,13 +147,19 @@ export function WizardProvider({ children, companyId, employeeId, existingDraft 
   const [visitedSteps, setVisitedSteps] = useState(new Set([0])); // Track visited steps (0-based)
 
   const updateFormData = useCallback((section, data) => {
-    setFormData(prev => ({
-      ...prev,
-      [section]: {
-        ...prev[section],
-        ...data
-      }
-    }));
+    setFormData(prev => {
+      // ✅ FIX: Se prev[section] é string/primitivo, não fazer merge
+      // Caso contrário, o spread operator converte string em objeto com índices
+      const prevSection = prev[section];
+      const isObject = prevSection && typeof prevSection === 'object' && !Array.isArray(prevSection);
+      
+      return {
+        ...prev,
+        [section]: isObject 
+          ? { ...prevSection, ...data }  // Merge objetos
+          : data                          // Substitui primitivos (string, number)
+      };
+    });
   }, []);
 
   const setFormDataFull = useCallback((data) => {

@@ -148,8 +148,8 @@ async def check_mongodb_connection() -> bool:
     """Verifica se MongoDB está acessível (async) - COM TIMEOUT RÁPIDO"""
     try:
         client = await get_async_client()
-        # ⚡ Ping com timeout de 2s
-        await client.admin.command('ping', serverSelectionTimeoutMS=MONGO_TIMEOUT_MS)
+        # ⚡ Ping simples (timeout já configurado no cliente)
+        await client.admin.command('ping')
         logger.info("✅ MongoDB conectado com sucesso!")
         return True
     except Exception as e:

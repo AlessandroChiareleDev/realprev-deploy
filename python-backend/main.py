@@ -2742,6 +2742,10 @@ def save_s2500_draft(
         nr_proc_trab = form_data.get("infoProcesso", {}).get("nrProcTrab", "")
         
         # Preparar documento
+        # 🔄 DETERMINAR STATUS: se tem XML gerado, status = "generated"
+        has_xml = bool(form_data.get("xmlGerado"))
+        status_to_save = "generated" if has_xml else draft_data.get("status", "draft")
+        
         doc = {
             "company_id": company_id,
             "employee_id": employee_id,
@@ -2749,7 +2753,7 @@ def save_s2500_draft(
             "nrProcTrab": nr_proc_trab,
             "formData": form_data,
             "xmlContent": draft_data.get("xmlContent"),
-            "status": draft_data.get("status", "draft"),
+            "status": status_to_save,
             "createdAt": datetime.utcnow(),
             "updatedAt": datetime.utcnow(),
             "createdBy": current_user.username,
@@ -2769,8 +2773,29 @@ def save_s2500_draft(
         if existing:
             # Atualizar existente
             doc["createdAt"] = existing.get("createdAt", datetime.utcnow())
+            draft_id = str(existing["_id"])  # ✅ DEFINIR draft_id ANTES de usar
+            
+            # 🔄 LIMPAR HISTÓRICO se XML foi modificado
+            old_xml = existing.get("formData", {}).get("xmlGerado", "")
+            new_xml = doc.get("formData", {}).get("xmlGerado", "")
+            
+            if old_xml and new_xml and old_xml != new_xml:
+                # XML foi alterado - resetar status e limpar histórico de envio
+                doc["status"] = "draft"  # Volta para rascunho
+                doc["xml_path"] = None
+                doc["xml_raw_path"] = None
+                doc["signed_at"] = None
+                doc["signed_by"] = None
+                doc["certificado_usado"] = None
+                doc["sent_at"] = None
+                doc["sent_by"] = None
+                doc["esocial_response"] = None
+                doc["esocial_protocol"] = None
+                doc["error_message"] = None
+                doc["error_at"] = None
+                logging.info(f"🔄 XML modificado - histórico de assinatura/envio limpo: {draft_id}")
+            
             collection.update_one({"_id": existing["_id"]}, {"$set": doc})
-            draft_id = str(existing["_id"])
             logging.info(f"Rascunho S-2500 atualizado: {draft_id}")
         else:
             # Criar novo
@@ -2916,6 +2941,71 @@ def delete_s2500_draft(
         raise HTTPException(status_code=500, detail=f"Erro ao remover rascunho: {str(e)}")
 
 
+@app.post("/api/s2500/reset-status/{draft_id}")
+def reset_s2500_status(
+    draft_id: str,
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Reseta o status de um rascunho S-2500 para permitir nova assinatura/envio
+    
+    Útil quando:
+    - Houve rejeição do eSocial e XML foi corrigido
+    - Houve erro na assinatura e usuário quer tentar novamente
+    - Usuário quer limpar histórico de envio para reprocessar
+    """
+    try:
+        from mongodb_config import get_sync_db
+        from bson import ObjectId
+        
+        mongo_db = get_sync_db()
+        if mongo_db is None:
+            raise HTTPException(status_code=500, detail="MongoDB não disponível")
+        
+        collection = mongo_db.s2500_drafts
+        draft = collection.find_one({"_id": ObjectId(draft_id)})
+        
+        if not draft:
+            raise HTTPException(status_code=404, detail="Rascunho não encontrado")
+        
+        # Resetar status e limpar histórico
+        collection.update_one(
+            {"_id": ObjectId(draft_id)},
+            {
+                "$set": {
+                    "status": "draft",
+                    "updatedAt": datetime.utcnow()
+                },
+                "$unset": {
+                    "xml_path": "",
+                    "xml_raw_path": "",
+                    "signed_at": "",
+                    "signed_by": "",
+                    "certificado_usado": "",
+                    "sent_at": "",
+                    "sent_by": "",
+                    "esocial_response": "",
+                    "esocial_protocol": "",
+                    "error_message": "",
+                    "error_at": ""
+                }
+            }
+        )
+        
+        logging.info(f"✅ Status resetado: draft_id={draft_id}, user={current_user.username}")
+        
+        return {
+            "success": True,
+            "message": "Status resetado com sucesso. Você pode assinar e enviar novamente."
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao resetar status: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao resetar status: {str(e)}")
+
+
 # ============================================================================
 # S-2500 - ASSINATURA E ENVIO AO ESOCIAL
 # ============================================================================
@@ -2966,16 +3056,43 @@ def sign_s2500_xml(
                 detail="XML não foi gerado para este rascunho. Vá até o Step 8 e gere o XML primeiro."
             )
         
-        # Se xmlGerado é um dict (bug do MongoDB com strings longas), reconstruir
+        # 🔧 CORREÇÃO CRÍTICA: Se xmlGerado é um dict (bug do spread operator em strings)
         if isinstance(xml_gerado, dict):
-            chars = [''] * (max(int(k) for k in xml_gerado.keys()) + 1)
-            for k, v in xml_gerado.items():
-                chars[int(k)] = v
-            xml_gerado = ''.join(chars)
+            try:
+                # Verificar se é dict com índices numéricos (string convertida)
+                if all(k.isdigit() for k in xml_gerado.keys()):
+                    # Reconstruir string a partir dos índices
+                    max_index = max(int(k) for k in xml_gerado.keys())
+                    chars = [''] * (max_index + 1)
+                    for k, v in xml_gerado.items():
+                        chars[int(k)] = v
+                    xml_gerado = ''.join(chars)
+                    logging.warning(f"⚠️ XML reconstruído de dict com {max_index + 1} caracteres")
+                else:
+                    raise ValueError("xmlGerado está como dict mas não tem índices numéricos")
+            except Exception as e:
+                logging.error(f"Erro ao reconstruir XML: {e}")
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"XML corrompido no MongoDB. Gere novamente no Step 8. Erro: {str(e)}"
+                )
         
-        # 3. Verificar se já está assinado
-        if draft.get("status") == "signed":
-            raise HTTPException(status_code=400, detail="Este XML já está assinado")
+        # 3. Verificar status do draft e permitir re-assinatura em vários cenários
+        current_status = draft.get("status")
+        allowed_resignature_statuses = ["signed", "error", "rejected", "sent_error"]
+        
+        if current_status == "signed":
+            # Permitir re-assinatura se usuário quiser (sobrescreve arquivo anterior)
+            logging.warning(f"Re-assinando XML já assinado: draft_id={draft_id}")
+        elif current_status == "error":
+            logging.info(f"Tentando assinar novamente após erro de assinatura: draft_id={draft_id}")
+        elif current_status == "rejected":
+            logging.info(f"Re-assinando XML após rejeição do eSocial: draft_id={draft_id}")
+        elif current_status == "sent_error":
+            logging.info(f"Re-assinando XML após erro no envio ao eSocial: draft_id={draft_id}")
+        elif current_status in ["sent", "success"]:
+            # XML já enviado com sucesso - avisar mas permitir (caso queira reprocessar)
+            logging.warning(f"⚠️ Re-assinando XML já enviado com sucesso: draft_id={draft_id}")
         
         # 4. Buscar certificado ativo
         certificado = db.query(models.Certificado).filter(
@@ -3023,9 +3140,79 @@ def sign_s2500_xml(
         xml_filename = f"S2500_{cpf_trab}_{nr_proc}_{timestamp}.xml"
         xml_path = os.path.join(xml_dir, xml_filename)
         
-        # 8. Salvar XML bruto
-        with open(xml_path, 'w', encoding='utf-8') as f:
-            f.write(xml_gerado)
+        # 8. Limpar e validar XML antes de salvar
+        try:
+            from lxml import etree
+            from esocial.xsd_validator import validate_xml_s2500
+            
+            # Limpar XML: remover espaços, tabs e linhas em branco extras
+            xml_clean = xml_gerado.strip()
+            
+            # 🔍 DETECTAR XML DUPLICADO/CONCATENADO
+            # Se houver múltiplas declarações <?xml ou múltiplos </eSocial>
+            xml_declaration_count = xml_clean.count('<?xml')
+            esocial_close_count = xml_clean.count('</eSocial>')
+            
+            if xml_declaration_count > 1:
+                logging.error(f"❌ XML DUPLICADO: {xml_declaration_count} declarações <?xml encontradas")
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"XML duplicado detectado ({xml_declaration_count} declarações). Limpe o rascunho e gere novamente."
+                )
+            
+            if esocial_close_count > 1:
+                logging.error(f"❌ XML CONCATENADO: {esocial_close_count} tags </eSocial> encontradas")
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"XML concatenado detectado ({esocial_close_count} fechamentos). Limpe o rascunho e gere novamente."
+                )
+            
+            # Garantir que termina exatamente em </eSocial>
+            if '</eSocial>' in xml_clean:
+                end_pos = xml_clean.rfind('</eSocial>') + len('</eSocial>')
+                xml_clean = xml_clean[:end_pos]
+            
+            # Validar se XML está bem formado
+            try:
+                etree.fromstring(xml_clean.encode('utf-8'))
+            except etree.XMLSyntaxError as xml_err:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"XML malformado gerado no Step 8: {str(xml_err)}. Linha {xml_err.lineno}, coluna {xml_err.offset}"
+                )
+            
+            # ✅ VALIDAR XML CONTRA XSD S-2500
+            xsd_result = validate_xml_s2500(xml_clean)
+            if not xsd_result["valid"]:
+                error_msg = f"XML não conforme com XSD S-2500: {xsd_result['message']}"
+                logging.error(f"❌ {error_msg}")
+                for err in xsd_result["errors"][:3]:  # Mostrar primeiros 3 erros
+                    logging.error(f"   - {err}")
+                
+                raise HTTPException(
+                    status_code=400,
+                    detail={
+                        "message": error_msg,
+                        "errors": xsd_result["errors"][:10],  # Retornar até 10 erros
+                        "total_errors": len(xsd_result["errors"])
+                    }
+                )
+            
+            logging.info(f"✅ XML S-2500 validado contra XSD com sucesso")
+            
+            # Salvar XML limpo
+            with open(xml_path, 'w', encoding='utf-8') as f:
+                f.write(xml_clean)
+            
+            logging.info(f"✅ XML S-2500 validado e salvo: {xml_filename}")
+            
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Erro ao processar XML: {str(e)}"
+            )
         
         # 9. Assinar XML
         try:
@@ -3084,6 +3271,29 @@ def sign_s2500_xml(
         raise
     except Exception as e:
         logging.error(f"Erro ao assinar S-2500: {e}", exc_info=True)
+        
+        # Registrar erro no draft para permitir nova tentativa
+        try:
+            from mongodb_config import get_sync_db
+            from bson import ObjectId
+            mongo_db = get_sync_db()
+            if mongo_db:
+                collection = mongo_db.s2500_drafts
+                collection.update_one(
+                    {"_id": ObjectId(draft_id)},
+                    {
+                        "$set": {
+                            "status": "error",
+                            "error_message": str(e),
+                            "error_at": datetime.utcnow(),
+                            "updatedAt": datetime.utcnow()
+                        }
+                    }
+                )
+                logging.info(f"Status 'error' salvo no draft {draft_id}")
+        except Exception as mongo_err:
+            logging.warning(f"Não foi possível salvar status de erro: {mongo_err}")
+        
         raise HTTPException(status_code=500, detail=f"Erro ao assinar XML: {str(e)}")
 
 
@@ -4397,7 +4607,13 @@ def assinar_xml(
         )
         
         if "_ASSINADO" in record.xml_path:
-            raise HTTPException(status_code=400, detail="Este XML já está assinado")
+            # Permitir re-assinatura se status for erro (E) ou rejeitado (R) ou enviado com erro
+            if record.status in ['E', 'R']:
+                logging.info(f"Re-assinando XML após erro/rejeição: record_id={record_id}, status={record.status}")
+            elif record.status in ['X', 'N']:  # X=Enviado com erro, N=Não enviado
+                logging.info(f"Re-assinando XML não enviado ou com erro: record_id={record_id}")
+            else:
+                logging.warning(f"Re-assinando XML já assinado: record_id={record_id}, status={record.status}")
         
         if not os.path.exists(xml_full_path):
             raise HTTPException(status_code=404, detail="Arquivo XML não encontrado no disco")
@@ -4477,6 +4693,20 @@ def assinar_xml(
         raise
     except Exception as e:
         logging.error(f"Erro ao assinar XML: {e}", exc_info=True)
+        
+        # Registrar erro no banco para permitir nova tentativa
+        try:
+            record = db.query(models.ReposWebService).filter(
+                models.ReposWebService.id == record_id
+            ).first()
+            if record:
+                record.status = 'E'  # E = Erro
+                record.ocorr = f"Erro ao assinar: {str(e)[:200]}"
+                db.commit()
+                logging.info(f"Status 'E' (erro) salvo no record {record_id}")
+        except Exception as db_err:
+            logging.warning(f"Não foi possível salvar status de erro: {db_err}")
+        
         raise HTTPException(status_code=500, detail=f"Erro ao assinar XML: {str(e)}")
 
 
@@ -6803,4 +7033,4 @@ def excluir_parcelamento_irrf(
 # ============================================================================
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="0.0.0.0", port=8001)
