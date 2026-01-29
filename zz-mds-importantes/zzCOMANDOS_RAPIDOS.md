@@ -1,7 +1,20 @@
 # ⚡ Comandos Rápidos - Sistema eSocial S-2500/S-2501
 
 > **Ambiente**: Local (sem Docker)  
-> **Atualizado**: 29/01/2026
+> **Atualizado**: 29/01/2026  
+> **Documentação Completa**: [docs/DOCUMENTACAO_TECNICA_ESOCIAL.md](../docs/DOCUMENTACAO_TECNICA_ESOCIAL.md)
+
+---
+
+## 📋 EVENTOS DO SISTEMA
+
+| Evento | Descrição | Banco |
+|--------|-----------|-------|
+| **S-2500** | Processo Trabalhista | MongoDB |
+| **S-2501** | Tributos do Processo | SQLite |
+| **S-2555** | Consolidação | SQLite |
+| **S-3500** | Exclusão de Eventos | SQLite |
+| **S-5501** | Retorno do Governo | SQLite |
 
 ---
 
@@ -60,7 +73,14 @@ npm start
 | **Frontend** | http://localhost:3000 | Interface React |
 | **Backend** | http://localhost:8001 | API FastAPI |
 | **Swagger** | http://localhost:8001/docs | Documentação API |
-| **MongoDB** | mongodb://localhost:27017 | Banco de dados |
+| **MongoDB** | mongodb://localhost:27017 | S-2500, Cache SERPRO |
+
+### 🔄 Modo Fallback Inteligente
+
+- ✅ **MongoDB disponível**: Sistema híbrido completo (S-2500 + S-2501)
+- ⚠️ **MongoDB indisponível**: Sistema continua funcionando apenas com SQLite (S-2501)
+- ⚡ **Timeout**: 2 segundos para detectar MongoDB ausente
+- 🚀 **Startup não-bloqueante**: Backend inicia mesmo sem MongoDB
 
 ---
 

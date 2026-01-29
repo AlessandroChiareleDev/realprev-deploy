@@ -8,8 +8,21 @@
 
 ## 📚 Documentação Principal
 
-- **Modo Local (Recomendado):** [MIGRACAO_SEM_DOCKER.md](MIGRACAO_SEM_DOCKER.md)
-- **Arquitetura de Bancos:** [docs/ARQUITETURA_BANCOS_DADOS.md](docs/ARQUITETURA_BANCOS_DADOS.md)
+- **Modo Local (Recomendado):** [mds-secundarios/planos/MIGRACAO_SEM_DOCKER.md](../mds-secundarios/planos/MIGRACAO_SEM_DOCKER.md)
+- **Arquitetura de Bancos:** [docs/ARQUITETURA_BANCOS_DADOS.md](../docs/ARQUITETURA_BANCOS_DADOS.md)
+- **Documentação Técnica Completa:** [docs/DOCUMENTACAO_TECNICA_ESOCIAL.md](../docs/DOCUMENTACAO_TECNICA_ESOCIAL.md)
+
+---
+
+## 📋 EVENTOS DO SISTEMA eSocial
+
+| Evento | Descrição | Banco |
+|--------|-----------|-------|
+| **S-2500** | Processo Trabalhista | MongoDB |
+| **S-2501** | Tributos Decorrentes | SQLite |
+| **S-2555** | Consolidação | SQLite |
+| **S-3500** | Exclusão de Eventos | SQLite |
+| **S-5501** | Retorno do Governo | SQLite |
 
 ---
 
