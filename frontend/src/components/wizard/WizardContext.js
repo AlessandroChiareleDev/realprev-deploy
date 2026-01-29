@@ -135,8 +135,7 @@ const STEPS = [
   { id: 4, title: 'Trabalhador', description: 'Dados do trabalhador' },
   { id: 5, title: 'Contrato', description: 'Informações contratuais' },
   { id: 6, title: 'Bases/Tributos', description: 'Bases e tributos' },
-  { id: 7, title: 'Validação', description: 'Revisão e validação' },
-  { id: 8, title: 'XML', description: 'Geração do XML' }
+  { id: 7, title: 'Revisar e Salvar', description: 'Revisão final e salvamento' }
 ];
 
 export function WizardProvider({ children, companyId, employeeId, existingDraft }) {
@@ -201,7 +200,7 @@ export function WizardProvider({ children, companyId, employeeId, existingDraft 
     return visitedSteps.has(stepIndex);
   }, [visitedSteps]);
 
-  // isStepComplete recebe índice 0-based (0 a 7)
+  // isStepComplete recebe índice 0-based (0 a 6)
   const isStepComplete = useCallback((stepIndex) => {
     switch (stepIndex) {
       case 0: // Step 1 - Evento
@@ -216,10 +215,8 @@ export function WizardProvider({ children, companyId, employeeId, existingDraft 
         return formData.infoContr?.tpContr && formData.infoContr?.codCateg;
       case 5: // Step 6 - Bases/Tributos
         return formData.infoContr?.ideEstab?.infoVlr?.idePeriodo?.length > 0;
-      case 6: // Step 7 - Validação
+      case 6: // Step 7 - Revisar e Salvar
         return formData.validacao?.isValid;
-      case 7: // Step 8 - XML
-        return !!formData.xmlGerado;
       default:
         return false;
     }

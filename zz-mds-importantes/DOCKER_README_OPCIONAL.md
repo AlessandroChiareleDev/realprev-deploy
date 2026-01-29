@@ -1,48 +1,98 @@
-# 🐳 Docker Setup - RealizandoPrev
+# 🐳 Docker Setup - RealizandoPrev (OPCIONAL)
+
+> ⚠️ **ATENÇÃO:** Este documento é para uso **OPCIONAL** com Docker.  
+> O sistema atualmente roda **LOCALMENTE SEM DOCKER**.  
+> Para o modo principal, use: `.\start-local.ps1`
 
 ---
 
-## ⚠️ IMPORTANTE: Arquitetura de Bancos de Dados
+## 📚 Documentação Principal
+
+- **Modo Local (Recomendado):** [mds-secundarios/planos/MIGRACAO_SEM_DOCKER.md](../mds-secundarios/planos/MIGRACAO_SEM_DOCKER.md)
+- **Arquitetura de Bancos:** [docs/ARQUITETURA_BANCOS_DADOS.md](../docs/ARQUITETURA_BANCOS_DADOS.md)
+- **Documentação Técnica Completa:** [docs/DOCUMENTACAO_TECNICA_ESOCIAL.md](../docs/DOCUMENTACAO_TECNICA_ESOCIAL.md)
+
+---
+
+## 📋 EVENTOS DO SISTEMA eSocial
+
+| Evento | Descrição | Banco |
+|--------|-----------|-------|
+| **S-2500** | Processo Trabalhista | MongoDB |
+| **S-2501** | Tributos Decorrentes | SQLite |
+| **S-2555** | Consolidação | SQLite |
+| **S-3500** | Exclusão de Eventos | SQLite |
+| **S-5501** | Retorno do Governo | SQLite |
+
+---
+
+## ⚠️ Arquitetura de Bancos de Dados
 
 Este sistema utiliza **2 BANCOS DE DADOS DIFERENTES**:
 
-| Banco | Tipo | Arquivo/Container | O que armazena |
-|-------|------|-------------------|----------------|
-| **SQLite** | Local (arquivo) | `python-backend/s2501.db` | Usuários, login, permissões, cálculos, eventos S-2501, trabalhadores, empresas, certificados, logs de usuário |
-| **MongoDB** | Container Docker | `realizandoprev-mongodb:27017` | Empresas (companies), funcionários (employees), rascunhos S-2500, processos judiciais |
+| Banco | Tipo | Localização | O que armazena |
+|-------|------|-------------|----------------|
+| **SQLite** | Arquivo local | `python-backend/s2501.db` | **S-2501 COMPLETO**: Eventos, tributos, cálculos, usuários, login, certificados, retornos S-5501, tabelas auxiliares |
+| **MongoDB** | Serviço local | `mongodb://localhost:27017` | **S-2500 COMPLETO**: Wizard, processos trabalhistas, rascunhos, cache SERPRO, empresas/funcionários (contexto S-2500) |
 
 ### 📋 Detalhamento por Banco:
 
-#### 🗃️ SQLite (`s2501.db`) - Dados Principais do Sistema
+#### 🗃️ SQLite (`s2501.db`) - Sistema S-2501 + Autenticação
+**Localização:** `python-backend/s2501.db`
+**ORM:** SQLAlchemy
+
+**Tabelas Principais (~30):**
 - `users` - Usuários do sistema (Lobo, Xande, etc.)
 - `user_logs` - Logs de ações dos usuários
-- `evt_cont_procs` - Eventos S-2501 processados
-- `ide_trabs` - Dados dos trabalhadores
-- `ide_empregadors` - Dados dos empregadores
-- `calc_tribs` - Cálculos tributários
-- `ResultCalc` - Resultados de cálculos
-- `parcelamento` - Parcelamentos IRRF
-- `certificados` - Certificados digitais A1
-- `retorno_s5501` - Retornos do eSocial
-- `repos_web_service` - Repositório de XMLs
-- Tabelas auxiliares: `tabCRPrev`, `tipo_depen`, `cnae`, `fpas`, `gilrat`, `fae`, etc.
+- `evt_cont_procs` - Eventos S-2501 (Aba 2: Processo)
+- `ide_empregadors` - Empregadores (Aba 1)
+- `ide_trabs` - Trabalhadores (Aba 3)
+- `calc_tribs` - Cálculos tributários (Aba 4)
+- `info_crirfs` - IRRF (Aba 5)
+- `info_rras` - RRA (Aba 6)
+- `rend_isen0561s` - Rendimentos isentos (Aba 7)
+- `ded_depens` - Deduções (Aba 8)
+- `pen_alims` - Pensão alimentícia (Aba 9)
+- `info_proc_rets` - Proc. Não Retenção (Aba 10)
+- `info_ir_complems`, `info_deps` - Dependentes (Aba 11)
+- `certificados` - Certificados digitais A1 (Aba 12)
+- `repos_web_service` - Repositório WebService (Aba 13)
+- `ResultCalc`, `parcelamento` - Resultados de cálculos
+- `retorno_s5501*` - Retornos do eSocial
+- Tabelas auxiliares: `cnae`, `fpas`, `gilrat`, `fae`, `tipo_depen`, `tabCRPrev`
 
-#### 🍃 MongoDB (`esocial_system`) - Dados S-2500 e Integrações
-- `companies` - Empresas cadastradas
-- `employees` - Funcionários
-- `s2500_drafts` - Rascunhos de eventos S-2500
-- `processes` - Processos judiciais
+#### 🍃 MongoDB (`esocial_system`) - Sistema S-2500 + Cache
+**Conexão:** `mongodb://localhost:27017`
+**Driver:** Motor (async) + PyMongo (sync)
+
+**Collections Principais:**
+- `esocial_events` - Eventos S-2500 enviados
+- `s2500_drafts` - Rascunhos do Wizard S-2500 (8 Steps)
+- `s2500_worker_cache` - Cache trabalhador S-2500 → S-2501 (TTL: 90 dias)
+- `companies` - Empresas cadastradas (contexto S-2500)
+- `employees` - Funcionários (contexto S-2500)
+- `certified_companies` - Cache SERPRO empresas (TTL: 90 dias)
+- `serpro_cpf_cache` - Cache consultas CPF
+- `serpro_caepf_cache` - Cache consultas CAEPF
+- `serpro_simples_cache` - Cache Simples Nacional
+- `users` - Usuários (fallback do SQLite)
+- `audit_logs` - Logs de auditoria
 
 ### ⚡ Onde buscar cada dado:
 
 | Funcionalidade | Banco | Tabela/Collection |
 |----------------|-------|-------------------|
 | Login/Autenticação | SQLite | `users` |
-| Criar evento S-2501 | SQLite | `evt_cont_procs` |
-| Cadastrar empresa | MongoDB | `companies` |
-| Cadastrar funcionário | MongoDB | `employees` |
+| Criar evento S-2501 | SQLite | `evt_cont_procs` + relacionadas |
+| Cálculo de tributos | SQLite | `ResultCalc`, `calc_tribs` |
 | Upload certificado | SQLite | `certificados` |
-| Consultar CPF/CNPJ SERPRO | - | API externa |
+| Retorno S-5501 | SQLite | `retorno_s5501*` |
+| Criar evento S-2500 (Wizard) | MongoDB | `esocial_events` |
+| Rascunho S-2500 | MongoDB | `s2500_drafts` |
+| Cadastrar empresa (S-2500) | MongoDB | `companies` |
+| Cadastrar funcionário (S-2500) | MongoDB | `employees` |
+| Cache SERPRO | MongoDB | `serpro_*_cache` |
+| Consultar CPF/CNPJ SERPRO | - | API externa (com cache MongoDB) |
 
 ---
 

@@ -120,7 +120,7 @@ O sistema utiliza **dois bancos de dados** trabalhando em conjunto:
                                 ▼
 ┌──────────────────────────────────────────────────────────────────────┐
 │                          BACKEND (FastAPI)                            │
-│                       http://localhost:8000                           │
+│                       http://localhost:8001                           │
 │  ┌────────────────────────────────────────────────────────────────┐  │
 │  │  MongoDB Config (mongodb_config.py)                            │  │
 │  │  • Timeout Protection: 2000ms                                  │  │
@@ -1860,7 +1860,7 @@ Obs no XML: "Judicial - Parcela X/12"
 #### Backend
 ```bash
 cd python-backend
-python -m uvicorn main:app --reload --host 0.0.0.0 --port 8000
+python -m uvicorn main:app --reload --host 0.0.0.0 --port 8001
 ```
 
 #### Frontend
@@ -2109,7 +2109,7 @@ docker ps | grep mongo
 docker logs esocial-mongodb
 
 # Testar conexão
-curl http://localhost:8000/status
+curl http://localhost:8001/status
 ```
 
 #### 16.1.2 Login travado ou timeout
@@ -2142,7 +2142,7 @@ sleep 5
 # O backend detectará MongoDB automaticamente
 
 # 4. Verificar status
-curl http://localhost:8000/status
+curl http://localhost:8001/status
 # Deve retornar: "mongodb": "active"
 ```
 
@@ -2177,7 +2177,7 @@ docker logs -f esocial-mongodb
 
 ```bash
 # Via API
-curl http://localhost:8000/status
+curl http://localhost:8001/status
 
 # Resposta esperada (MongoDB ativo):
 {
@@ -2212,8 +2212,8 @@ curl http://localhost:8000/status
 
 #### Backend não inicia
 ```bash
-# Verificar se porta 8000 está em uso
-netstat -an | findstr 8000
+# Verificar se porta 8001 está em uso
+netstat -an | findstr 8001
 
 # Verificar dependências
 pip install -r requirements.txt
@@ -2228,13 +2228,13 @@ python -c "from database import engine; print(engine.url)"
 cat s5501_scheduler.log
 
 # Verificar status via API
-curl http://localhost:8000/api/esocial/s5501/scheduler/status
+curl http://localhost:8001/api/esocial/s5501/scheduler/status
 ```
 
 #### Erro de certificado
 ```bash
 # Verificar certificado ativo
-curl http://localhost:8000/api/certificado/ativo
+curl http://localhost:8001/api/certificado/ativo
 
 # Verificar validade
 # O certificado pode estar vencido
@@ -2319,7 +2319,7 @@ docker exec esocial-mongodb mongorestore /tmp/backup
 #### Sistema - Verificações:
 ```bash
 # Status completo do sistema
-curl http://localhost:8000/status | ConvertFrom-Json
+curl http://localhost:8001/status | ConvertFrom-Json
 
 # Processos Python rodando
 Get-Process | Where-Object {$_.ProcessName -like "*python*"}
@@ -2378,18 +2378,13 @@ sqlite3 python-backend/s2501.db "SELECT * FROM user_logs ORDER BY id DESC LIMIT 
 #### 🔧 Modificações:
 - `main.py`: Startup não-bloqueante, endpoint `/status`
 - `config.py`: Variáveis de ambiente MongoDB
-- Porta do backend: 8001 → 8000
+- Porta do backend: 8001 (ambiente local sem Docker)
 
 #### 🐛 Correções:
 - ✅ Backend travando ao tentar conectar MongoDB
 - ✅ Login com timeout de 30+ segundos
 - ✅ Sistema não iniciava sem MongoDB
 - ✅ Múltiplos processos Python simultâneos
-
-### Detalhes v2.3 (Jan/2026):
-- **Backend**: Porta alterada de 8001 para 8000
-- **Frontend**: Configuração de URLs atualizada (65 arquivos)
-- **CORS**: Configurado com allow_origins=["*"]
 
 ### Detalhes v2.1 (Jan/2026):
 - **Frontend**: Carregamento automático de parcelamento IRRF ao consultar registro
@@ -2413,7 +2408,7 @@ sqlite3 python-backend/s2501.db "SELECT * FROM user_logs ORDER BY id DESC LIMIT 
 # 1. Backend (Terminal 1)
 cd python-backend
 py main.py
-# Aguardar: "INFO: Uvicorn running on http://0.0.0.0:8000"
+# Aguardar: "INFO: Uvicorn running on http://0.0.0.0:8001"
 
 # 2. Frontend (Terminal 2)
 cd frontend
@@ -2442,7 +2437,7 @@ cd frontend
 npm start
 
 # 4. Verificar Status
-curl http://localhost:8000/status
+curl http://localhost:8001/status
 # Deve mostrar: "mode": "hybrid"
 ```
 
@@ -2451,9 +2446,9 @@ curl http://localhost:8000/status
 | Serviço | Porta | URL |
 |---------|-------|-----|
 | Frontend React | 3000 | http://localhost:3000 |
-| Backend FastAPI | 8000 | http://localhost:8000 |
-| MongoDB (Docker) | 27017 | mongodb://localhost:27017 |
-| Swagger Docs | 8000 | http://localhost:8000/docs |
+| Backend FastAPI | 8001 | http://localhost:8001 |
+| MongoDB (Serviço Windows) | 27017 | mongodb://localhost:27017 |
+| Swagger Docs | 8001 | http://localhost:8001/docs |
 
 ### Eventos Suportados:
 
@@ -2469,7 +2464,7 @@ curl http://localhost:8000/status
 
 ```bash
 # Verificar status
-curl http://localhost:8000/status
+curl http://localhost:8001/status
 
 # Parar todos backends
 Get-Process -Name python,py -ErrorAction SilentlyContinue | Stop-Process -Force

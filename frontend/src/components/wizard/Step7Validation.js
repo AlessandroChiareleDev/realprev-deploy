@@ -1,22 +1,27 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useWizard } from './WizardContext';
 
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
+
 /**
- * Step 7: Validação e Revisão S-2500
+ * Step 7: Revisão Final e Salvamento S-2500
+ * MEGA GLOW UP - Design moderno com resumo completo
  */
 export default function Step7Validation() {
-  const { formData, updateFormData } = useWizard();
+  const { formData, companyId, employeeId, setDraftId } = useWizard();
   const [validationResult, setValidationResult] = useState({ errors: [], warnings: [], isValid: false });
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveResult, setSaveResult] = useState(null);
+  const hasValidated = useRef(false);
 
-  useEffect(() => {
-    validateForm();
-  }, [formData]);
-
-  const validateForm = () => {
+  // ============================================================================
+  // VALIDAÇÕES
+  // ============================================================================
+  const validateForm = useCallback(() => {
     const errors = [];
     const warnings = [];
 
-    // Validar Step 1 - Evento
+    // Step 1 - Evento
     if (!formData.ideEvento?.indRetif) {
       errors.push({ step: 1, field: 'indRetif', message: 'Tipo de arquivo é obrigatório' });
     }
@@ -24,52 +29,28 @@ export default function Step7Validation() {
       errors.push({ step: 1, field: 'tpAmb', message: 'Ambiente é obrigatório' });
     }
     if (formData.ideEvento?.indRetif === '2' && !formData.ideEvento?.nrRecibo) {
-      errors.push({ step: 1, field: 'nrRecibo', message: 'Número do recibo é obrigatório para retificação' });
+      errors.push({ step: 1, field: 'nrRecibo', message: 'Número do recibo obrigatório para retificação' });
     }
 
-    // Validar Step 2 - Empregador
-    if (!formData.ideEmpregador?.tpInsc) {
-      errors.push({ step: 2, field: 'tpInsc', message: 'Tipo de inscrição do empregador é obrigatório' });
-    }
+    // Step 2 - Empregador
     if (!formData.ideEmpregador?.nrInsc) {
-      errors.push({ step: 2, field: 'nrInsc', message: 'Número de inscrição do empregador é obrigatório' });
-    } else {
-      const nrInsc = formData.ideEmpregador.nrInsc.replace(/\D/g, '');
-      if (formData.ideEmpregador?.tpInsc === '1' && nrInsc.length !== 14) {
-        errors.push({ step: 2, field: 'nrInsc', message: 'CNPJ deve ter 14 dígitos' });
-      }
-      if (formData.ideEmpregador?.tpInsc === '2' && nrInsc.length !== 11) {
-        errors.push({ step: 2, field: 'nrInsc', message: 'CPF deve ter 11 dígitos' });
-      }
+      errors.push({ step: 2, field: 'nrInsc', message: 'CNPJ/CPF do empregador é obrigatório' });
     }
 
-    // Validar Step 3 - Processo
-    if (!formData.infoProcesso?.origem) {
-      errors.push({ step: 3, field: 'origem', message: 'Origem do processo é obrigatória' });
-    }
+    // Step 3 - Processo
     if (!formData.infoProcesso?.nrProcTrab) {
       errors.push({ step: 3, field: 'nrProcTrab', message: 'Número do processo é obrigatório' });
     }
-    if (formData.infoProcesso?.origem === '1') {
-      if (!formData.infoProcesso?.dadosCompl?.infoProcJud?.dtSent) {
-        errors.push({ step: 3, field: 'dtSent', message: 'Data da sentença é obrigatória' });
-      }
-      if (!formData.infoProcesso?.dadosCompl?.infoProcJud?.ufVara) {
-        errors.push({ step: 3, field: 'ufVara', message: 'UF da vara é obrigatória' });
-      }
-    }
 
-    // Validar Step 4 - Trabalhador
+    // Step 4 - Trabalhador
     if (!formData.ideTrab?.cpfTrab) {
       errors.push({ step: 4, field: 'cpfTrab', message: 'CPF do trabalhador é obrigatório' });
-    } else if (formData.ideTrab.cpfTrab.replace(/\D/g, '').length !== 11) {
-      errors.push({ step: 4, field: 'cpfTrab', message: 'CPF deve ter 11 dígitos' });
     }
     if (!formData.ideTrab?.nmTrab) {
       errors.push({ step: 4, field: 'nmTrab', message: 'Nome do trabalhador é obrigatório' });
     }
 
-    // Validar Step 5 - Contrato
+    // Step 5 - Contrato
     if (!formData.infoContr?.tpContr) {
       errors.push({ step: 5, field: 'tpContr', message: 'Tipo de contrato é obrigatório' });
     }
@@ -77,472 +58,591 @@ export default function Step7Validation() {
       errors.push({ step: 5, field: 'codCateg', message: 'Categoria do trabalhador é obrigatória' });
     }
 
-    // ============================================
-    // REGRAS ESPECÍFICAS DO XSD S-2500
-    // ============================================
-    const tpContr = formData.infoContr?.tpContr;
-    const indContr = formData.infoContr?.indContr;
-    const ideResp = formData.ideEmpregador?.ideResp;
-    const indReperc = formData.infoContr?.ideEstab?.infoVlr?.indReperc;
-    const idePeriodo = formData.infoContr?.ideEstab?.infoVlr?.idePeriodo || [];
-    const compIni = formData.infoContr?.ideEstab?.infoVlr?.compIni;
-    const compFim = formData.infoContr?.ideEstab?.infoVlr?.compFim;
-
-    // Regra: tpContr 1,2,3,4 exige indContr = S
-    if (['1', '2', '3', '4'].includes(tpContr) && indContr !== 'S') {
-      errors.push({ 
-        step: 5, 
-        field: 'indContr', 
-        message: `Tipo de contrato ${tpContr} exige que o contrato esteja cadastrado no eSocial (indContr = S)` 
-      });
-    }
-
-    // Regra: tpContr 8 exige indContr = N
-    if (tpContr === '8' && indContr !== 'N') {
-      errors.push({ 
-        step: 5, 
-        field: 'indContr', 
-        message: 'Responsabilidade indireta (tpContr=8) exige indContr = N' 
-      });
-    }
-
-    // Regra: tpContr 6 ou 8 exige grupo ideResp (responsável direto)
-    if (['6', '8'].includes(tpContr)) {
-      if (tpContr === '8' && !ideResp) {
-        errors.push({ 
-          step: 2, 
-          field: 'ideResp', 
-          message: 'Responsabilidade indireta (tpContr=8) exige informar o responsável direto (ideResp)' 
-        });
-      }
-      if (tpContr === '6' && !ideResp) {
-        warnings.push({ 
-          step: 2, 
-          message: 'TSVE sem vínculo (tpContr=6) pode exigir ideResp em alguns casos' 
-        });
-      }
-    }
-
-    // Regra: tpContr 2 ou 4 exige dtAdmOrig
-    if (['2', '4'].includes(tpContr) && !formData.infoContr?.dtAdmOrig) {
-      errors.push({ 
-        step: 5, 
-        field: 'dtAdmOrig', 
-        message: 'Data de admissão original é obrigatória para alteração de data de admissão' 
-      });
-    }
-
-    // Regra: indReperc 1 ou 5 exige idePeriodo
-    if (['1', '5'].includes(indReperc)) {
-      if (idePeriodo.length === 0) {
-        errors.push({ 
-          step: 6, 
-          field: 'idePeriodo', 
-          message: 'Decisão com repercussão tributária exige preenchimento dos períodos (idePeriodo)' 
-        });
-      }
-      // Validar quantidade de períodos vs compIni/compFim
-      if (compIni && compFim) {
-        const calcMonths = (ini, fim) => {
-          const [anoIni, mesIni] = ini.split('-').map(Number);
-          const [anoFim, mesFim] = fim.split('-').map(Number);
-          return (anoFim - anoIni) * 12 + (mesFim - mesIni) + 1;
-        };
-        const expectedMonths = calcMonths(compIni, compFim);
-        if (idePeriodo.length !== expectedMonths) {
-          warnings.push({ 
-            step: 6, 
-            message: `Período de ${compIni} a ${compFim} deveria ter ${expectedMonths} meses, mas há ${idePeriodo.length} períodos informados` 
-          });
-        }
-      }
-    }
-
-    // Regra: indReperc 2,3,4 NÃO deve ter idePeriodo com bases
-    if (['2', '3', '4'].includes(indReperc) && idePeriodo.length > 0) {
-      warnings.push({ 
-        step: 6, 
-        message: 'Decisão sem repercussão tributária/FGTS não necessita de períodos detalhados' 
-      });
-    }
-
-    // Regra: Categoria 111 (intermitente) exige infoInterm
-    if (formData.infoContr?.codCateg === '111') {
-      const hasInfoInterm = idePeriodo.some(p => p.infoInterm && p.infoInterm.length > 0);
-      if (!hasInfoInterm && ['1', '5'].includes(indReperc)) {
-        warnings.push({ 
-          step: 6, 
-          message: 'Trabalhador intermitente (cat. 111) deve informar dias trabalhados (infoInterm)' 
-        });
-      }
-    }
-
-    // Regra: tpContr 5 (reconhecimento vínculo) - warning sobre S-2200
-    if (tpContr === '5' && indContr === 'N') {
-      warnings.push({ 
-        step: 5, 
-        message: 'Reconhecimento de vínculo (tpContr=5): certifique-se de enviar S-2200 (admissão) antes do S-2500' 
-      });
-    }
-
-    // ============================================
-    // VALIDAÇÕES ADICIONAIS DO XSD
-    // ============================================
-
-    // Regra: tpContr 9 (unicidade contratual) exige unicContr
-    const unicContr = formData.infoContr?.unicContr || [];
-    if (tpContr === '9') {
-      if (unicContr.length === 0) {
-        errors.push({ 
-          step: 5, 
-          field: 'unicContr', 
-          message: 'Unicidade contratual (tpContr=9) exige informar os contratos unificados' 
-        });
-      }
-      // Cada unicContr precisa de matUnic, codCateg, dtInicio
-      unicContr.forEach((uc, idx) => {
-        if (!uc.matUnic) {
-          errors.push({ step: 5, field: 'unicContr', message: `Contrato unificado #${idx+1}: matrícula é obrigatória` });
-        }
-        if (!uc.codCateg) {
-          errors.push({ step: 5, field: 'unicContr', message: `Contrato unificado #${idx+1}: categoria é obrigatória` });
-        }
-        if (!uc.dtInicio) {
-          errors.push({ step: 5, field: 'unicContr', message: `Contrato unificado #${idx+1}: data início é obrigatória` });
-        }
-      });
-    }
-
-    // Regra: indCateg=S ou indNatAtiv=S exige mudCategAtiv
-    const indCateg = formData.infoContr?.indCateg;
-    const indNatAtiv = formData.infoContr?.indNatAtiv;
-    const mudCategAtiv = formData.infoContr?.mudCategAtiv || [];
-    
-    if (indCateg === 'S' || indNatAtiv === 'S') {
-      if (mudCategAtiv.length === 0) {
-        errors.push({ 
-          step: 5, 
-          field: 'mudCategAtiv', 
-          message: 'Mudança de categoria/atividade exige informar ao menos uma alteração' 
-        });
-      }
-      // Cada mudCategAtiv precisa de codCateg, natAtividade, dtMudCategAtiv
-      mudCategAtiv.forEach((mc, idx) => {
-        if (!mc.codCateg) {
-          errors.push({ step: 5, field: 'mudCategAtiv', message: `Mudança #${idx+1}: categoria é obrigatória` });
-        }
-        if (!mc.natAtividade) {
-          errors.push({ step: 5, field: 'mudCategAtiv', message: `Mudança #${idx+1}: natureza da atividade é obrigatória` });
-        }
-        if (!mc.dtMudCategAtiv) {
-          errors.push({ step: 5, field: 'mudCategAtiv', message: `Mudança #${idx+1}: data da mudança é obrigatória` });
-        }
-      });
-    }
-
-    // Regra: ideResp obrigatório quando tpContr=8
-    if (tpContr === '8') {
-      if (!ideResp || !ideResp.tpInsc || !ideResp.nrInsc) {
-        errors.push({ 
-          step: 2, 
-          field: 'ideResp', 
-          message: 'Responsabilidade indireta (tpContr=8) exige informar o responsável direto completo (tpInsc e nrInsc)' 
-        });
-      }
-    }
-
-    // Regra: tpContr 6 não precisa de infoVinc
-    if (tpContr === '6' && indContr === 'N') {
-      // OK - não precisa de infoVinc para TSVE sem vínculo
-    } else if (indContr === 'N' && tpContr !== '6') {
-      // Verificar se infoCompl tem os campos obrigatórios
-      const infoCompl = formData.infoContr?.infoCompl || {};
-      if (!infoCompl.codCBO) {
-        errors.push({ step: 5, field: 'codCBO', message: 'CBO é obrigatório quando contrato não está no eSocial' });
-      }
-      if (!infoCompl.natAtividade) {
-        errors.push({ step: 5, field: 'natAtividade', message: 'Natureza da atividade é obrigatória quando contrato não está no eSocial' });
-      }
-      
-      const infoVinc = infoCompl.infoVinc || {};
-      if (!infoVinc.tpRegTrab) {
-        errors.push({ step: 5, field: 'tpRegTrab', message: 'Regime trabalhista é obrigatório' });
-      }
-      if (!infoVinc.tpRegPrev) {
-        errors.push({ step: 5, field: 'tpRegPrev', message: 'Regime previdenciário é obrigatório' });
-      }
-      if (!infoVinc.dtAdm) {
-        errors.push({ step: 5, field: 'dtAdm', message: 'Data de admissão é obrigatória' });
-      }
-    }
-
-    // Validar Step 6 - Períodos
-    // idePeriodo já foi definido no início da função (linha 87)
-    if (!idePeriodo || idePeriodo.length === 0) {
-      // Só é erro se indReperc exigir
-      if (['1', '5'].includes(indReperc)) {
-        errors.push({ step: 6, field: 'periodos', message: 'Adicione pelo menos um período de apuração' });
-      }
-    }
-
     // Warnings
     if (formData.ideEvento?.tpAmb === '1') {
-      warnings.push({ step: 1, message: 'Atenção: Evento será enviado para PRODUÇÃO' });
-    }
-    if (!formData.infoContr?.matricula && ['1', '2', '3', '4'].includes(tpContr)) {
-      warnings.push({ step: 5, message: 'Matrícula não informada - recomendado para identificação' });
+      warnings.push({ step: 1, message: '⚠️ Evento será enviado para PRODUÇÃO' });
     }
 
     const isValid = errors.length === 0;
     setValidationResult({ errors, warnings, isValid });
-    updateFormData('validacao', { errors, warnings, isValid });
+  }, [formData]);
+
+  // Validar apenas uma vez ao montar o componente
+  useEffect(() => {
+    if (!hasValidated.current) {
+      hasValidated.current = true;
+      validateForm();
+    }
+  }, [validateForm]);
+
+  // ============================================================================
+  // SALVAR NO MONGODB
+  // ============================================================================
+  const handleSave = async () => {
+    setIsSaving(true);
+    setSaveResult(null);
+
+    try {
+      const token = localStorage.getItem('access_token');
+      
+      const payload = {
+        company_id: companyId ? parseInt(companyId) : null,
+        employee_id: employeeId ? parseInt(employeeId) : null,
+        formData: formData,
+        status: 'draft',
+        createdAt: new Date().toISOString()
+      };
+
+      // Sempre usar POST - o backend trata criação/atualização
+      const response = await fetch(`${API_URL}/api/s2500/draft`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify(payload)
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        const newId = data.id || data._id;
+        if (newId) setDraftId(newId);
+        setSaveResult({ 
+          success: true, 
+          message: `✅ Salvo com sucesso! ID: ${newId?.slice(-8) || 'OK'}` 
+        });
+      } else {
+        const error = await response.json();
+        setSaveResult({ 
+          success: false, 
+          message: `❌ Erro: ${error.detail || 'Falha ao salvar'}` 
+        });
+      }
+    } catch (error) {
+      setSaveResult({ 
+        success: false, 
+        message: `❌ Erro de conexão: ${error.message}` 
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
+  // ============================================================================
+  // FORMATTERS
+  // ============================================================================
+  const formatCPF = (cpf) => {
+    if (!cpf) return '-';
+    const d = cpf.replace(/\D/g, '');
+    return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
+  };
+
+  const formatCNPJ = (cnpj) => {
+    if (!cnpj) return '-';
+    const d = cnpj.replace(/\D/g, '');
+    if (d.length === 14) {
+      return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5');
+    }
+    return formatCPF(cnpj);
+  };
+
+  const formatMoney = (value) => {
+    if (!value) return 'R$ 0,00';
+    const num = parseFloat(value);
+    return num.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  };
+
+  // ============================================================================
+  // DADOS PARA EXIBIÇÃO
+  // ============================================================================
+  const getOrigemLabel = () => {
+    const origem = formData.infoProcesso?.origem;
+    const map = {
+      '1': '⚖️ Justiça do Trabalho',
+      '2': '🤝 CCP/NINTER'
+    };
+    return map[origem] || '-';
+  };
+
+  const getTpContrLabel = () => {
+    const tp = formData.infoContr?.tpContr;
+    const map = {
+      '1': '1 - Trabalhador com vínculo formalizado',
+      '2': '2 - Trabalhador sem vínculo (TSVE)',
+      '3': '3 - Estabilidade',
+      '4': '4 - Alteração data admissão',
+      '5': '5 - Reconhecimento de vínculo',
+      '6': '6 - TSVE sem vínculo',
+      '7': '7 - Demais tipos',
+      '8': '8 - Responsabilidade indireta',
+      '9': '9 - Unicidade contratual'
+    };
+    return map[tp] || tp || '-';
+  };
+
+  const getAmbienteLabel = () => {
+    return formData.ideEvento?.tpAmb === '1' ? '🔴 PRODUÇÃO' : '🟢 Homologação/Testes';
+  };
+
+  const getTipoEventoLabel = () => {
+    return formData.ideEvento?.indRetif === '1' ? '📄 Original' : '🔄 Retificação';
+  };
+
+  const getTotalPeriodos = () => {
+    return formData.infoContr?.ideEstab?.infoVlr?.idePeriodo?.length || 0;
+  };
+
+  const getTotalBcCp = () => {
+    const periodos = formData.infoContr?.ideEstab?.infoVlr?.idePeriodo || [];
+    let total = 0;
+    periodos.forEach(p => {
+      total += parseFloat(p.baseCalculo?.vrBcCpMensal || 0);
+      total += parseFloat(p.baseCalculo?.vrBcCp13 || 0);
+    });
+    return total;
+  };
+
+  // ============================================================================
+  // STYLES
+  // ============================================================================
   const styles = {
     container: {
-      padding: '20px'
+      padding: '0'
     },
-    section: {
-      backgroundColor: '#fff',
-      borderRadius: '8px',
-      padding: '24px',
-      marginBottom: '20px',
-      border: '1px solid #e0e0e0'
+    header: {
+      background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+      borderRadius: '16px',
+      padding: '24px 32px',
+      marginBottom: '24px',
+      color: 'white',
+      boxShadow: '0 8px 32px rgba(102, 126, 234, 0.3)'
     },
-    sectionTitle: {
-      fontSize: '16px',
-      fontWeight: '600',
-      color: '#1976d2',
-      marginBottom: '20px',
-      paddingBottom: '10px',
-      borderBottom: '2px solid #e3f2fd'
+    headerTitle: {
+      fontSize: '24px',
+      fontWeight: '700',
+      margin: '0 0 8px 0',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '12px'
     },
-    statusBox: {
-      padding: '20px',
-      borderRadius: '8px',
-      marginBottom: '20px',
-      textAlign: 'center'
+    headerSubtitle: {
+      fontSize: '14px',
+      opacity: 0.9,
+      margin: 0
+    },
+    statusBanner: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '16px',
+      padding: '20px 24px',
+      borderRadius: '12px',
+      marginBottom: '24px'
     },
     statusValid: {
-      backgroundColor: '#e8f5e9',
-      border: '2px solid #4caf50'
+      background: 'linear-gradient(135deg, #d4edda 0%, #c3e6cb 100%)',
+      border: '2px solid #28a745'
     },
     statusInvalid: {
-      backgroundColor: '#ffebee',
-      border: '2px solid #f44336'
+      background: 'linear-gradient(135deg, #f8d7da 0%, #f5c6cb 100%)',
+      border: '2px solid #dc3545'
     },
     statusIcon: {
-      fontSize: '48px',
-      marginBottom: '10px'
+      fontSize: '48px'
     },
     statusText: {
       fontSize: '18px',
       fontWeight: '600'
     },
-    errorList: {
-      listStyle: 'none',
-      padding: 0,
-      margin: 0
-    },
-    errorItem: {
-      padding: '12px 16px',
-      marginBottom: '8px',
-      backgroundColor: '#ffebee',
-      borderLeft: '4px solid #f44336',
-      borderRadius: '4px',
-      display: 'flex',
-      alignItems: 'center',
-      gap: '10px'
-    },
-    warningItem: {
-      padding: '12px 16px',
-      marginBottom: '8px',
-      backgroundColor: '#fff3e0',
-      borderLeft: '4px solid #ff9800',
-      borderRadius: '4px',
-      display: 'flex',
-      alignItems: 'center',
-      gap: '10px'
-    },
-    stepBadge: {
-      backgroundColor: '#f44336',
-      color: 'white',
-      padding: '2px 8px',
-      borderRadius: '12px',
-      fontSize: '11px',
-      fontWeight: '600'
-    },
-    stepBadgeWarning: {
-      backgroundColor: '#ff9800',
-      color: 'white',
-      padding: '2px 8px',
-      borderRadius: '12px',
-      fontSize: '11px',
-      fontWeight: '600'
-    },
-    reviewGrid: {
+    grid: {
       display: 'grid',
-      gridTemplateColumns: 'repeat(2, 1fr)',
-      gap: '20px'
+      gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+      gap: '20px',
+      marginBottom: '24px'
     },
-    reviewCard: {
-      backgroundColor: '#f5f5f5',
-      borderRadius: '8px',
-      padding: '16px'
+    card: {
+      background: 'white',
+      borderRadius: '12px',
+      padding: '20px',
+      boxShadow: '0 2px 12px rgba(0,0,0,0.08)',
+      border: '1px solid #e8e8e8'
     },
-    reviewTitle: {
-      fontSize: '14px',
+    cardTitle: {
+      fontSize: '16px',
       fontWeight: '600',
       color: '#333',
-      marginBottom: '12px',
+      marginBottom: '16px',
+      paddingBottom: '12px',
+      borderBottom: '2px solid #667eea',
       display: 'flex',
       alignItems: 'center',
-      gap: '8px'
+      gap: '10px'
     },
-    reviewItem: {
+    cardRow: {
       display: 'flex',
       justifyContent: 'space-between',
-      padding: '8px 0',
-      borderBottom: '1px solid #e0e0e0',
-      fontSize: '13px'
+      padding: '10px 0',
+      borderBottom: '1px solid #f0f0f0',
+      fontSize: '14px'
     },
-    reviewLabel: {
-      color: '#666'
+    cardLabel: {
+      color: '#666',
+      fontWeight: '500'
     },
-    reviewValue: {
-      fontWeight: '500',
-      color: '#333'
+    cardValue: {
+      color: '#333',
+      fontWeight: '600',
+      textAlign: 'right',
+      maxWidth: '200px',
+      wordBreak: 'break-word'
+    },
+    errorSection: {
+      background: '#fff5f5',
+      borderRadius: '12px',
+      padding: '20px',
+      marginBottom: '24px',
+      border: '1px solid #fed7d7'
+    },
+    warningSection: {
+      background: '#fffaf0',
+      borderRadius: '12px',
+      padding: '20px',
+      marginBottom: '24px',
+      border: '1px solid #feebc8'
+    },
+    errorItem: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '12px',
+      padding: '12px',
+      background: 'white',
+      borderRadius: '8px',
+      marginBottom: '8px',
+      border: '1px solid #fed7d7'
+    },
+    warningItem: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '12px',
+      padding: '12px',
+      background: 'white',
+      borderRadius: '8px',
+      marginBottom: '8px',
+      border: '1px solid #feebc8'
+    },
+    badge: {
+      padding: '4px 10px',
+      borderRadius: '20px',
+      fontSize: '11px',
+      fontWeight: '600',
+      color: 'white'
+    },
+    badgeError: {
+      background: '#dc3545'
+    },
+    badgeWarning: {
+      background: '#ff9800'
+    },
+    saveSection: {
+      background: 'linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%)',
+      borderRadius: '16px',
+      padding: '32px',
+      textAlign: 'center',
+      border: '2px dashed #dee2e6',
+      marginTop: '24px'
+    },
+    saveButton: {
+      background: 'linear-gradient(135deg, #28a745 0%, #20c997 100%)',
+      color: 'white',
+      border: 'none',
+      padding: '16px 48px',
+      fontSize: '18px',
+      fontWeight: '700',
+      borderRadius: '12px',
+      cursor: 'pointer',
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: '12px',
+      boxShadow: '0 4px 15px rgba(40, 167, 69, 0.4)',
+      transition: 'all 0.3s ease'
+    },
+    saveButtonDisabled: {
+      background: '#6c757d',
+      cursor: 'not-allowed',
+      boxShadow: 'none'
+    },
+    saveResult: {
+      marginTop: '20px',
+      padding: '16px 24px',
+      borderRadius: '8px',
+      fontSize: '16px',
+      fontWeight: '600'
+    },
+    saveSuccess: {
+      background: '#d4edda',
+      color: '#155724',
+      border: '1px solid #c3e6cb'
+    },
+    saveError: {
+      background: '#f8d7da',
+      color: '#721c24',
+      border: '1px solid #f5c6cb'
+    },
+    infoBox: {
+      background: '#e3f2fd',
+      borderRadius: '8px',
+      padding: '16px',
+      marginTop: '20px',
+      fontSize: '14px',
+      color: '#1565c0',
+      lineHeight: '1.6'
+    },
+    highlightValue: {
+      background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+      color: 'white',
+      padding: '4px 12px',
+      borderRadius: '6px',
+      fontWeight: '700'
     }
   };
 
-  const formatCPF = (cpf) => {
-    if (!cpf) return '-';
-    const digits = cpf.replace(/\D/g, '');
-    return digits.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
-  };
-
   return (
-    <div>
-      {/* Status da Validação */}
+    <div style={styles.container}>
+      {/* Header */}
+      <div style={styles.header}>
+        <h2 style={styles.headerTitle}>
+          📋 Resumo do Processo Trabalhista S-2500
+        </h2>
+        <p style={styles.headerSubtitle}>
+          Revise todas as informações antes de salvar no repositório
+        </p>
+      </div>
+
+      {/* Status Banner */}
       <div style={{
-        ...styles.statusBox,
+        ...styles.statusBanner,
         ...(validationResult.isValid ? styles.statusValid : styles.statusInvalid)
       }}>
         <div style={styles.statusIcon}>
           {validationResult.isValid ? '✅' : '❌'}
         </div>
-        <div style={{ ...styles.statusText, color: validationResult.isValid ? '#2e7d32' : '#c62828' }}>
-          {validationResult.isValid ? 'Evento válido para geração' : `${validationResult.errors.length} erro(s) encontrado(s)`}
+        <div>
+          <div style={{ ...styles.statusText, color: validationResult.isValid ? '#155724' : '#721c24' }}>
+            {validationResult.isValid 
+              ? 'Dados válidos! Pronto para salvar.' 
+              : `${validationResult.errors.length} erro(s) encontrado(s)`}
+          </div>
+          <div style={{ fontSize: '13px', color: '#666', marginTop: '4px' }}>
+            {validationResult.warnings.length > 0 && `${validationResult.warnings.length} aviso(s)`}
+          </div>
         </div>
       </div>
 
       {/* Erros */}
       {validationResult.errors.length > 0 && (
-        <div style={styles.section}>
-          <h3 style={{ ...styles.sectionTitle, color: '#c62828' }}>❌ Erros de Validação</h3>
-          <ul style={styles.errorList}>
-            {validationResult.errors.map((error, index) => (
-              <li key={index} style={styles.errorItem}>
-                <span style={styles.stepBadge}>Step {error.step}</span>
-                <span>{error.message}</span>
-              </li>
-            ))}
-          </ul>
+        <div style={styles.errorSection}>
+          <h3 style={{ margin: '0 0 16px 0', color: '#c53030', fontSize: '16px' }}>
+            ❌ Erros que impedem o salvamento
+          </h3>
+          {validationResult.errors.map((error, idx) => (
+            <div key={idx} style={styles.errorItem}>
+              <span style={{ ...styles.badge, ...styles.badgeError }}>Step {error.step}</span>
+              <span style={{ color: '#c53030' }}>{error.message}</span>
+            </div>
+          ))}
         </div>
       )}
 
       {/* Avisos */}
       {validationResult.warnings.length > 0 && (
-        <div style={styles.section}>
-          <h3 style={{ ...styles.sectionTitle, color: '#e65100' }}>⚠️ Avisos</h3>
-          <ul style={styles.errorList}>
-            {validationResult.warnings.map((warning, index) => (
-              <li key={index} style={styles.warningItem}>
-                <span style={styles.stepBadgeWarning}>Step {warning.step}</span>
-                <span>{warning.message}</span>
-              </li>
-            ))}
-          </ul>
+        <div style={styles.warningSection}>
+          <h3 style={{ margin: '0 0 16px 0', color: '#c05621', fontSize: '16px' }}>
+            ⚠️ Avisos importantes
+          </h3>
+          {validationResult.warnings.map((warning, idx) => (
+            <div key={idx} style={styles.warningItem}>
+              <span style={{ ...styles.badge, ...styles.badgeWarning }}>Step {warning.step}</span>
+              <span style={{ color: '#c05621' }}>{warning.message}</span>
+            </div>
+          ))}
         </div>
       )}
 
-      {/* Resumo dos Dados */}
-      <div style={styles.section}>
-        <h3 style={styles.sectionTitle}>📋 Resumo dos Dados</h3>
+      {/* Cards de Resumo */}
+      <div style={styles.grid}>
+        {/* Empregador */}
+        <div style={styles.card}>
+          <div style={styles.cardTitle}>🏢 Empregador</div>
+          <div style={styles.cardRow}>
+            <span style={styles.cardLabel}>CNPJ/CPF</span>
+            <span style={styles.cardValue}>
+              {formData.ideEmpregador?.tpInsc === '1' 
+                ? formatCNPJ(formData.ideEmpregador?.nrInsc)
+                : formatCPF(formData.ideEmpregador?.nrInsc)}
+            </span>
+          </div>
+          <div style={styles.cardRow}>
+            <span style={styles.cardLabel}>Tipo Inscrição</span>
+            <span style={styles.cardValue}>
+              {formData.ideEmpregador?.tpInsc === '1' ? 'CNPJ' : 'CPF'}
+            </span>
+          </div>
+        </div>
+
+        {/* Trabalhador */}
+        <div style={styles.card}>
+          <div style={styles.cardTitle}>👤 Trabalhador</div>
+          <div style={styles.cardRow}>
+            <span style={styles.cardLabel}>Nome</span>
+            <span style={styles.cardValue}>{formData.ideTrab?.nmTrab || '-'}</span>
+          </div>
+          <div style={styles.cardRow}>
+            <span style={styles.cardLabel}>CPF</span>
+            <span style={styles.cardValue}>{formatCPF(formData.ideTrab?.cpfTrab)}</span>
+          </div>
+          <div style={styles.cardRow}>
+            <span style={styles.cardLabel}>Nascimento</span>
+            <span style={styles.cardValue}>{formData.ideTrab?.dtNascto || '-'}</span>
+          </div>
+        </div>
+
+        {/* Processo */}
+        <div style={styles.card}>
+          <div style={styles.cardTitle}>⚖️ Processo Trabalhista</div>
+          <div style={styles.cardRow}>
+            <span style={styles.cardLabel}>Número</span>
+            <span style={styles.cardValue}>{formData.infoProcesso?.nrProcTrab || '-'}</span>
+          </div>
+          <div style={styles.cardRow}>
+            <span style={styles.cardLabel}>Origem</span>
+            <span style={styles.cardValue}>{getOrigemLabel()}</span>
+          </div>
+          {formData.infoProcesso?.origem === '1' && (
+            <>
+              <div style={styles.cardRow}>
+                <span style={styles.cardLabel}>Data Sentença</span>
+                <span style={styles.cardValue}>
+                  {formData.infoProcesso?.dadosCompl?.infoProcJud?.dtSent || '-'}
+                </span>
+              </div>
+              <div style={styles.cardRow}>
+                <span style={styles.cardLabel}>Vara</span>
+                <span style={styles.cardValue}>
+                  {formData.infoProcesso?.dadosCompl?.infoProcJud?.idVara || '-'}
+                </span>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Contrato */}
+        <div style={styles.card}>
+          <div style={styles.cardTitle}>📄 Contrato</div>
+          <div style={styles.cardRow}>
+            <span style={styles.cardLabel}>Tipo</span>
+            <span style={styles.cardValue}>{getTpContrLabel()}</span>
+          </div>
+          <div style={styles.cardRow}>
+            <span style={styles.cardLabel}>Categoria</span>
+            <span style={styles.cardValue}>{formData.infoContr?.codCateg || '-'}</span>
+          </div>
+          <div style={styles.cardRow}>
+            <span style={styles.cardLabel}>Matrícula</span>
+            <span style={styles.cardValue}>{formData.infoContr?.matricula || '-'}</span>
+          </div>
+          <div style={styles.cardRow}>
+            <span style={styles.cardLabel}>No eSocial?</span>
+            <span style={styles.cardValue}>
+              {formData.infoContr?.indContr === 'S' ? '✅ Sim' : '❌ Não'}
+            </span>
+          </div>
+        </div>
+
+        {/* Evento */}
+        <div style={styles.card}>
+          <div style={styles.cardTitle}>📋 Evento</div>
+          <div style={styles.cardRow}>
+            <span style={styles.cardLabel}>Tipo</span>
+            <span style={styles.cardValue}>{getTipoEventoLabel()}</span>
+          </div>
+          <div style={styles.cardRow}>
+            <span style={styles.cardLabel}>Ambiente</span>
+            <span style={styles.cardValue}>{getAmbienteLabel()}</span>
+          </div>
+          {formData.ideEvento?.indRetif === '2' && (
+            <div style={styles.cardRow}>
+              <span style={styles.cardLabel}>Recibo Original</span>
+              <span style={styles.cardValue}>{formData.ideEvento?.nrRecibo || '-'}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Valores */}
+        <div style={styles.card}>
+          <div style={styles.cardTitle}>💰 Valores e Tributos</div>
+          <div style={styles.cardRow}>
+            <span style={styles.cardLabel}>Períodos</span>
+            <span style={{ ...styles.cardValue, ...styles.highlightValue }}>
+              {getTotalPeriodos()} mês(es)
+            </span>
+          </div>
+          <div style={styles.cardRow}>
+            <span style={styles.cardLabel}>Total BC CP</span>
+            <span style={styles.cardValue}>{formatMoney(getTotalBcCp())}</span>
+          </div>
+          <div style={styles.cardRow}>
+            <span style={styles.cardLabel}>Comp. Inicial</span>
+            <span style={styles.cardValue}>
+              {formData.infoContr?.ideEstab?.infoVlr?.compIni || '-'}
+            </span>
+          </div>
+          <div style={styles.cardRow}>
+            <span style={styles.cardLabel}>Comp. Final</span>
+            <span style={styles.cardValue}>
+              {formData.infoContr?.ideEstab?.infoVlr?.compFim || '-'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Seção de Salvamento */}
+      <div style={styles.saveSection}>
+        <h3 style={{ margin: '0 0 16px 0', fontSize: '20px', color: '#333' }}>
+          💾 Salvar no Repositório
+        </h3>
+        <p style={{ margin: '0 0 24px 0', color: '#666', fontSize: '14px' }}>
+          Os dados serão salvos no MongoDB e ficarão disponíveis no Repositório WebService S-2500
+        </p>
         
-        <div style={styles.reviewGrid}>
-          <div style={styles.reviewCard}>
-            <div style={styles.reviewTitle}>📋 Evento</div>
-            <div style={styles.reviewItem}>
-              <span style={styles.reviewLabel}>Tipo:</span>
-              <span style={styles.reviewValue}>
-                {formData.ideEvento?.indRetif === '1' ? 'Original' : 'Retificação'}
-              </span>
-            </div>
-            <div style={styles.reviewItem}>
-              <span style={styles.reviewLabel}>Ambiente:</span>
-              <span style={styles.reviewValue}>
-                {formData.ideEvento?.tpAmb === '1' ? 'Produção' : 'Testes'}
-              </span>
-            </div>
-          </div>
+        <button
+          onClick={handleSave}
+          disabled={!validationResult.isValid || isSaving}
+          style={{
+            ...styles.saveButton,
+            ...(!validationResult.isValid || isSaving ? styles.saveButtonDisabled : {})
+          }}
+        >
+          {isSaving ? (
+            <>⏳ Salvando...</>
+          ) : (
+            <>💾 SALVAR NO REPOSITÓRIO</>
+          )}
+        </button>
 
-          <div style={styles.reviewCard}>
-            <div style={styles.reviewTitle}>🏢 Empregador</div>
-            <div style={styles.reviewItem}>
-              <span style={styles.reviewLabel}>CNPJ/CPF:</span>
-              <span style={styles.reviewValue}>{formData.ideEmpregador?.nrInsc || '-'}</span>
-            </div>
+        {saveResult && (
+          <div style={{
+            ...styles.saveResult,
+            ...(saveResult.success ? styles.saveSuccess : styles.saveError)
+          }}>
+            {saveResult.message}
           </div>
+        )}
 
-          <div style={styles.reviewCard}>
-            <div style={styles.reviewTitle}>⚖️ Processo</div>
-            <div style={styles.reviewItem}>
-              <span style={styles.reviewLabel}>Número:</span>
-              <span style={styles.reviewValue}>{formData.infoProcesso?.nrProcTrab || '-'}</span>
-            </div>
-            <div style={styles.reviewItem}>
-              <span style={styles.reviewLabel}>Origem:</span>
-              <span style={styles.reviewValue}>
-                {formData.infoProcesso?.origem === '1' ? 'Judicial' : 
-                 formData.infoProcesso?.origem === '2' ? 'CCP/NINTER' : '-'}
-              </span>
-            </div>
-          </div>
-
-          <div style={styles.reviewCard}>
-            <div style={styles.reviewTitle}>👤 Trabalhador</div>
-            <div style={styles.reviewItem}>
-              <span style={styles.reviewLabel}>Nome:</span>
-              <span style={styles.reviewValue}>{formData.ideTrab?.nmTrab || '-'}</span>
-            </div>
-            <div style={styles.reviewItem}>
-              <span style={styles.reviewLabel}>CPF:</span>
-              <span style={styles.reviewValue}>{formatCPF(formData.ideTrab?.cpfTrab)}</span>
-            </div>
-          </div>
-
-          <div style={styles.reviewCard}>
-            <div style={styles.reviewTitle}>📄 Contrato</div>
-            <div style={styles.reviewItem}>
-              <span style={styles.reviewLabel}>Categoria:</span>
-              <span style={styles.reviewValue}>{formData.infoContr?.codCateg || '-'}</span>
-            </div>
-            <div style={styles.reviewItem}>
-              <span style={styles.reviewLabel}>Tipo:</span>
-              <span style={styles.reviewValue}>{formData.infoContr?.tpContr || '-'}</span>
-            </div>
-          </div>
-
-          <div style={styles.reviewCard}>
-            <div style={styles.reviewTitle}>💰 Períodos</div>
-            <div style={styles.reviewItem}>
-              <span style={styles.reviewLabel}>Quantidade:</span>
-              <span style={styles.reviewValue}>
-                {formData.infoContr?.ideEstab?.infoVlr?.idePeriodo?.length || 0} período(s)
-              </span>
-            </div>
-          </div>
+        <div style={styles.infoBox}>
+          <strong>📍 Próximos passos após salvar:</strong><br/>
+          1. Acesse o <strong>Repositório WebService</strong> no menu lateral<br/>
+          2. Localize o registro pelo CPF do trabalhador<br/>
+          3. Clique em <strong>"Gerar XML S-2500"</strong> para criar o XML<br/>
+          4. Assine digitalmente e envie para o eSocial
         </div>
       </div>
     </div>

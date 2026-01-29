@@ -38,74 +38,47 @@ const isoToMonth = (iso) => {
 };
 
 // ============================================================================
-// FORMATAÇÃO DE VALORES MONETÁRIOS - PADRÃO BRASILEIRO
+// INPUT DE VALOR MONETÁRIO - PADRÃO S-2501 (centavos primeiro)
 // ============================================================================
 
-// Formata valor para exibição brasileira (1234.56 -> "1.234,56")
-const formatCurrencyBR = (value) => {
+// Formata valor para exibição: 123456 -> "1.234,56"
+const formatCurrencyDisplay = (value) => {
   if (!value && value !== 0) return '';
+  const cleanedValue = String(value).replace(/\D/g, '');
+  if (cleanedValue.length === 0) return '';
   
-  // Se já está formatado (contém vírgula), retornar como está
-  if (typeof value === 'string' && value.includes(',')) return value;
-  
-  // Converter para número
-  const num = typeof value === 'string' ? parseFloat(value.replace(',', '.')) : value;
-  if (isNaN(num)) return '';
-  
-  // Formatar no padrão brasileiro
-  return num.toLocaleString('pt-BR', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  });
+  const paddedValue = cleanedValue.padStart(3, '0');
+  const integerPart = paddedValue.slice(0, -2);
+  const decimalPart = paddedValue.slice(-2);
+  const formattedIntegerPart = integerPart.replace(/^0+/, '') || '0';
+  const finalInteger = formattedIntegerPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return finalInteger + ',' + decimalPart;
 };
 
-// Remove formatação BR e retorna valor absoluto para API (1.234,56 -> "1234.56")
-const parseCurrencyBR = (value) => {
+// Converte exibição para API: "1.234,56" -> "1234.56"
+const currencyToApi = (value) => {
   if (!value) return '';
-  
-  // Remove pontos de milhar e troca vírgula por ponto
-  const cleaned = value
-    .toString()
-    .replace(/\./g, '')     // Remove pontos (separador de milhar)
-    .replace(',', '.');     // Troca vírgula por ponto (decimal)
-  
-  const num = parseFloat(cleaned);
-  if (isNaN(num)) return '';
-  
-  return num.toFixed(2);
+  const cleaned = String(value).replace(/\D/g, '');
+  if (cleaned.length === 0) return '';
+  const paddedValue = cleaned.padStart(3, '0');
+  const integerPart = paddedValue.slice(0, -2).replace(/^0+/, '') || '0';
+  const decimalPart = paddedValue.slice(-2);
+  return integerPart + '.' + decimalPart;
 };
 
-// Componente de Input de Moeda com formatação BR
+// Input monetário - usuário digita centavos primeiro (padrão S-2501)
 const CurrencyInput = ({ value, onChange, placeholder = "0,00", style, ...props }) => {
-  // Converte valor interno (API format) para exibição BR
-  const displayValue = formatCurrencyBR(value);
-  
   const handleChange = (e) => {
-    let input = e.target.value;
+    const input = e.target.value;
+    const cleaned = input.replace(/\D/g, '');
     
-    // Permite apenas números, vírgula e ponto
-    input = input.replace(/[^\d.,]/g, '');
-    
-    // Se o usuário está digitando, não formata ainda
-    // Apenas remove caracteres inválidos e limita casas decimais
-    const parts = input.split(',');
-    if (parts.length > 2) {
-      // Mais de uma vírgula, ignorar
-      input = parts[0] + ',' + parts.slice(1).join('');
-    }
-    if (parts.length === 2 && parts[1].length > 2) {
-      // Limita a 2 casas decimais
-      input = parts[0] + ',' + parts[1].substring(0, 2);
+    if (cleaned.length === 0) {
+      onChange('');
+      return;
     }
     
-    // Converte para formato API e passa para o parent
-    const apiValue = parseCurrencyBR(input);
-    onChange(apiValue);
-  };
-  
-  const handleBlur = (e) => {
-    // No blur, formata corretamente
-    const apiValue = parseCurrencyBR(e.target.value);
+    // Converte para API
+    const apiValue = currencyToApi(cleaned);
     onChange(apiValue);
   };
   
@@ -113,9 +86,8 @@ const CurrencyInput = ({ value, onChange, placeholder = "0,00", style, ...props 
     <input
       type="text"
       style={style}
-      value={displayValue}
+      value={formatCurrencyDisplay(String(value || '').replace(/\D/g, '') || String(value || '').replace('.', '').replace(',', ''))}
       onChange={handleChange}
-      onBlur={handleBlur}
       placeholder={placeholder}
       {...props}
     />
@@ -1378,7 +1350,7 @@ export default function Step6BaseTributos() {
                               style={{ ...styles.input, maxWidth: '120px' }}
                               value={(currentPeriod.infoInterm || [])[0]?.hrsTrab || ''}
                               onChange={(e) => updateInfoIntermHrsTrab(currentPeriodIndex, e.target.value)}
-                              placeholder="0800"
+                              placeholder="0,00"
                               maxLength={4}
                             />
                             <span style={styles.hint}>

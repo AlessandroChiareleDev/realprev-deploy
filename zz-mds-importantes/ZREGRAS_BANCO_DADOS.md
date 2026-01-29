@@ -1,5 +1,25 @@
 # ⚠️ REGRAS IMPORTANTES - BANCO DE DADOS
 
+> 📚 **Documentação Completa:** [docs/ARQUITETURA_BANCOS_DADOS.md](../docs/ARQUITETURA_BANCOS_DADOS.md)  
+> 📚 **Documentação Técnica:** [docs/DOCUMENTACAO_TECNICA_ESOCIAL.md](../docs/DOCUMENTACAO_TECNICA_ESOCIAL.md)
+
+---
+
+## 📊 BANCOS DO SISTEMA
+
+| Banco | Arquivo/Conexão | Eventos | Quantidade |
+|-------|-----------------|---------|------------|
+| **SQLite** | `python-backend/s2501.db` | S-2501, S-2555, S-3500, S-5501 + Auth | ~30 tabelas |
+| **MongoDB** | `mongodb://localhost:27017` | S-2500 + Cache SERPRO | ~15 collections |
+
+### 🔄 Arquitetura Híbrida
+
+- **MongoDB disponível** → Modo Híbrido (S-2500 + S-2501)
+- **MongoDB indisponível** → Modo SQLite apenas (S-2501 funciona)
+- **Timeout**: 2 segundos para fallback automático
+
+---
+
 ## 🚫 O QUE NUNCA FAZER
 
 ### 1. NÃO MEXER NO `s2501.db`
