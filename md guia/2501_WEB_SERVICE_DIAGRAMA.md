@@ -253,6 +253,65 @@
 
 ## 📡 ENDPOINTS DA API (93 endpoints totais)
 
+### 🔧 ENDPOINTS DE DADOS (CRUD Principal)
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                           ENDPOINTS DADOS TRABALHADOR                            │
+├────────────────────────────────────────┬────────────────────────────────────────┤
+│ MÉTODO │ ENDPOINT                      │ DESCRIÇÃO                              │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  POST  │ /evtcontproc/                 │ 🔹 Salva TODOS os dados do formulário │
+│        │                               │   - IdeEmpregador, EvtContProc         │
+│        │                               │   - IdeTrab, CalcTrib, InfoCRIRRF      │
+│        │                               │   - InfoIR, InfoRRA, etc               │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  GET   │ /evtcontproc/{cpf_trab}       │ 🔹 Busca dados completos por CPF      │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  GET   │ /workers/                     │ 🔹 Lista todos os trabalhadores       │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  GET   │ /api/workers                  │ 🔹 Lista trabalhadores (alternativo)  │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  DELETE│ /calculation/{cpf}            │ 🔹 Exclui cálculos de um trabalhador  │
+└────────┴───────────────────────────────┴────────────────────────────────────────┘
+```
+
+### 🧮 ENDPOINTS DE CÁLCULO DE TRIBUTOS
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                        ENDPOINTS CÁLCULO AUTOMÁTICO                              │
+├────────────────────────────────────────┬────────────────────────────────────────┤
+│  POST  │ /calculate/{cpf}              │ 🔹 Calcula tributos (ResultCalc)      │
+│        │                               │   - INSS, GILRAT, Terceiros           │
+│        │                               │   - Baseado em CNAE → FPAS            │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  POST  │ /calculate-preview/{cpf}      │ 🔹 Preview do cálculo (sem salvar)    │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  POST  │ /calculate-preview-export/{cp}│ 🔹 Exporta preview em TXT             │
+└────────┴───────────────────────────────┴────────────────────────────────────────┘
+```
+
+### 📊 ENDPOINTS DE PARCELAMENTO
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                           ENDPOINTS PARCELAMENTO                                 │
+├────────────────────────────────────────┬────────────────────────────────────────┤
+│  POST  │ /api/parcelamento/calcular    │ 🔹 Calcula parcelamento (IRRF)        │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  POST  │ /api/parcelamento/            │ 🔹 Preview do parcelamento            │
+│        │   calcular-preview            │                                        │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  POST  │ /api/parcelamento/salvar      │ 🔹 Salva configuração de parcelamento │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  GET   │ /api/parcelamento/{cpf}/      │ 🔹 Detalhes do parcelamento           │
+│        │   detalhes                    │                                        │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  DELETE│ /api/parcelamento/{cpf}       │ 🔹 Remove parcelamento                │
+└────────┴───────────────────────────────┴────────────────────────────────────────┘
+```
+
 ### 🎯 ENDPOINTS ESPECÍFICOS S-2501
 
 ```
@@ -265,6 +324,10 @@
 │        │                               │   - Suporte a parcelamento            │
 │        │                               │   - Comparação de dados               │
 │        │                               │   - Validação XSD                     │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  POST  │ /api/esocial/s3500/generate   │ 🔹 Gera XML S-3500 (Exclusão evento)  │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  POST  │ /api/esocial/s2555/generate   │ 🔹 Gera XML S-2555 (Consolidação)     │
 ├────────┼───────────────────────────────┼────────────────────────────────────────┤
 │  POST  │ /api/esocial/assinar/{id}     │ 🔹 Assina XML com certificado A1      │
 │        │                               │   - XMLDSig enveloped                 │
@@ -283,6 +346,9 @@
 │  GET   │ /api/esocial/preview/{id}     │ 🔹 Preview do XML (primeiros 2000)    │
 ├────────┼───────────────────────────────┼────────────────────────────────────────┤
 │  GET   │ /api/esocial/retorno/{id}     │ 🔹 Retorno completo do eSocial        │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  GET   │ /api/esocial/retorno/         │ 🔹 Download XML de retorno            │
+│        │   download/{id}               │                                        │
 ├────────┼───────────────────────────────┼────────────────────────────────────────┤
 │  GET   │ /api/esocial/verificar-       │ 🔹 Verifica assinatura do XML         │
 │        │   assinatura/{id}             │                                        │
@@ -340,6 +406,61 @@
 └────────┴───────────────────────────────┴────────────────────────────────────────┘
 ```
 
+### 🔐 ENDPOINTS CERTIFICADO DIGITAL
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                         ENDPOINTS CERTIFICADO A1                                 │
+├────────────────────────────────────────┬────────────────────────────────────────┤
+│  POST  │ /api/certificado/upload       │ 🔹 Upload de certificado .pfx         │
+│        │                               │   - Extrai dados do certificado       │
+│        │                               │   - Valida senha                      │
+│        │                               │   - Armazena criptografado            │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  GET   │ /api/certificado/ativo        │ 🔹 Retorna certificado ativo          │
+│        │                               │   - Nome titular, validade, emissor   │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  DELETE│ /api/certificado/{id}         │ 🔹 Remove certificado                 │
+└────────┴───────────────────────────────┴────────────────────────────────────────┘
+```
+
+### 🌐 ENDPOINTS SERPRO (Integração)
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                           ENDPOINTS SERPRO                                       │
+├────────────────────────────────────────┬────────────────────────────────────────┤
+│  GET   │ /api/serpro/cpf/{cpf}         │ 🔹 Consulta CPF no SERPRO             │
+│        │                               │   - Nome, data nascimento, situação   │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  GET   │ /api/serpro/cnpj/{cnpj}       │ 🔹 Consulta CNPJ no SERPRO            │
+│        │                               │   - Razão social, situação, CNAE      │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  GET   │ /api/serpro/simples/{cnpj}    │ 🔹 Consulta Simples Nacional          │
+│        │                               │   - Optante, MEI, data opção          │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  GET   │ /api/serpro/caepf/{cpf}       │ 🔹 Consulta CAEPF do trabalhador      │
+│        │                               │   - Produtor rural, doméstico         │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  POST  │ /api/companies/from-serpro/   │ 🔹 Cria empresa a partir do SERPRO    │
+│        │   {cnpj}                      │   - Preenche dados automaticamente    │
+└────────┴───────────────────────────────┴────────────────────────────────────────┘
+```
+
+### 📋 ENDPOINTS TABELAS AUXILIARES
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                         ENDPOINTS TABELAS AUXILIARES                             │
+├────────────────────────────────────────┬────────────────────────────────────────┤
+│  GET   │ /api/fae/                     │ 🔹 Lista Fator Acidentário (FAE)      │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  GET   │ /tipodepen/                   │ 🔹 Lista tipos de dependentes         │
+├────────┼───────────────────────────────┼────────────────────────────────────────┤
+│  GET   │ /tabcrprev/                   │ 🔹 Lista códigos de receita (Tab 29)  │
+└────────┴───────────────────────────────┴────────────────────────────────────────┘
+```
+
 ---
 
 ## 🗃️ MODELO DE DADOS (SQLite)
@@ -355,14 +476,20 @@
 ├─────────────────┤       ├─────────────────┤       ├─────────────────┤
 │ id (PK)         │◀──────│ ide_empregador_ │       │ id (PK)         │
 │ tplnsc          │       │   id (FK)       │───────│ cpfTrab         │
-│ nrinsc (CNPJ)   │       │ nrProcTrab      │       │ has_installment │
-│ codCNAE         │       │ perApurPgto     │       │ installment_type│
-│ natJur          │       │ ideSeqProc      │       │ num_installments│
-│ nome            │       │ obs             │       │ company_id (FK) │
-│ fae_id (FK)     │       │ perprocini      │       │ user_id (FK)    │
-│ coop/ccp/agro   │       │ perprocfim      │       │ evt_cont_proc_  │
-│ optante_simples │       └─────────────────┘       │   id (FK)       │
-└─────────────────┘                                 └────────┬────────┘
+│ nrinsc (CNPJ)   │       │ nrProcTrab      │       │ observacao      │
+│ codCNAE         │       │ perApurPgto     │       │ has_installment │
+│ natJur          │       │ ideSeqProc      │       │ installment_type│
+│ nome            │       │ obs             │       │ num_installments│
+│ razao_social    │       │ perprocini      │       │ manual_entry_   │
+│ nome_fantasia   │       │ perprocfim      │       │   mode          │
+│ fae_id (FK)     │       │ tpProc          │       │ data_nascimento │
+│ coop/ccp/agro   │       │ ide_proc_id(FK) │       │ tem_caepf       │
+│ optante_simples │       │ ide_evento_id   │       │ caepf_numero    │
+│ optante_mei     │       │   (FK)          │       │ company_id (FK) │
+│ user_id (FK)    │       └─────────────────┘       │ user_id (FK)    │
+└─────────────────┘                                 │ evt_cont_proc_  │
+                                                    │   id (FK)       │
+                                                    └────────┬────────┘
                                                              │
         ┌────────────────────────────────────────────────────┼──────────────┐
         │                                                    │              │
@@ -373,9 +500,9 @@
 │ id (PK)         │                                 │ id (PK)         │  │ id (PK)    │
 │ perRef          │                                 │ tpCR (código)   │  │ dtLaudo    │
 │ vrBcCpMensal    │                                 │ vrCR            │  │ ide_trab_id│
-│ vrBcCp13        │                                 │ vrCR13          │  └────────────┘
-│ vrinss          │                                 │ ide_trab_id(FK) │
-│ vrinss13        │                                 └────────┬────────┘
+│ vrBcCp13        │                                 │ vrCR13          │  │            │
+│ vrinss          │                                 │ ide_trab_id(FK) │  │ → InfoDep  │
+│ vrinss13        │                                 └────────┬────────┘  └────────────┘
 │ ide_trab_id(FK) │                                          │
 └────────┬────────┘                     ┌────────────────────┼────────────────────┐
          │                              │                    │                    │
@@ -386,24 +513,44 @@
 │ id (PK)         │            │ vrRendTrib      │  │ descRRA         │  │ tpRend          │
 │ tpCR            │            │ vrRendTrib13    │  │ qtdMesesRRA     │  │ cpfDep          │
 │ vrCR            │            │ vrRendMoleGrave │  │ info_crirrf_id  │  │ vlrDeducao      │
-│ descrRec        │            │ vrJurosMora     │  └────────┬────────┘  └─────────────────┘
-│ calc_trib_id(FK)│            │ vlrRendIsenNTrib│           │
-└─────────────────┘            │ vrPrevOficial   │           ▼
-                               └─────────────────┘  ┌─────────────────┐
-                                                    │  DespProcJud    │
-                                                    ├─────────────────┤
-                                                    │ vlrDespCustas   │
-                                                    │ vlrDespAdvogados│
-                                                    └────────┬────────┘
+│ descrRec        │            │ vrRendMole      │  └────────┬────────┘  └─────────────────┘
+│ calc_trib_id(FK)│            │   Grave13       │           │
+└─────────────────┘            │ vrRendIsen65    │           ▼                ┌──────────────┐
+                               │ vrJurosMora     │  ┌─────────────────┐       │  PenAlim     │
+                               │ vlrRendIsenNTrib│  │  DespProcJud    │       ├──────────────┤
+                               │ vrPrevOficial   │  ├─────────────────┤       │ tpRend       │
+                               │                 │  │ vlrDespCustas   │       │ cpfDep       │
+                               │ → RendIsen0561  │  │ vlrDespAdvogados│       │ vlrPensao    │
+                               └─────────────────┘  └────────┬────────┘       └──────────────┘
                                                              │
-                                                             ▼
-                                                    ┌─────────────────┐
-                                                    │    IdeAdv       │
-                                                    ├─────────────────┤
-                                                    │ tpInsc          │
-                                                    │ nrInsc (CPF/CNPJ)
-                                                    │ vlrAdv          │
-                                                    └─────────────────┘
+                                                             ▼                ┌──────────────┐
+                                                    ┌─────────────────┐       │ InfoProcRet  │
+                                                    │    IdeAdv       │       ├──────────────┤
+                                                    ├─────────────────┤       │ tpProcRet    │
+                                                    │ tpInsc          │       │ nrProcRet    │
+                                                    │ nrInsc (CPF/CNPJ)       │ codSusp      │
+                                                    │ vlrAdv          │       │→ InfoValores │
+                                                    └─────────────────┘       └──────────────┘
+```
+
+### 📊 TABELAS DE RENDIMENTOS ISENTOS
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                        TABELA RENDIMENTOS ISENTOS                                │
+├─────────────────────────────────────────────────────────────────────────────────┤
+
+┌───────────────────────────────────────┐
+│          RendIsen0561                 │  (Aba 7: Rendimentos Isentos)
+├───────────────────────────────────────┤
+│ id (PK)                               │
+│ vlrDiarias                            │
+│ vlrAjudaCusto                         │
+│ vlrindResContrato                     │
+│ vlrAbonoPec                           │
+│ vlrAuxMoradia                         │
+│ info_ir_id (FK)                       │
+└───────────────────────────────────────┘
 ```
 
 ### 📋 TABELAS DE RESULTADO/PARCELAMENTO
@@ -464,12 +611,55 @@
 │ valor_total_irrf    │       │ tp_cr               │
 │ valor_total_geral   │       │ vr_cr               │
 │ xml_path            │       │ vr_juros_mora       │
-│ dt_processamento    │       │ vr_rend_trib        │
-└─────────────────────┘       │ desc_rra            │
+│ dt_processamento    │       │ vr_juros_mora_13    │
+└─────────────────────┘       │ vr_prev_oficial     │
+                              │ vr_prev_oficial_13  │
+                              │ vr_rend_trib        │
+                              │ desc_rra            │
                               │ qtd_meses_rra       │
                               │ vlr_desp_advogados  │
                               │ vlr_desp_custas     │
                               └─────────────────────┘
+```
+
+### 🔐 TABELAS AUXILIARES
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                        TABELAS AUXILIARES / LOOKUP                               │
+├─────────────────────────────────────────────────────────────────────────────────┤
+
+┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐
+│  Certificado     │  │  ReposWebService │  │      Cnae        │  │      Fpas        │
+├──────────────────┤  ├──────────────────┤  ├──────────────────┤  ├──────────────────┤
+│ id (PK)          │  │ id (PK)          │  │ id (PK)          │  │ id (PK)          │
+│ cnpj             │  │ cnpjEmpr         │  │ codcnae          │  │ codfpas          │
+│ nome_titular     │  │ cpfTrab          │  │ cnae_org         │  │ tipo_contribuicao│
+│ arquivo_path     │  │ processo         │  │ codfpas          │  │ percentual       │
+│ senha_encrypted  │  │ tipo (E/R/D)     │  │ rat              │  │ cod_receita      │
+│ validade         │  │ nrorecibo        │  │ descr_ativ       │  │ cod_terc         │
+│ emissor          │  │ protocolo        │  │ cod_terc         │  │ coop/ccp/agro    │
+│ numero_serie     │  │ dtenvio          │  │ op_simples       │  │ dtinicio/dtfim   │
+│ ativo            │  │ dtrecep          │  │ dtinicio/dtfim   │  └──────────────────┘
+│ upload_em        │  │ status (S/R)     │  └──────────────────┘
+│ upload_por       │  │ ocorr            │
+└──────────────────┘  │ xml_path         │  ┌──────────────────┐  ┌──────────────────┐
+                      │ evento_id        │  │      Fae         │  │    TipoDepen     │
+                      └──────────────────┘  ├──────────────────┤  ├──────────────────┤
+                                            │ id (PK)          │  │ id (PK)          │
+┌──────────────────┐  ┌──────────────────┐  │ aliquota         │  │ codigo           │
+│      Gilrat      │  │   tabCRPrev      │  │ descricao        │  │ descricao        │
+├──────────────────┤  ├──────────────────┤  └──────────────────┘  └──────────────────┘
+│ codtp (PK)       │  │ id (PK)          │
+│ tpempresa        │  │ tpCRcod          │  ┌──────────────────┐
+│ codreceita       │  │ descricaoCR      │  │     User         │
+└──────────────────┘  └──────────────────┘  ├──────────────────┤
+                                            │ id (PK)          │
+                                            │ username         │
+                                            │ hashed_password  │
+                                            │ role (enum)      │
+                                            │ disabled         │
+                                            └──────────────────┘
 ```
 
 ---
@@ -797,15 +987,31 @@ python-backend/
 │                                                                                  │
 │  ✅ GERAÇÃO DE XML                                                               │
 │     • XML S-2501 completo conforme XSD v_S_01_03_00                             │
+│     • XML S-3500 para EXCLUSÃO de eventos enviados                              │
+│     • XML S-2555 para CONSOLIDAÇÃO de processos                                 │
 │     • Suporte a parcelamento (múltiplos XMLs por trabalhador)                   │
 │     • Detecção automática de retificação                                         │
 │     • Validação de estrutura e XSD                                               │
 │     • Comparação de dados antes de retificação                                   │
 │                                                                                  │
+│  ✅ CÁLCULO AUTOMÁTICO DE TRIBUTOS                                               │
+│     • Baseado em CNAE → FPAS → Alíquotas                                        │
+│     • INSS Segurado (8%, 9%, 11%) e Patronal (20%)                              │
+│     • GILRAT com FAE (Fator Acidentário de Prevenção)                           │
+│     • Terceiros: SENAI, SESI, SEBRAE, SENAC, SESC, etc                          │
+│     • Sal.Educação, INCRA, DPC, SENAR, SESCOOP                                  │
+│     • Preview antes de salvar                                                    │
+│                                                                                  │
+│  ✅ PARCELAMENTO                                                                 │
+│     • Tipo Judicial ou Art. 916 CPC                                              │
+│     • Distribui tributos por parcela/mês                                         │
+│     • Gera XMLs separados por parcela                                            │
+│                                                                                  │
 │  ✅ ASSINATURA DIGITAL                                                           │
 │     • Certificado A1 (.pfx)                                                      │
 │     • XMLDSig enveloped (RSA-SHA256)                                             │
 │     • Gerenciamento de certificados (upload, ativação, exclusão)                 │
+│     • Senha criptografada no banco                                               │
 │                                                                                  │
 │  ✅ COMUNICAÇÃO eSocial                                                          │
 │     • Envio via SOAP 1.1                                                         │
@@ -814,7 +1020,7 @@ python-backend/
 │     • Tratamento de erros e ocorrências                                          │
 │                                                                                  │
 │  ✅ RETORNO S-5501                                                               │
-│     • Download automático                                                         │
+│     • Download automático via scheduler                                          │
 │     • Parser completo do XML                                                      │
 │     • Armazenamento estruturado (tributos, IRRF)                                 │
 │     • Scheduler automático (15 min)                                              │
@@ -823,10 +1029,11 @@ python-backend/
 │     • Armazenamento local (Repositorio_XML/)                                     │
 │     • Histórico de envios/retornos                                               │
 │     • Download e preview                                                          │
+│     • Status: S=Sucesso, R=Rejeitado                                             │
 │                                                                                  │
 │  ✅ INTEGRAÇÕES                                                                  │
 │     • SERPRO (CPF, CNPJ, Simples Nacional, CAEPF)                               │
-│     • MongoDB (S-2500 drafts e processos)                                        │
+│     • Certificado Digital A1                                                      │
 │     • Cálculo automático de tributos                                             │
 │                                                                                  │
 └─────────────────────────────────────────────────────────────────────────────────┘
@@ -838,17 +1045,74 @@ python-backend/
 
 | Componente | Linhas | Descrição |
 |------------|--------|-----------|
-| `main.py` | 7.073 | API FastAPI completa |
-| `xml_generator.py` | 1.084 | Geração XML S-2501 |
+| `main.py` | 7.073 | API FastAPI completa (93 endpoints) |
+| `MainForm.js` | 5.683 | Interface S-2501 (13 abas) |
+| `xml_generator.py` | 1.084 | Geração XML S-2501/S-3500 |
 | `esocial_client.py` | 917 | Cliente SOAP |
-| `models.py` | 815 | Models SQLAlchemy |
+| `models.py` | 815 | Models SQLAlchemy (~30 tabelas) |
 | `scheduler_s5501.py` | 469 | Scheduler automático |
 | `comparador_dados.py` | 411 | Comparação retificação |
 | `s5501_parser.py` | 294 | Parser retorno |
 | `xml_signer.py` | 198 | Assinatura digital |
+| `calculation_logic.py` | ~500 | Lógica cálculo tributos |
 
-**Total: ~11.261 linhas de código Python no backend S-2501**
+**Total: ~17.500+ linhas de código no sistema S-2501**
+
+---
+
+## 🔄 FLUXO COMPLETO RESUMIDO
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                         FLUXO COMPLETO DO SISTEMA                                │
+├─────────────────────────────────────────────────────────────────────────────────┤
+│                                                                                  │
+│    USUÁRIO                                                                       │
+│       │                                                                          │
+│       ▼                                                                          │
+│  ┌─────────────────────────────────────────────────────────────────────────┐    │
+│  │ 1. MainForm.js (13 abas) - Preenche dados do trabalhador/processo       │    │
+│  └─────────────────────────────────────────────────────────────────────────┘    │
+│       │                                                                          │
+│       ▼                                                                          │
+│  ┌─────────────────────────────────────────────────────────────────────────┐    │
+│  │ 2. POST /evtcontproc/ - Salva no SQLite (s2501.db)                      │    │
+│  └─────────────────────────────────────────────────────────────────────────┘    │
+│       │                                                                          │
+│       ├───── (Opcional) POST /calculate/{cpf} - Cálculo automático              │
+│       │                                                                          │
+│       ▼                                                                          │
+│  ┌─────────────────────────────────────────────────────────────────────────┐    │
+│  │ 3. POST /api/esocial/s2501/generate - Gera XML S-2501                   │    │
+│  └─────────────────────────────────────────────────────────────────────────┘    │
+│       │                                                                          │
+│       ▼                                                                          │
+│  ┌─────────────────────────────────────────────────────────────────────────┐    │
+│  │ 4. POST /api/esocial/assinar/{id} - Assina com certificado A1           │    │
+│  └─────────────────────────────────────────────────────────────────────────┘    │
+│       │                                                                          │
+│       ▼                                                                          │
+│  ┌─────────────────────────────────────────────────────────────────────────┐    │
+│  │ 5. POST /api/esocial/enviar/{id} - Envia para eSocial (SOAP)            │    │
+│  │    → Retorna protocolo (ex: 1.2.202601.123456789012345678)              │    │
+│  └─────────────────────────────────────────────────────────────────────────┘    │
+│       │                                                                          │
+│       ▼                                                                          │
+│  ┌─────────────────────────────────────────────────────────────────────────┐    │
+│  │ 6. GET /api/esocial/consultar/{id} - Consulta status                    │    │
+│  │    → cdResposta: 201 (sucesso) → nrRecibo                               │    │
+│  └─────────────────────────────────────────────────────────────────────────┘    │
+│       │                                                                          │
+│       ▼                                                                          │
+│  ┌─────────────────────────────────────────────────────────────────────────┐    │
+│  │ 7. Scheduler S-5501 (15 min) - Baixa retorno automático                 │    │
+│  │    → Armazena em RetornoS5501, RetornoS5501Tributo, RetornoS5501IRRF    │    │
+│  └─────────────────────────────────────────────────────────────────────────┘    │
+│                                                                                  │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ---
 
 *Documento gerado em 29/01/2026 - Sistema eSocial S-2501*
+*Revisado e validado contra código fonte real*
