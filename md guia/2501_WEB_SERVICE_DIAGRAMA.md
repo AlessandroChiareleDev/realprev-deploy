@@ -36,44 +36,96 @@
 │                         FLUXO DE PROCESSAMENTO S-2501                            │
 ├─────────────────────────────────────────────────────────────────────────────────┤
 │                                                                                  │
-│  1️⃣ ENTRADA DE DADOS           2️⃣ CÁLCULOS               3️⃣ GERAÇÃO XML        │
-│  ┌──────────────────┐          ┌──────────────────┐      ┌──────────────────┐   │
-│  │ Wizard S-2500    │          │ calculation_     │      │ xml_generator.py │   │
-│  │ (Steps 1-8)      │─────────▶│ logic.py         │─────▶│                  │   │
-│  │                  │          │                  │      │ generate_s2501   │   │
-│  │ • Empregador     │          │ • INSS           │      │ _xml_parcelado() │   │
-│  │ • Trabalhador    │          │ • GILRAT         │      │                  │   │
-│  │ • Processo       │          │ • Terceiros      │      └────────┬─────────┘   │
-│  │ • Contratos      │          │ • IRRF           │               │             │
-│  │ • Bases Tributos │          │ • Parcelamento   │               ▼             │
-│  └──────────────────┘          └──────────────────┘      ┌──────────────────┐   │
-│                                                          │ Repositorio_XML/ │   │
-│  4️⃣ ASSINATURA                 5️⃣ ENVIO                  │ S2501_*.xml      │   │
-│  ┌──────────────────┐          ┌──────────────────┐      └────────┬─────────┘   │
-│  │ xml_signer.py    │          │ esocial_client   │               │             │
-│  │                  │          │ .py              │◀──────────────┘             │
-│  │ XMLSigner        │─────────▶│                  │                             │
-│  │ (signxml lib)    │          │ enviar_lote()    │                             │
-│  │                  │          │ SOAP 1.1         │                             │
-│  └──────────────────┘          └────────┬─────────┘                             │
-│                                         │                                        │
-│  6️⃣ RETORNO eSocial            7️⃣ PROCESSAMENTO         8️⃣ S-5501 AUTOMÁTICO  │
-│  ┌──────────────────┐          ┌──────────────────┐      ┌──────────────────┐   │
-│  │ Protocolo        │          │ consultar_lote() │      │ scheduler_       │   │
-│  │ 1.2.YYYYMM.      │─────────▶│                  │─────▶│ s5501.py         │   │
-│  │ XXXXXXXXXXXXXXXX │          │ _parsear_        │      │                  │   │
-│  │                  │          │  resposta_       │      │ APScheduler      │   │
-│  │ cdResposta: 201  │          │  consulta()      │      │ 15 min interval  │   │
-│  └──────────────────┘          └────────┬─────────┘      └──────────────────┘   │
-│                                         │                                        │
-│                                         ▼                                        │
-│                                ┌──────────────────┐                              │
-│                                │ s5501_parser.py  │                              │
-│                                │                  │                              │
-│                                │ S5501Parser      │                              │
-│                                │ parse()          │                              │
-│                                │ get_resumo()     │                              │
-│                                └──────────────────┘                              │
+│  ⚠️ IMPORTANTE: S-2501 é um sistema INDEPENDENTE do S-2500!                     │
+│     Os dados NÃO vêm do Wizard S-2500, mas sim de tabelas próprias.             │
+│                                                                                  │
+│  1️⃣ ENTRADA DE DADOS                    2️⃣ CÁLCULOS                             │
+│  ┌────────────────────────────┐         ┌──────────────────────────────┐        │
+│  │ TABELAS SQLite (s2501.db)  │         │ calculation_logic.py         │        │
+│  │                            │────────▶│                              │        │
+│  │ • IdeEmpregador (empresas) │         │ • Cálculo INSS Segurado      │        │
+│  │ • IdeTrab (trabalhadores)  │         │ • Cálculo INSS Patronal      │        │
+│  │ • EvtContProc (processos)  │         │ • Cálculo GILRAT             │        │
+│  │ • CalcTrib (bases tributo) │         │ • Cálculo Terceiros          │        │
+│  │ • InfoCRIRRF (IRRF)        │         │   (SENAI, SESI, SEBRAE...)   │        │
+│  │ • InfoIR, InfoRRA          │         │ • Cálculo IRRF               │        │
+│  │ • parcelamento             │         │ • Parcelamento               │        │
+│  └────────────────────────────┘         └──────────────┬───────────────┘        │
+│                                                        │                         │
+│  POPULADAS VIA:                                        ▼                         │
+│  ┌────────────────────────────┐         ┌──────────────────────────────┐        │
+│  │ Endpoints API:             │         │ ResultCalc / parcelamento    │        │
+│  │ • POST /evtcontproc/       │────────▶│ (resultados salvos)          │        │
+│  │ • POST /calculate/{cpf}    │         └──────────────────────────────┘        │
+│  │ • POST /calculate-preview/ │                        │                         │
+│  │ • PUT /ideevento/{cpf}     │                        │                         │
+│  └────────────────────────────┘                        │                         │
+│                                                        ▼                         │
+│  3️⃣ GERAÇÃO XML                         4️⃣ ASSINATURA                           │
+│  ┌────────────────────────────┐         ┌──────────────────────────────┐        │
+│  │ xml_generator.py           │         │ xml_signer.py                │        │
+│  │                            │────────▶│                              │        │
+│  │ generate_s2501_xml()       │         │ XMLSigner (signxml lib)      │        │
+│  │ generate_s2501_xml_        │         │ • RSA-SHA256                 │        │
+│  │   parcelado()              │         │ • Certificado A1 (.pfx)      │        │
+│  └────────────────────────────┘         └──────────────┬───────────────┘        │
+│                                                        │                         │
+│  5️⃣ ENVIO eSocial                       6️⃣ RETORNO                              │
+│  ┌────────────────────────────┐         ┌──────────────────────────────┐        │
+│  │ esocial_client.py          │         │ Protocolo eSocial            │        │
+│  │                            │────────▶│                              │        │
+│  │ enviar_lote() - SOAP 1.1   │         │ 1.2.YYYYMM.XXXXXXXXXXXXXXXX  │        │
+│  │ consultar_lote()           │         │ cdResposta: 201              │        │
+│  └────────────────────────────┘         └──────────────┬───────────────┘        │
+│                                                        │                         │
+│  7️⃣ S-5501 AUTOMÁTICO                                  │                         │
+│  ┌────────────────────────────┐                        │                         │
+│  │ scheduler_s5501.py         │◀───────────────────────┘                         │
+│  │                            │                                                  │
+│  │ APScheduler (15 min)       │                                                  │
+│  │ s5501_parser.py            │                                                  │
+│  └────────────────────────────┘                                                  │
+│                                                                                  │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### ⚠️ DIFERENÇA ENTRE S-2500 E S-2501
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                         S-2500 vs S-2501 - SISTEMAS SEPARADOS                    │
+├─────────────────────────────────────────────────────────────────────────────────┤
+│                                                                                  │
+│  ┌────────────────────────────────┐    ┌────────────────────────────────┐       │
+│  │          S-2500                │    │          S-2501                │       │
+│  │   Processo Trabalhista         │    │   Tributos Decorrentes         │       │
+│  ├────────────────────────────────┤    ├────────────────────────────────┤       │
+│  │                                │    │                                │       │
+│  │ ENTRADA:                       │    │ ENTRADA:                       │       │
+│  │ • Wizard 8 Steps (frontend)    │    │ • Endpoints API (backend)      │       │
+│  │ • Dados do processo judicial   │    │ • Tela própria trabalhadores   │       │
+│  │                                │    │                                │       │
+│  │ BANCO:                         │    │ BANCO:                         │       │
+│  │ • MongoDB (s2500_drafts)       │    │ • SQLite (s2501.db)            │       │
+│  │                                │    │                                │       │
+│  │ CONTEÚDO:                      │    │ CONTEÚDO:                      │       │
+│  │ • ideEvento                    │    │ • ideEvento                    │       │
+│  │ • ideEmpregador                │    │ • ideEmpregador                │       │
+│  │ • ideRespInf                   │    │ • ideProc (simplificado)       │       │
+│  │ • ideProc (completo)           │    │ • ideTrab                      │       │
+│  │ • ideTrab + infoContr          │    │ • calcTrib (tributos)          │       │
+│  │ • mudCategAtiv                 │    │ • infoCRContrib                │       │
+│  │ • unicContr                    │    │ • infoCRIRRF                   │       │
+│  │ • ideEstab                     │    │ • infoIRComplem                │       │
+│  │ • infoVlr                      │    │                                │       │
+│  │                                │    │                                │       │
+│  │ SAÍDA:                         │    │ SAÍDA:                         │       │
+│  │ • XML S-2500 completo          │    │ • XML S-2501 (tributos)        │       │
+│  │ • Retorno eSocial              │    │ • Retorno S-5501               │       │
+│  └────────────────────────────────┘    └────────────────────────────────┘       │
+│                                                                                  │
+│  ⚠️ O S-2501 NÃO depende do Wizard S-2500!                                      │
+│     São sistemas com bancos de dados e fluxos completamente separados.          │
 │                                                                                  │
 └─────────────────────────────────────────────────────────────────────────────────┘
 ```
