@@ -1,5 +1,18 @@
 # ⚠️ REGRAS IMPORTANTES - BANCO DE DADOS
 
+> 📚 **Documentação Completa:** [docs/ARQUITETURA_BANCOS_DADOS.md](docs/ARQUITETURA_BANCOS_DADOS.md)
+
+---
+
+## 📊 BANCOS DO SISTEMA
+
+| Banco | Arquivo/Conexão | Sistema | Quantidade |
+|-------|-----------------|---------|------------|
+| **SQLite** | `python-backend/s2501.db` | S-2501 + Autenticação | ~30 tabelas |
+| **MongoDB** | `mongodb://localhost:27017` | S-2500 + Cache SERPRO | ~15 collections |
+
+---
+
 ## 🚫 O QUE NUNCA FAZER
 
 ### 1. NÃO MEXER NO `s2501.db`

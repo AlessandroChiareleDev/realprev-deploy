@@ -161,6 +161,8 @@ npm start
 
 ## 3. Stack Tecnológico
 
+> 📚 **Documentação Completa de Bancos:** [docs/ARQUITETURA_BANCOS_DADOS.md](../docs/ARQUITETURA_BANCOS_DADOS.md)
+
 ```
 ┌───────────────────────────────────────────────────────────────────┐
 │                        FRONTEND                                   │
@@ -177,8 +179,8 @@ npm start
 │  FastAPI 0.109.x     │  Framework API REST                       │
 │  Python 3.11.9       │  Runtime via venv local                   │
 │  Uvicorn             │  ASGI Server                              │
-│  Motor               │  MongoDB async driver                     │
-│  SQLAlchemy          │  ORM para SQLite                          │
+│  Motor               │  MongoDB async driver (S-2500)            │
+│  SQLAlchemy          │  ORM para SQLite (S-2501)                 │
 │  APScheduler         │  Tarefas agendadas (S-5501)               │
 │  Passlib + JWT       │  Autenticação                             │
 └───────────────────────────────────────────────────────────────────┘
@@ -186,11 +188,14 @@ npm start
 ┌───────────────────────────────────────────────────────────────────┐
 │                      DATABASES                                    │
 ├───────────────────────────────────────────────────────────────────┤
-│  MongoDB 8.2.4       │  Eventos S-2500, Cache SERPRO             │
-│  (Windows Service)   │  porta: localhost:27017                   │
+│  MongoDB 8.2.4       │  Sistema S-2500 (Wizard 8 Steps)          │
+│  (Windows Service)   │  Cache SERPRO (CPF, CNPJ, Simples, CAEPF) │
+│  porta: 27017        │  Empresas/Funcionários (contexto S-2500)  │
 ├───────────────────────────────────────────────────────────────────┤
-│  SQLite              │  Eventos S-2501, Usuários                 │
-│  (Arquivo local)     │  arquivo: python-backend/s2501.db         │
+│  SQLite              │  Sistema S-2501 COMPLETO (13 Abas)        │
+│  (Arquivo local)     │  Autenticação (users, login, permissões)  │
+│  s2501.db            │  Cálculos, Certificados, Retornos S-5501  │
+│                      │  Tabelas auxiliares (CNAE, FPAS, FAE...)  │
 └───────────────────────────────────────────────────────────────────┘
 ```
 
@@ -238,21 +243,63 @@ python-backend/
 └── venv/                   # Ambiente virtual Python
 ```
 
-### 4.3 Banco de Dados MongoDB
+### 4.3 Banco de Dados MongoDB (Sistema S-2500)
 
 ```
 esocial_system/              # Database principal
-├── s2500_drafts            # Rascunhos S-2500 (3 docs)
-├── esocial_events          # Eventos enviados
-├── s2500_worker_cache      # Cache trabalhadores (3 docs)
-├── serpro_cache            # Cache geral SERPRO (37 docs)
-├── serpro_cpf_cache        # Cache consultas CPF (5 docs)
-├── serpro_caepf_cache      # Cache consultas CAEPF (4 docs)
-├── serpro_simples_cache    # Cache Simples Nacional (3 docs)
-├── s2501_events            # Eventos S-2501
-├── s2501_drafts            # Rascunhos S-2501
-├── certified_companies     # Empresas certificadas
-└── users                   # Usuários do sistema
+├── esocial_events          # Eventos S-2500 enviados
+├── s2500_drafts            # Rascunhos S-2500 (Wizard 8 Steps)
+├── s2500_worker_cache      # Cache trabalhador S-2500 → S-2501 (TTL: 90 dias)
+├── companies               # Empresas (contexto S-2500)
+├── employees               # Funcionários (contexto S-2500)
+├── employee_registrations  # Registros simplificados
+├── employer_registrations  # Registros simplificados
+├── certified_companies     # Cache empresas SERPRO (TTL: 90 dias)
+├── serpro_cache            # Cache geral SERPRO
+├── serpro_cpf_cache        # Cache consultas CPF
+├── serpro_caepf_cache      # Cache consultas CAEPF
+├── serpro_simples_cache    # Cache Simples Nacional
+├── users                   # Usuários (fallback do SQLite)
+├── audit_logs              # Logs de auditoria
+└── api_credentials         # Credenciais de API
+```
+
+### 4.4 Banco de Dados SQLite (Sistema S-2501)
+
+```
+s2501.db                    # Arquivo SQLite (~30 tabelas)
+├── AUTENTICAÇÃO
+│   ├── users               # Usuários (Lobo, Xande, etc)
+│   └── user_logs           # Logs de auditoria
+├── EVENTO S-2501 (13 ABAS)
+│   ├── ide_empregadors     # Aba 1: Empregador
+│   ├── evt_cont_procs      # Aba 2: Processo
+│   ├── ide_trabs           # Aba 3: Trabalhador
+│   ├── calc_tribs          # Aba 4: Cálculos
+│   ├── info_crirfs         # Aba 5: IR
+│   ├── info_rras           # Aba 6: RRA
+│   ├── rend_isen0561s      # Aba 7: Rendimentos Isentos
+│   ├── ded_depens          # Aba 8: Deduções
+│   ├── pen_alims           # Aba 9: Pensão Alimentícia
+│   ├── info_proc_rets      # Aba 10: Proc. Não Retenção
+│   ├── info_ir_complems    # Aba 11: Dependentes
+│   ├── certificados        # Aba 12: Certificado Digital
+│   └── repos_web_service   # Aba 13: Repositório WebService
+├── CÁLCULOS
+│   ├── ResultCalc          # Resultado cálculo automático
+│   └── parcelamento        # Parcelamento tributos/IRRF
+├── RETORNO S-5501
+│   ├── retorno_s5501       # Retorno eSocial
+│   ├── retorno_s5501_tributos
+│   ├── retorno_s5501_contrib
+│   └── retorno_s5501_irrf
+└── TABELAS AUXILIARES
+    ├── cnae                # CNAE → FPAS
+    ├── fpas                # Alíquotas
+    ├── gilrat              # Graus de risco
+    ├── fae                 # Fator Acidentário
+    ├── tipo_depen          # Tipos de dependentes
+    └── tabCRPrev           # Códigos de receita (Tab 29)
 ```
 
 ---

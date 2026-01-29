@@ -1,7 +1,8 @@
 # 🔷 S-2501 Web Service - Diagrama Completo
 
 > **Análise Técnica Completa do Sistema de Tributos Decorrentes de Processo Trabalhista**  
-> Data: 29/01/2026 | Branch: `feature/repositorio-s2500`
+> Data: 29/01/2026 | Branch: `feature/repositorio-s2500`  
+> 📚 **Arquitetura de Bancos:** [docs/ARQUITETURA_BANCOS_DADOS.md](../docs/ARQUITETURA_BANCOS_DADOS.md)
 
 ---
 
