@@ -101,45 +101,61 @@ const DateInput = ({ value, onChange, style, required, placeholder = 'dd/mm/aaaa
 };
 
 // ============================================================================
-// FORMATAÇÃO DE VALORES MONETÁRIOS - PADRÃO BRASILEIRO
+// INPUT DE VALOR MONETÁRIO - PADRÃO S-2501 (centavos primeiro)
 // ============================================================================
 
-// Formata valor para exibição brasileira (1234.56 -> "1.234,56")
-const formatCurrencyBR = (value) => {
+// Formata valor para exibição: 123456 -> "1.234,56"
+const formatCurrencyDisplay = (value) => {
   if (!value && value !== 0) return '';
-  if (typeof value === 'string' && value.includes(',')) return value;
-  const num = typeof value === 'string' ? parseFloat(value.replace(',', '.')) : value;
-  if (isNaN(num)) return '';
-  return num.toLocaleString('pt-BR', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  });
+  const cleanedValue = String(value).replace(/\D/g, '');
+  if (cleanedValue.length === 0) return '';
+  
+  const paddedValue = cleanedValue.padStart(3, '0');
+  const integerPart = paddedValue.slice(0, -2);
+  const decimalPart = paddedValue.slice(-2);
+  const formattedIntegerPart = integerPart.replace(/^0+/, '') || '0';
+  const finalInteger = formattedIntegerPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return finalInteger + ',' + decimalPart;
 };
 
-// Remove formatação BR e retorna valor absoluto para API (1.234,56 -> "1234.56")
-const parseCurrencyBR = (value) => {
+// Converte exibição para API: "1.234,56" -> "1234.56"
+const currencyToApi = (value) => {
   if (!value) return '';
-  const cleaned = value.toString().replace(/\./g, '').replace(',', '.');
-  const num = parseFloat(cleaned);
-  if (isNaN(num)) return '';
-  return num.toFixed(2);
+  const cleaned = String(value).replace(/\D/g, '');
+  if (cleaned.length === 0) return '';
+  const paddedValue = cleaned.padStart(3, '0');
+  const integerPart = paddedValue.slice(0, -2).replace(/^0+/, '') || '0';
+  const decimalPart = paddedValue.slice(-2);
+  return integerPart + '.' + decimalPart;
 };
 
-// Componente de Input de Moeda com formatação BR
+// Input monetário - usuário digita centavos primeiro (padrão S-2501)
 const CurrencyInput = ({ value, onChange, placeholder = "0,00", style, ...props }) => {
-  const displayValue = formatCurrencyBR(value);
-  
-  const handleChange = (e) => {
-    let input = e.target.value.replace(/[^\d.,]/g, '');
-    const parts = input.split(',');
-    if (parts.length > 2) input = parts[0] + ',' + parts.slice(1).join('');
-    if (parts.length === 2 && parts[1].length > 2) input = parts[0] + ',' + parts[1].substring(0, 2);
-    const apiValue = parseCurrencyBR(input);
-    onChange(apiValue);
+  // Converte valor API (1234.56) para exibição (1.234,56)
+  const getDisplayValue = () => {
+    if (!value) return '';
+    // Se já está no formato de exibição (tem vírgula), retorna
+    if (String(value).includes(',')) return value;
+    // Converte de API para exibição
+    const cleaned = String(value).replace(/\D/g, '');
+    if (cleaned.length === 0) return '';
+    return formatCurrencyDisplay(cleaned);
   };
-  
-  const handleBlur = (e) => {
-    const apiValue = parseCurrencyBR(e.target.value);
+
+  const handleChange = (e) => {
+    const input = e.target.value;
+    const cleaned = input.replace(/\D/g, '');
+    
+    if (cleaned.length === 0) {
+      onChange('');
+      return;
+    }
+    
+    // Formata para exibição
+    const displayValue = formatCurrencyDisplay(cleaned);
+    // Converte para API
+    const apiValue = currencyToApi(cleaned);
+    
     onChange(apiValue);
   };
   
@@ -147,9 +163,8 @@ const CurrencyInput = ({ value, onChange, placeholder = "0,00", style, ...props 
     <input
       type="text"
       style={style}
-      value={displayValue}
+      value={formatCurrencyDisplay(String(value || '').replace(/\D/g, '') || String(value || '').replace('.', '').replace(',', ''))}
       onChange={handleChange}
-      onBlur={handleBlur}
       placeholder={placeholder}
       {...props}
     />
@@ -1148,7 +1163,7 @@ export default function Step5ContractInfo() {
                   {remuneracoes.map((rem) => (
                     <tr key={rem.id}>
                       <td style={styles.td}>{rem.dtRemun}</td>
-                      <td style={styles.td}>R$ {formatCurrencyBR(rem.vrSalFx)}</td>
+                      <td style={styles.td}>R$ {rem.vrSalFx || '0.00'}</td>
                       <td style={styles.td}>
                         {UND_SAL_FIXO_OPTIONS.find(o => o.value === rem.undSalFixo)?.label || rem.undSalFixo}
                       </td>

@@ -79,6 +79,25 @@ const ReposWebServiceS2500 = () => {
     
     // Auto-refresh
     const refreshInterval = useRef(null);
+    
+    // Modal Gerar XML S-2500
+    const [showGenerateModal, setShowGenerateModal] = useState(false);
+    const [generateCpf, setGenerateCpf] = useState('');
+    const [generateLoading, setGenerateLoading] = useState(false);
+    const [showGenerateCpfDropdown, setShowGenerateCpfDropdown] = useState(false);
+    
+    // Modal S-3500 Exclusão
+    const [showS3500Modal, setShowS3500Modal] = useState(false);
+    const [s3500FormData, setS3500FormData] = useState({
+        nr_rec_evt: '',
+        nr_proc_trab: '',
+        cpf_trab: ''
+    });
+    const [lastRecibo, setLastRecibo] = useState(null);
+    
+    // Painel de Debug de Ocorrências
+    const [showDebugPanel, setShowDebugPanel] = useState(false);
+    const [debugOcorrencia, setDebugOcorrencia] = useState(null);
 
     // Carregar lista de CPFs disponíveis
     const loadAvailableCpfs = useCallback(async () => {
@@ -325,6 +344,271 @@ const ReposWebServiceS2500 = () => {
         loadDrafts('');
     };
 
+    // ========================================
+    // DEBUG DE OCORRÊNCIAS
+    // ========================================
+    const handleOcorrenciaClick = (draft, info) => {
+        // Parsear ocorrências para detalhamento
+        const ocorrencias = info.ocorrencias || '-';
+        const parsed = parseOcorrencias(ocorrencias, draft, info);
+        setDebugOcorrencia(parsed);
+        setShowDebugPanel(true);
+    };
+
+    const parseOcorrencias = (ocorrencias, draft, info) => {
+        // Estrutura do retorno do eSocial
+        const result = {
+            raw: ocorrencias,
+            draft: draft,
+            info: info,
+            errors: [],
+            warnings: [],
+            infos: [],
+            timestamp: new Date().toISOString()
+        };
+
+        if (!ocorrencias || ocorrencias === '-') {
+            result.infos.push({
+                codigo: '000',
+                tipo: 'info',
+                mensagem: 'Nenhuma ocorrência registrada para este evento.',
+                descricao: 'O evento ainda não foi processado pelo eSocial ou não houve retorno.',
+                solucao: 'Aguarde o processamento ou verifique se o evento foi enviado corretamente.'
+            });
+            return result;
+        }
+
+        // Tentar parsear como array de ocorrências
+        if (Array.isArray(ocorrencias)) {
+            ocorrencias.forEach(oc => {
+                const item = parseOcorrenciaItem(oc);
+                if (item.tipo === 'erro') result.errors.push(item);
+                else if (item.tipo === 'aviso') result.warnings.push(item);
+                else result.infos.push(item);
+            });
+        } else if (typeof ocorrencias === 'string') {
+            // Se for string, tentar extrair códigos de erro
+            const item = parseOcorrenciaItem(ocorrencias);
+            
+            if (ocorrencias.toLowerCase().includes('erro') || ocorrencias.toLowerCase().includes('rejeit')) {
+                result.errors.push(item);
+            } else if (ocorrencias.toLowerCase().includes('aviso') || ocorrencias.toLowerCase().includes('atenção')) {
+                result.warnings.push(item);
+            } else {
+                result.infos.push(item);
+            }
+        }
+
+        return result;
+    };
+
+    const parseOcorrenciaItem = (oc) => {
+        const ocString = typeof oc === 'string' ? oc : JSON.stringify(oc);
+        
+        // Catálogo de códigos de erro conhecidos do eSocial
+        const catalogoErros = {
+            '201': { desc: 'Registro já existe na base', solucao: 'Verifique se o evento já foi enviado anteriormente. Use retificação se necessário.' },
+            '202': { desc: 'Dados obrigatórios não preenchidos', solucao: 'Revise o XML e preencha todos os campos obrigatórios marcados.' },
+            '301': { desc: 'CPF inválido ou não encontrado', solucao: 'Verifique se o CPF está correto e se o trabalhador está cadastrado no eSocial.' },
+            '302': { desc: 'CNPJ inválido', solucao: 'Verifique se o CNPJ do empregador está correto.' },
+            '401': { desc: 'Processo trabalhista não localizado', solucao: 'Confirme o número do processo no sistema judiciário.' },
+            '402': { desc: 'Data de sentença inválida', solucao: 'A data da sentença deve ser anterior à data de envio do evento.' },
+            '501': { desc: 'Categoria do trabalhador incompatível', solucao: 'Verifique se o código de categoria está correto para o tipo de contrato.' },
+            '601': { desc: 'Período de apuração inconsistente', solucao: 'Os períodos informados devem ser válidos e consecutivos.' },
+            '701': { desc: 'Certificado digital inválido ou expirado', solucao: 'Renove ou importe um certificado digital válido.' },
+            '801': { desc: 'Ambiente incorreto', solucao: 'Verifique se está enviando para o ambiente correto (produção/homologação).' },
+        };
+
+        // Extrair código
+        const codigoMatch = ocString.match(/(\d{3,4})/);
+        const codigo = codigoMatch ? codigoMatch[1] : '999';
+        
+        // Determinar tipo
+        let tipo = 'info';
+        if (ocString.toLowerCase().includes('erro') || ocString.toLowerCase().includes('rejeit') || ocString.toLowerCase().includes('inválid')) {
+            tipo = 'erro';
+        } else if (ocString.toLowerCase().includes('aviso') || ocString.toLowerCase().includes('atenção')) {
+            tipo = 'aviso';
+        }
+
+        const catalogInfo = catalogoErros[codigo] || { desc: 'Código não catalogado', solucao: 'Consulte a documentação do eSocial para mais informações.' };
+
+        return {
+            codigo,
+            tipo,
+            mensagem: ocString.substring(0, 200),
+            descricao: catalogInfo.desc,
+            solucao: catalogInfo.solucao,
+            raw: ocString
+        };
+    };
+
+    // ========================================
+    // GERAR XML S-2500
+    // ========================================
+    const handleOpenGenerateModal = () => {
+        setGenerateCpf('');
+        setShowGenerateModal(true);
+    };
+
+    const handleGenerateXml = async () => {
+        if (!generateCpf) {
+            alert('⚠️ Por favor, selecione um CPF para gerar o XML.');
+            return;
+        }
+
+        setGenerateLoading(true);
+        try {
+            const token = localStorage.getItem('access_token');
+            const cpfClean = generateCpf.replace(/\D/g, '');
+
+            // Buscar drafts do CPF
+            const response = await axios.get('http://localhost:8001/api/s2500/drafts', {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+
+            const allDrafts = response.data.drafts || response.data || [];
+            const draft = allDrafts.find(d => {
+                const draftCpf = d.formData?.ideTrab?.cpfTrab || d.cpfTrab || '';
+                return draftCpf.replace(/\D/g, '') === cpfClean;
+            });
+
+            if (!draft) {
+                alert('❌ Nenhum rascunho encontrado para este CPF.\n\nCrie um novo evento S-2500 no Wizard primeiro.');
+                return;
+            }
+
+            // Gerar XML via endpoint
+            const generateResponse = await axios.post(
+                `http://localhost:8001/api/s2500/generate/${draft._id || draft.id}`,
+                {},
+                { headers: { Authorization: `Bearer ${token}` } }
+            );
+
+            if (generateResponse.data) {
+                const data = generateResponse.data;
+                alert(`✅ XML S-2500 gerado com sucesso!\n\nEvento ID: ${data.evento_id || 'N/A'}\nTrabalhador: ${draft.formData?.ideTrab?.nmTrab || cpfClean}\nProcesso: ${draft.formData?.infoProcesso?.nrProcTrab || 'N/A'}`);
+                setShowGenerateModal(false);
+                loadDrafts();
+            }
+        } catch (err) {
+            console.error('Erro ao gerar XML:', err);
+            alert('❌ Erro ao gerar XML: ' + (err.response?.data?.detail || err.message));
+        } finally {
+            setGenerateLoading(false);
+        }
+    };
+
+    // ========================================
+    // S-3500 - EXCLUSÃO DE EVENTOS
+    // ========================================
+    const handleOpenS3500Modal = () => {
+        setS3500FormData({
+            nr_rec_evt: '',
+            nr_proc_trab: '',
+            cpf_trab: ''
+        });
+        setLastRecibo(null);
+        setShowS3500Modal(true);
+    };
+
+    const handleS3500FormChange = (e) => {
+        const { name, value } = e.target;
+        setS3500FormData(prev => ({ ...prev, [name]: value }));
+    };
+
+    const handleBuscarUltimoRecibo = async () => {
+        const cpf = s3500FormData.cpf_trab.replace(/\D/g, '');
+        
+        if (!cpf) {
+            alert('Por favor, informe o CPF do trabalhador.');
+            return;
+        }
+        
+        setActionLoading('buscar-recibo');
+        try {
+            const token = localStorage.getItem('access_token');
+            
+            const response = await axios.get('http://localhost:8001/api/s2500/drafts', {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            
+            const allDrafts = response.data.drafts || response.data || [];
+            
+            // Filtrar por CPF e status enviado com recibo
+            const registrosComRecibo = allDrafts.filter(d => {
+                const draftCpf = d.formData?.ideTrab?.cpfTrab || '';
+                return draftCpf.includes(cpf) && 
+                       (d.status === 'sent' || d.status === 'processed') && 
+                       d.nrRecArqBase;
+            });
+            
+            if (registrosComRecibo.length === 0) {
+                alert('Nenhum registro enviado com recibo encontrado para este CPF.');
+                return;
+            }
+            
+            // Ordenar por data (mais recente primeiro)
+            registrosComRecibo.sort((a, b) => {
+                const dateA = new Date(a.updatedAt || a.createdAt);
+                const dateB = new Date(b.updatedAt || b.createdAt);
+                return dateB - dateA;
+            });
+            
+            const ultimoRegistro = registrosComRecibo[0];
+            
+            setLastRecibo(ultimoRegistro);
+            setS3500FormData(prev => ({
+                ...prev,
+                nr_rec_evt: ultimoRegistro.nrRecArqBase,
+                nr_proc_trab: ultimoRegistro.formData?.infoProcesso?.nrProcTrab || ''
+            }));
+            
+            alert(`✅ Último recibo encontrado!\n\nRecibo: ${ultimoRegistro.nrRecArqBase}\nProcesso: ${ultimoRegistro.formData?.infoProcesso?.nrProcTrab || 'N/A'}`);
+            
+        } catch (err) {
+            alert('❌ Erro ao buscar último recibo: ' + (err.response?.data?.detail || err.message));
+        } finally {
+            setActionLoading(null);
+        }
+    };
+
+    const handleS3500Submit = async (e) => {
+        e.preventDefault();
+        
+        if (!s3500FormData.nr_rec_evt) {
+            alert('⚠️ Número do recibo é obrigatório para exclusão.');
+            return;
+        }
+        
+        setActionLoading('s3500-submit');
+        
+        try {
+            const token = localStorage.getItem('access_token');
+            const formDataToSend = new FormData();
+            
+            formDataToSend.append('tp_evento', 'S-2500');
+            formDataToSend.append('nr_rec_evt', s3500FormData.nr_rec_evt);
+            formDataToSend.append('nr_proc_trab', s3500FormData.nr_proc_trab);
+            
+            if (s3500FormData.cpf_trab) {
+                formDataToSend.append('cpf_trab', s3500FormData.cpf_trab.replace(/\D/g, ''));
+            }
+
+            const response = await axios.post('http://localhost:8001/api/esocial/s3500/generate', formDataToSend, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            
+            alert(`✅ XML S-3500 (Exclusão) gerado com sucesso!\n\nEvento ID: ${response.data.evento_id || 'N/A'}\nRecibo excluído: ${s3500FormData.nr_rec_evt}\nProcesso: ${s3500FormData.nr_proc_trab}`);
+            setShowS3500Modal(false);
+            loadDrafts();
+        } catch (err) {
+            alert('❌ Erro ao gerar XML S-3500: ' + (err.response?.data?.detail || err.message));
+        } finally {
+            setActionLoading(null);
+        }
+    };
+
     return (
         <div className="form-container">
             <h2 className="form-title">📡 Repositório WebService - S-2500</h2>
@@ -432,7 +716,30 @@ const ReposWebServiceS2500 = () => {
                 </div>
                 <button onClick={handleFilter} className="gradient-button" style={{ fontSize: '14px' }}>🔍 Buscar</button>
                 <button onClick={handleClearFilter} className="gradient-button" style={{ fontSize: '14px' }}>✖️ Limpar</button>
-                <div style={{ marginLeft: 'auto', fontSize: '13px', color: '#666' }}>
+                <button 
+                    onClick={handleOpenGenerateModal} 
+                    className="gradient-button" 
+                    style={{ 
+                        marginLeft: 'auto', 
+                        background: 'linear-gradient(135deg, #2196F3 0%, #1976D2 100%)',
+                        fontSize: '14px'
+                    }}
+                    disabled={loading}
+                >
+                    {loading ? '⏳ Carregando...' : '📄 Gerar XML S-2500'}
+                </button>
+                <button 
+                    onClick={handleOpenS3500Modal} 
+                    className="gradient-button" 
+                    style={{ 
+                        background: 'linear-gradient(135deg, #FF5722 0%, #E64A19 100%)',
+                        fontSize: '14px'
+                    }}
+                    disabled={loading}
+                >
+                    {loading ? '⏳ Carregando...' : '🗑️ Gerar XML S-3500'}
+                </button>
+                <div style={{ fontSize: '13px', color: '#666' }}>
                     📊 Total: <strong>{drafts.length}</strong> registros
                 </div>
             </div>
@@ -524,8 +831,21 @@ const ReposWebServiceS2500 = () => {
                                                 {statusCode}
                                             </span>
                                         </td>
-                                        <td style={{ maxWidth: '150px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', padding: '8px', fontSize: '11px' }} title={info.ocorrencias}>
-                                            {info.ocorrencias}
+                                        <td style={{ maxWidth: '150px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', padding: '8px', fontSize: '11px' }} title="Clique para ver detalhes">
+                                            <span 
+                                                onClick={() => handleOcorrenciaClick(draft, info)}
+                                                style={{ 
+                                                    cursor: 'pointer', 
+                                                    color: info.ocorrencias && info.ocorrencias !== '-' ? '#1976D2' : '#999',
+                                                    textDecoration: info.ocorrencias && info.ocorrencias !== '-' ? 'underline' : 'none',
+                                                    display: 'inline-block',
+                                                    maxWidth: '140px',
+                                                    overflow: 'hidden',
+                                                    textOverflow: 'ellipsis'
+                                                }}
+                                            >
+                                                {info.ocorrencias || '-'}
+                                            </span>
                                         </td>
                                         <td style={{ textAlign: 'center', padding: '8px' }}>
                                             {info.hasXml ? (
@@ -634,6 +954,257 @@ const ReposWebServiceS2500 = () => {
                         >
                             Próximo ▶
                         </button>
+                    </div>
+                </div>
+            )}
+
+            {/* Painel de Debug de Ocorrências */}
+            {showDebugPanel && debugOcorrencia && (
+                <div style={{
+                    marginTop: '20px',
+                    border: '2px solid #1976D2',
+                    borderRadius: '12px',
+                    overflow: 'hidden',
+                    boxShadow: '0 4px 20px rgba(25, 118, 210, 0.2)'
+                }}>
+                    {/* Header */}
+                    <div style={{
+                        background: 'linear-gradient(135deg, #1976D2 0%, #1565C0 100%)',
+                        color: 'white',
+                        padding: '16px 20px',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center'
+                    }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <span style={{ fontSize: '24px' }}>🔍</span>
+                            <div>
+                                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '600' }}>
+                                    Debug de Ocorrências - S-2500
+                                </h3>
+                                <span style={{ fontSize: '12px', opacity: 0.9 }}>
+                                    {debugOcorrencia.info?.nmTrab || 'Evento'} • CPF: {formatCPF(debugOcorrencia.info?.cpfTrab)}
+                                </span>
+                            </div>
+                        </div>
+                        <button 
+                            onClick={() => setShowDebugPanel(false)}
+                            style={{
+                                background: 'rgba(255,255,255,0.2)',
+                                border: 'none',
+                                borderRadius: '50%',
+                                width: '32px',
+                                height: '32px',
+                                cursor: 'pointer',
+                                color: 'white',
+                                fontSize: '16px'
+                            }}
+                        >
+                            ✕
+                        </button>
+                    </div>
+
+                    {/* Body */}
+                    <div style={{ padding: '20px', backgroundColor: '#fafafa' }}>
+                        {/* Info do Evento */}
+                        <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                            gap: '16px',
+                            marginBottom: '20px'
+                        }}>
+                            <div style={{ background: 'white', padding: '12px', borderRadius: '8px', border: '1px solid #e0e0e0' }}>
+                                <div style={{ fontSize: '11px', color: '#666', marginBottom: '4px' }}>📋 ID do Registro</div>
+                                <div style={{ fontSize: '13px', fontWeight: '600', fontFamily: 'monospace' }}>
+                                    {debugOcorrencia.info?.id?.slice(-12) || '-'}
+                                </div>
+                            </div>
+                            <div style={{ background: 'white', padding: '12px', borderRadius: '8px', border: '1px solid #e0e0e0' }}>
+                                <div style={{ fontSize: '11px', color: '#666', marginBottom: '4px' }}>⚖️ Processo</div>
+                                <div style={{ fontSize: '13px', fontWeight: '600' }}>
+                                    {debugOcorrencia.info?.nrProcTrab || '-'}
+                                </div>
+                            </div>
+                            <div style={{ background: 'white', padding: '12px', borderRadius: '8px', border: '1px solid #e0e0e0' }}>
+                                <div style={{ fontSize: '11px', color: '#666', marginBottom: '4px' }}>📊 Status</div>
+                                <div style={{ fontSize: '13px', fontWeight: '600' }}>
+                                    {debugOcorrencia.info?.status?.toUpperCase() || '-'}
+                                </div>
+                            </div>
+                            <div style={{ background: 'white', padding: '12px', borderRadius: '8px', border: '1px solid #e0e0e0' }}>
+                                <div style={{ fontSize: '11px', color: '#666', marginBottom: '4px' }}>🧾 Recibo</div>
+                                <div style={{ fontSize: '13px', fontWeight: '600', fontFamily: 'monospace' }}>
+                                    {debugOcorrencia.info?.recibo || '-'}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Ocorrência Raw */}
+                        <div style={{
+                            background: '#263238',
+                            color: '#e0e0e0',
+                            padding: '16px',
+                            borderRadius: '8px',
+                            marginBottom: '20px',
+                            fontFamily: 'monospace',
+                            fontSize: '12px',
+                            overflowX: 'auto'
+                        }}>
+                            <div style={{ color: '#81c784', marginBottom: '8px', fontSize: '11px' }}>// Mensagem Original</div>
+                            <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                                {debugOcorrencia.raw || 'Nenhuma ocorrência'}
+                            </pre>
+                        </div>
+
+                        {/* Erros */}
+                        {debugOcorrencia.errors.length > 0 && (
+                            <div style={{ marginBottom: '16px' }}>
+                                <h4 style={{ 
+                                    margin: '0 0 12px 0', 
+                                    color: '#c62828', 
+                                    fontSize: '14px',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '8px'
+                                }}>
+                                    ❌ Erros ({debugOcorrencia.errors.length})
+                                </h4>
+                                {debugOcorrencia.errors.map((err, idx) => (
+                                    <div key={idx} style={{
+                                        background: '#ffebee',
+                                        border: '1px solid #ef9a9a',
+                                        borderRadius: '8px',
+                                        padding: '16px',
+                                        marginBottom: '8px'
+                                    }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                                            <span style={{
+                                                background: '#c62828',
+                                                color: 'white',
+                                                padding: '2px 8px',
+                                                borderRadius: '4px',
+                                                fontSize: '11px',
+                                                fontWeight: '600'
+                                            }}>
+                                                Código {err.codigo}
+                                            </span>
+                                            <span style={{ fontSize: '13px', fontWeight: '600', color: '#c62828' }}>
+                                                {err.descricao}
+                                            </span>
+                                        </div>
+                                        <div style={{ fontSize: '12px', color: '#333', marginBottom: '8px' }}>
+                                            {err.mensagem}
+                                        </div>
+                                        <div style={{
+                                            background: '#fff3e0',
+                                            padding: '10px',
+                                            borderRadius: '6px',
+                                            fontSize: '12px',
+                                            color: '#e65100'
+                                        }}>
+                                            💡 <strong>Solução:</strong> {err.solucao}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {/* Avisos */}
+                        {debugOcorrencia.warnings.length > 0 && (
+                            <div style={{ marginBottom: '16px' }}>
+                                <h4 style={{ 
+                                    margin: '0 0 12px 0', 
+                                    color: '#f57c00', 
+                                    fontSize: '14px',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '8px'
+                                }}>
+                                    ⚠️ Avisos ({debugOcorrencia.warnings.length})
+                                </h4>
+                                {debugOcorrencia.warnings.map((warn, idx) => (
+                                    <div key={idx} style={{
+                                        background: '#fff3e0',
+                                        border: '1px solid #ffcc80',
+                                        borderRadius: '8px',
+                                        padding: '16px',
+                                        marginBottom: '8px'
+                                    }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                                            <span style={{
+                                                background: '#f57c00',
+                                                color: 'white',
+                                                padding: '2px 8px',
+                                                borderRadius: '4px',
+                                                fontSize: '11px',
+                                                fontWeight: '600'
+                                            }}>
+                                                Código {warn.codigo}
+                                            </span>
+                                        </div>
+                                        <div style={{ fontSize: '12px', color: '#333' }}>
+                                            {warn.mensagem}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {/* Informações */}
+                        {debugOcorrencia.infos.length > 0 && (
+                            <div>
+                                <h4 style={{ 
+                                    margin: '0 0 12px 0', 
+                                    color: '#1976D2', 
+                                    fontSize: '14px',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '8px'
+                                }}>
+                                    ℹ️ Informações ({debugOcorrencia.infos.length})
+                                </h4>
+                                {debugOcorrencia.infos.map((info, idx) => (
+                                    <div key={idx} style={{
+                                        background: '#e3f2fd',
+                                        border: '1px solid #90caf9',
+                                        borderRadius: '8px',
+                                        padding: '16px',
+                                        marginBottom: '8px'
+                                    }}>
+                                        <div style={{ fontSize: '13px', color: '#1565c0', marginBottom: '8px' }}>
+                                            {info.mensagem}
+                                        </div>
+                                        <div style={{ fontSize: '12px', color: '#333' }}>
+                                            {info.descricao}
+                                        </div>
+                                        {info.solucao && (
+                                            <div style={{
+                                                marginTop: '8px',
+                                                padding: '8px',
+                                                background: '#e8f5e9',
+                                                borderRadius: '4px',
+                                                fontSize: '12px',
+                                                color: '#2e7d32'
+                                            }}>
+                                                💡 {info.solucao}
+                                            </div>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {/* Timestamp */}
+                        <div style={{
+                            marginTop: '16px',
+                            paddingTop: '16px',
+                            borderTop: '1px solid #e0e0e0',
+                            fontSize: '11px',
+                            color: '#999',
+                            textAlign: 'right'
+                        }}>
+                            🕐 Análise gerada em: {new Date(debugOcorrencia.timestamp).toLocaleString('pt-BR')}
+                        </div>
                     </div>
                 </div>
             )}
@@ -770,6 +1341,233 @@ const ReposWebServiceS2500 = () => {
                                 📤 Enviar para eSocial
                             </button>
                         </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Modal Gerar XML S-2500 */}
+            {showGenerateModal && (
+                <div className="repos-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setShowGenerateModal(false); }}>
+                    <div className="repos-modal">
+                        <div className="repos-modal-header">
+                            <div className="repos-modal-header-left">
+                                <div className="repos-modal-icon">📄</div>
+                                <h2 className="repos-modal-title">Gerar XML S-2500</h2>
+                            </div>
+                            <button className="repos-modal-close" onClick={() => setShowGenerateModal(false)}>✖</button>
+                        </div>
+                        <div className="repos-modal-body">
+                            <p className="repos-modal-description">
+                                Selecione o CPF do trabalhador para gerar o XML S-2500.
+                                O rascunho deve ter sido criado previamente no Wizard.
+                            </p>
+                            <div style={{ marginTop: '20px' }}>
+                                <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold' }}>👤 CPF do Trabalhador:</label>
+                                <div style={{ position: 'relative' }}>
+                                    <input
+                                        type="text"
+                                        placeholder="Digite ou selecione o CPF"
+                                        value={generateCpf}
+                                        onChange={(e) => setGenerateCpf(e.target.value)}
+                                        onFocus={() => setShowGenerateCpfDropdown(true)}
+                                        onBlur={() => setTimeout(() => setShowGenerateCpfDropdown(false), 200)}
+                                        style={{ 
+                                            width: '100%', 
+                                            padding: '12px', 
+                                            borderRadius: '6px', 
+                                            border: '1px solid #ddd',
+                                            fontSize: '16px',
+                                            boxSizing: 'border-box'
+                                        }}
+                                    />
+                                    {showGenerateCpfDropdown && availableCpfs.length > 0 && (
+                                        <div style={{
+                                            position: 'absolute',
+                                            top: '100%',
+                                            left: 0,
+                                            width: '100%',
+                                            maxHeight: '200px',
+                                            overflowY: 'auto',
+                                            backgroundColor: 'white',
+                                            border: '1px solid #ddd',
+                                            borderRadius: '4px',
+                                            boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                                            zIndex: 1000
+                                        }}>
+                                            {availableCpfs
+                                                .filter(cpf => !generateCpf || cpf.includes(generateCpf.replace(/\D/g, '')))
+                                                .slice(0, 10)
+                                                .map((cpf, idx) => (
+                                                    <div
+                                                        key={idx}
+                                                        onClick={() => {
+                                                            setGenerateCpf(formatCPF(cpf));
+                                                            setShowGenerateCpfDropdown(false);
+                                                        }}
+                                                        style={{
+                                                            padding: '12px',
+                                                            cursor: 'pointer',
+                                                            borderBottom: '1px solid #eee'
+                                                        }}
+                                                        onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f0f7ff'}
+                                                        onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'white'}
+                                                    >
+                                                        {formatCPF(cpf)}
+                                                    </div>
+                                                ))
+                                            }
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                        <div className="repos-modal-footer">
+                            <button
+                                onClick={() => setShowGenerateModal(false)}
+                                className="gradient-button"
+                                style={{ background: 'linear-gradient(135deg, #666 0%, #444 100%)' }}
+                            >
+                                Cancelar
+                            </button>
+                            <button
+                                onClick={handleGenerateXml}
+                                className="gradient-button"
+                                style={{ background: 'linear-gradient(135deg, #2196F3 0%, #1976D2 100%)' }}
+                                disabled={generateLoading || !generateCpf}
+                            >
+                                {generateLoading ? '⏳ Gerando...' : '📄 Gerar XML'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Modal S-3500 - Exclusão de Eventos */}
+            {showS3500Modal && (
+                <div className="repos-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setShowS3500Modal(false); }}>
+                    <div className="repos-modal">
+                        <div className="repos-modal-header">
+                            <div className="repos-modal-header-left">
+                                <div className="repos-modal-icon">🗑️</div>
+                                <h2 className="repos-modal-title">Gerar XML S-3500 - Exclusão</h2>
+                            </div>
+                            <button className="repos-modal-close" onClick={() => setShowS3500Modal(false)}>✖</button>
+                        </div>
+                        <form onSubmit={handleS3500Submit}>
+                            <div className="repos-modal-body">
+                                <p className="repos-modal-description">
+                                    O S-3500 é usado para excluir eventos S-2500 já enviados ao eSocial.
+                                    Informe o número do recibo do evento que deseja excluir.
+                                </p>
+                                
+                                <div style={{ marginTop: '20px' }}>
+                                    <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold' }}>👤 CPF do Trabalhador:</label>
+                                    <div style={{ display: 'flex', gap: '10px' }}>
+                                        <input
+                                            type="text"
+                                            name="cpf_trab"
+                                            placeholder="000.000.000-00"
+                                            value={s3500FormData.cpf_trab}
+                                            onChange={handleS3500FormChange}
+                                            style={{ 
+                                                flex: 1,
+                                                padding: '10px', 
+                                                borderRadius: '4px', 
+                                                border: '1px solid #ddd',
+                                                fontSize: '14px'
+                                            }}
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={handleBuscarUltimoRecibo}
+                                            className="gradient-button"
+                                            style={{ 
+                                                background: 'linear-gradient(135deg, #9C27B0 0%, #7B1FA2 100%)',
+                                                whiteSpace: 'nowrap'
+                                            }}
+                                            disabled={actionLoading === 'buscar-recibo'}
+                                        >
+                                            {actionLoading === 'buscar-recibo' ? '⏳' : '🔍 Buscar Recibo'}
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div style={{ marginTop: '15px' }}>
+                                    <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold' }}>
+                                        🧾 Número do Recibo (obrigatório):
+                                    </label>
+                                    <input
+                                        type="text"
+                                        name="nr_rec_evt"
+                                        placeholder="Número do recibo do evento"
+                                        value={s3500FormData.nr_rec_evt}
+                                        onChange={handleS3500FormChange}
+                                        required
+                                        style={{ 
+                                            width: '100%',
+                                            padding: '10px', 
+                                            borderRadius: '4px', 
+                                            border: '1px solid #ddd',
+                                            fontSize: '14px',
+                                            boxSizing: 'border-box'
+                                        }}
+                                    />
+                                </div>
+
+                                <div style={{ marginTop: '15px' }}>
+                                    <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold' }}>
+                                        ⚖️ Número do Processo Trabalhista:
+                                    </label>
+                                    <input
+                                        type="text"
+                                        name="nr_proc_trab"
+                                        placeholder="Número do processo"
+                                        value={s3500FormData.nr_proc_trab}
+                                        onChange={handleS3500FormChange}
+                                        style={{ 
+                                            width: '100%',
+                                            padding: '10px', 
+                                            borderRadius: '4px', 
+                                            border: '1px solid #ddd',
+                                            fontSize: '14px',
+                                            boxSizing: 'border-box'
+                                        }}
+                                    />
+                                </div>
+
+                                {lastRecibo && (
+                                    <div style={{ 
+                                        marginTop: '15px', 
+                                        padding: '12px', 
+                                        backgroundColor: '#e8f5e9', 
+                                        borderRadius: '6px',
+                                        border: '1px solid #c8e6c9'
+                                    }}>
+                                        <strong>✅ Último registro encontrado:</strong><br/>
+                                        Recibo: {lastRecibo.nrRecArqBase}<br/>
+                                        Trabalhador: {lastRecibo.formData?.ideTrab?.nmTrab || 'N/A'}
+                                    </div>
+                                )}
+                            </div>
+                            <div className="repos-modal-footer">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowS3500Modal(false)}
+                                    className="gradient-button"
+                                    style={{ background: 'linear-gradient(135deg, #666 0%, #444 100%)' }}
+                                >
+                                    Cancelar
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="gradient-button"
+                                    style={{ background: 'linear-gradient(135deg, #FF5722 0%, #E64A19 100%)' }}
+                                    disabled={actionLoading === 's3500-submit'}
+                                >
+                                    {actionLoading === 's3500-submit' ? '⏳ Gerando...' : '🗑️ Gerar XML S-3500'}
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             )}
