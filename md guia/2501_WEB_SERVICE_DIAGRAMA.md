@@ -31,36 +31,155 @@
 
 ## 🔄 FLUXO PRINCIPAL DO SISTEMA
 
+### 🖥️ INTERFACE DO USUÁRIO - 13 ABAS DO S-2501
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                    FORMULÁRIO S-2501 - 13 ABAS (MainForm.js)                     │
+│                              5.683 linhas de código                              │
+├─────────────────────────────────────────────────────────────────────────────────┤
+│                                                                                  │
+│  ┌─────────────────────────────────────────────────────────────────────────────┐│
+│  │ [1]Empregador [2]Processo [3]Trabalhador [4]Cálculos [5]IR [6]RRA [7]...   ││
+│  └─────────────────────────────────────────────────────────────────────────────┘│
+│                                                                                  │
+│  ABA 1️⃣ EMPREGADOR                  ABA 2️⃣ PROCESSO                            │
+│  ┌──────────────────────────┐       ┌──────────────────────────────────────────┐│
+│  │ • Tipo de Inscrição      │       │ • Tipo de Processo                       ││
+│  │   (CNPJ/CPF)             │       │ • Número do Processo Trabalhista         ││
+│  │ • Número de Inscrição    │       │ • Período de Apuração Pagamento          ││
+│  │ • Código CNAE            │       │ • Identificação Sequência Processo       ││
+│  │ • Natureza Jurídica      │       │ • Observação                             ││
+│  │ • FAE (Fator Acident.)   │       │ • Período Processo Início/Fim            ││
+│  └──────────────────────────┘       └──────────────────────────────────────────┘│
+│                                                                                  │
+│  ABA 3️⃣ TRABALHADOR                 ABA 4️⃣ CÁLCULOS DE TRIBUTOS ⭐             │
+│  ┌──────────────────────────┐       ┌──────────────────────────────────────────┐│
+│  │ • CPF do Trabalhador     │       │ 🔹 LANÇAMENTOS MANUAIS (SIM/NÃO)         ││
+│  │ • Observação             │       │ 🔹 PARCELAMENTO (SIM/NÃO)                ││
+│  │                          │       │ 🔹 GRID DE PERÍODOS:                     ││
+│  │ [Buscar CPF no SERPRO]   │       │   - Base Cálculo Mensal/13º              ││
+│  │ [Carregar Trabalhador]   │       │   - INSS Mensal/13º/Total                ││
+│  │                          │       │   - GILRAT                               ││
+│  │                          │       │   - Contribuição Patronal                ││
+│  │                          │       │   - Sal.Educação, INCRA                  ││
+│  │                          │       │   - SENAI, SESI, SEBRAE, SENAC...        ││
+│  │                          │       │   (com códigos de receita para cada)     ││
+│  │                          │       │                                          ││
+│  │                          │       │ [CALCULAR TRIBUTOS]                      ││
+│  │                          │       │ [PREVIEW CÁLCULO]                        ││
+│  └──────────────────────────┘       └──────────────────────────────────────────┘│
+│                                                                                  │
+│  ABA 5️⃣ IMPOSTO DE RENDA           ABA 6️⃣ RRA (Rend. Recebidos Acumul.)       │
+│  ┌──────────────────────────┐       ┌──────────────────────────────────────────┐│
+│  │ • Código de Receita      │       │ • Descrição RRA                          ││
+│  │ • Valor IRRF             │       │ • Quantidade de Meses RRA                ││
+│  │ • Valor IRRF 13º         │       │                                          ││
+│  │ • Rend. Tributáveis      │       │ DESPESAS PROCESSUAIS:                    ││
+│  │ • Rend. Moléstia Grave   │       │ • Valor Despesas Custas                  ││
+│  │ • Rend. Isentos 65+      │       │ • Valor Despesas Advogados               ││
+│  │ • Juros de Mora          │       │                                          ││
+│  │ • Previdência Oficial    │       │ ADVOGADOS:                               ││
+│  └──────────────────────────┘       │ • Tipo Inscrição, Número, Valor          ││
+│                                     └──────────────────────────────────────────┘│
+│                                                                                  │
+│  ABA 7️⃣ RENDIMENTOS ISENTOS        ABA 8️⃣ DEDUÇÕES                             │
+│  ┌──────────────────────────┐       ┌──────────────────────────────────────────┐│
+│  │ • Valor Diárias          │       │ • Tipo de Rendimento                     ││
+│  │ • Valor Ajuda de Custo   │       │ • CPF Dependente                         ││
+│  │ • Valor Ind. Rescisória  │       │ • Valor Dedução                          ││
+│  │ • Valor Abono Pecuniário │       │                                          ││
+│  │ • Valor Auxílio Moradia  │       │ [+ Adicionar Dedução]                    ││
+│  └──────────────────────────┘       └──────────────────────────────────────────┘│
+│                                                                                  │
+│  ABA 9️⃣ PENSÃO ALIMENTÍCIA         ABA 🔟 PROC. NÃO RETENÇÃO                   │
+│  ┌──────────────────────────┐       ┌──────────────────────────────────────────┐│
+│  │ • Tipo de Rendimento     │       │ • Tipo Processo Retenção                 ││
+│  │ • CPF Beneficiário       │       │ • Número Processo Retenção               ││
+│  │ • Valor Pensão           │       │ • Código Suspensão                       ││
+│  │                          │       │                                          ││
+│  │ [+ Adicionar Pensão]     │       │ VALORES:                                 ││
+│  │                          │       │ • Indicador Apuração                     ││
+│  │                          │       │ • Valor Não Retido                       ││
+│  │                          │       │ • Valor Depósito Judicial                ││
+│  │                          │       │ • Valor Compensação Ano Calendário       ││
+│  │                          │       │ • Valor Compensação Anos Anteriores      ││
+│  │                          │       │ • Valor Rendimento Suspenso              ││
+│  └──────────────────────────┘       └──────────────────────────────────────────┘│
+│                                                                                  │
+│  ABA 1️⃣1️⃣ DEPENDENTES              ABA 1️⃣2️⃣ CERTIFICADO DIGITAL               │
+│  ┌──────────────────────────┐       ┌──────────────────────────────────────────┐│
+│  │ • Data do Laudo (mol.gr.)│       │ 🔐 Upload certificado A1 (.pfx)          ││
+│  │                          │       │ • Visualizar certificado ativo           ││
+│  │ LISTA DE DEPENDENTES:    │       │ • Validade                               ││
+│  │ • CPF Dependente         │       │ • Status                                 ││
+│  │ • Data Nascimento        │       │                                          ││
+│  │ • Nome                   │       │ [Fazer Upload]                           ││
+│  │ • Dependente IRRF (S/N)  │       │ [Excluir Certificado]                    ││
+│  │ • Tipo Dependente        │       │                                          ││
+│  │ • Descrição              │       │                                          ││
+│  └──────────────────────────┘       └──────────────────────────────────────────┘│
+│                                                                                  │
+│  ABA 1️⃣3️⃣ REPOSITÓRIO WEBSERVICE                                               │
+│  ┌──────────────────────────────────────────────────────────────────────────────┐│
+│  │ LISTA DE ENVIOS S-2501:                                                      ││
+│  │ ┌────────┬───────────┬───────────┬──────────┬─────────┬─────────┬─────────┐ ││
+│  │ │ ID     │ CPF       │ Processo  │ Data     │ Status  │ Recibo  │ Ações   │ ││
+│  │ ├────────┼───────────┼───────────┼──────────┼─────────┼─────────┼─────────┤ ││
+│  │ │ 1      │ 808.047...│ 0000389...│ 27/01/26 │ ✅ S    │ 1.2.... │ 📥 🔍   │ ││
+│  │ │ 2      │ 838.334...│ 0000755...│ 27/01/26 │ ⏳ G    │ -       │ ✉️ 📥   │ ││
+│  │ └────────┴───────────┴───────────┴──────────┴─────────┴─────────┴─────────┘ ││
+│  │                                                                              ││
+│  │ AÇÕES DISPONÍVEIS:                                                           ││
+│  │ • 📄 Gerar XML S-2501         • ✉️ Enviar para eSocial                      ││
+│  │ • 🔏 Assinar XML              • 🔍 Consultar Protocolo                      ││
+│  │ • 📥 Baixar S-5501            • 👁️ Visualizar XML                          ││
+│  └──────────────────────────────────────────────────────────────────────────────┘│
+│                                                                                  │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### 📊 FLUXO DE PROCESSAMENTO COMPLETO
+
 ```
 ┌─────────────────────────────────────────────────────────────────────────────────┐
 │                         FLUXO DE PROCESSAMENTO S-2501                            │
 ├─────────────────────────────────────────────────────────────────────────────────┤
 │                                                                                  │
-│  ⚠️ IMPORTANTE: S-2501 é um sistema INDEPENDENTE do S-2500!                     │
-│     Os dados NÃO vêm do Wizard S-2500, mas sim de tabelas próprias.             │
+│  1️⃣ ENTRADA VIA FORMULÁRIO (13 abas)                                            │
+│  ┌──────────────────────────────────────────────────────────────────────────┐   │
+│  │ MainForm.js (5.683 linhas)                                                │   │
+│  │                                                                           │   │
+│  │ Aba 1: Empregador  ──────────▶  IdeEmpregador (SQLite)                   │   │
+│  │ Aba 2: Processo    ──────────▶  EvtContProc (SQLite)                     │   │
+│  │ Aba 3: Trabalhador ──────────▶  IdeTrab (SQLite)                         │   │
+│  │ Aba 4: Cálculos    ──────────▶  POST /calculate/{cpf} ou                 │   │
+│  │                                 POST /evtcontproc/ (lançamento manual)   │   │
+│  │                              ──────────▶  ResultCalc / CalcTrib          │   │
+│  │ Aba 5-11: IR, RRA, etc ─────▶  InfoCRIRRF, InfoIR, InfoRRA, etc         │   │
+│  │ Aba 12: Certificado ────────▶  Upload .pfx via /api/certificado/upload   │   │
+│  │ Aba 13: Repositório ────────▶  ReposWebService (histórico)               │   │
+│  └──────────────────────────────────────────────────────────────────────────┘   │
 │                                                                                  │
-│  1️⃣ ENTRADA DE DADOS                    2️⃣ CÁLCULOS                             │
-│  ┌────────────────────────────┐         ┌──────────────────────────────┐        │
-│  │ TABELAS SQLite (s2501.db)  │         │ calculation_logic.py         │        │
-│  │                            │────────▶│                              │        │
-│  │ • IdeEmpregador (empresas) │         │ • Cálculo INSS Segurado      │        │
-│  │ • IdeTrab (trabalhadores)  │         │ • Cálculo INSS Patronal      │        │
-│  │ • EvtContProc (processos)  │         │ • Cálculo GILRAT             │        │
-│  │ • CalcTrib (bases tributo) │         │ • Cálculo Terceiros          │        │
-│  │ • InfoCRIRRF (IRRF)        │         │   (SENAI, SESI, SEBRAE...)   │        │
-│  │ • InfoIR, InfoRRA          │         │ • Cálculo IRRF               │        │
-│  │ • parcelamento             │         │ • Parcelamento               │        │
-│  └────────────────────────────┘         └──────────────┬───────────────┘        │
-│                                                        │                         │
-│  POPULADAS VIA:                                        ▼                         │
-│  ┌────────────────────────────┐         ┌──────────────────────────────┐        │
-│  │ Endpoints API:             │         │ ResultCalc / parcelamento    │        │
-│  │ • POST /evtcontproc/       │────────▶│ (resultados salvos)          │        │
-│  │ • POST /calculate/{cpf}    │         └──────────────────────────────┘        │
-│  │ • POST /calculate-preview/ │                        │                         │
-│  │ • PUT /ideevento/{cpf}     │                        │                         │
-│  └────────────────────────────┘                        │                         │
-│                                                        ▼                         │
+│  2️⃣ CÁLCULO AUTOMÁTICO DE TRIBUTOS                                              │
+│  ┌──────────────────────────────────────────────────────────────────────────┐   │
+│  │ calculation_logic.py                                                      │   │
+│  │                                                                           │   │
+│  │ Busca configuração do empregador:                                         │   │
+│  │ • CNAE → FPAS → Alíquotas                                                │   │
+│  │ • FAE (Fator Acidentário de Prevenção)                                   │   │
+│  │ • Código de Terceiros                                                     │   │
+│  │                                                                           │   │
+│  │ Calcula por período:                                                      │   │
+│  │ • INSS Segurado (8%, 9%, 11%)                                            │   │
+│  │ • INSS Patronal (20%)                                                     │   │
+│  │ • GILRAT (1%, 2%, 3% × FAP)                                              │   │
+│  │ • Terceiros (SENAI, SESI, SEBRAE, etc)                                   │   │
+│  │ • Salário-Educação, INCRA                                                │   │
+│  │                                                                           │   │
+│  │ Resultado → ResultCalc / parcelamento                                     │   │
+│  └──────────────────────────────────────────────────────────────────────────┘   │
+│                                                                                  │
 │  3️⃣ GERAÇÃO XML                         4️⃣ ASSINATURA                           │
 │  ┌────────────────────────────┐         ┌──────────────────────────────┐        │
 │  │ xml_generator.py           │         │ xml_signer.py                │        │
