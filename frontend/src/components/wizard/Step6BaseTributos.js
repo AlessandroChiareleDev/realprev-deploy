@@ -9,6 +9,150 @@ import {
   isIntermitente
 } from '../../utils/s2500Options';
 
+// Helper: formata digitação como MM/AAAA
+const formatMonthInput = (value) => {
+  const digits = value.replace(/\D/g, '').slice(0, 6);
+  if (digits.length <= 2) return digits;
+  return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+};
+
+// Helper: converte MM/AAAA para AAAA-MM (ISO)
+const monthToISO = (mmyyyy) => {
+  if (!mmyyyy) return '';
+  const parts = mmyyyy.split('/');
+  if (parts.length === 2 && parts[1].length === 4) {
+    return `${parts[1]}-${parts[0]}`;
+  }
+  return mmyyyy;
+};
+
+// Helper: converte AAAA-MM (ISO) para MM/AAAA
+const isoToMonth = (iso) => {
+  if (!iso) return '';
+  if (iso.includes('/')) return iso;
+  const parts = iso.split('-');
+  if (parts.length === 2) {
+    return `${parts[1]}/${parts[0]}`;
+  }
+  return iso;
+};
+
+// ============================================================================
+// FORMATAÇÃO DE VALORES MONETÁRIOS - PADRÃO BRASILEIRO
+// ============================================================================
+
+// Formata valor para exibição brasileira (1234.56 -> "1.234,56")
+const formatCurrencyBR = (value) => {
+  if (!value && value !== 0) return '';
+  
+  // Se já está formatado (contém vírgula), retornar como está
+  if (typeof value === 'string' && value.includes(',')) return value;
+  
+  // Converter para número
+  const num = typeof value === 'string' ? parseFloat(value.replace(',', '.')) : value;
+  if (isNaN(num)) return '';
+  
+  // Formatar no padrão brasileiro
+  return num.toLocaleString('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+};
+
+// Remove formatação BR e retorna valor absoluto para API (1.234,56 -> "1234.56")
+const parseCurrencyBR = (value) => {
+  if (!value) return '';
+  
+  // Remove pontos de milhar e troca vírgula por ponto
+  const cleaned = value
+    .toString()
+    .replace(/\./g, '')     // Remove pontos (separador de milhar)
+    .replace(',', '.');     // Troca vírgula por ponto (decimal)
+  
+  const num = parseFloat(cleaned);
+  if (isNaN(num)) return '';
+  
+  return num.toFixed(2);
+};
+
+// Componente de Input de Moeda com formatação BR
+const CurrencyInput = ({ value, onChange, placeholder = "0,00", style, ...props }) => {
+  // Converte valor interno (API format) para exibição BR
+  const displayValue = formatCurrencyBR(value);
+  
+  const handleChange = (e) => {
+    let input = e.target.value;
+    
+    // Permite apenas números, vírgula e ponto
+    input = input.replace(/[^\d.,]/g, '');
+    
+    // Se o usuário está digitando, não formata ainda
+    // Apenas remove caracteres inválidos e limita casas decimais
+    const parts = input.split(',');
+    if (parts.length > 2) {
+      // Mais de uma vírgula, ignorar
+      input = parts[0] + ',' + parts.slice(1).join('');
+    }
+    if (parts.length === 2 && parts[1].length > 2) {
+      // Limita a 2 casas decimais
+      input = parts[0] + ',' + parts[1].substring(0, 2);
+    }
+    
+    // Converte para formato API e passa para o parent
+    const apiValue = parseCurrencyBR(input);
+    onChange(apiValue);
+  };
+  
+  const handleBlur = (e) => {
+    // No blur, formata corretamente
+    const apiValue = parseCurrencyBR(e.target.value);
+    onChange(apiValue);
+  };
+  
+  return (
+    <input
+      type="text"
+      style={style}
+      value={displayValue}
+      onChange={handleChange}
+      onBlur={handleBlur}
+      placeholder={placeholder}
+      {...props}
+    />
+  );
+};
+
+// Componente MonthInput com máscara MM/AAAA
+const MonthInput = ({ value, onChange, style, ...props }) => {
+  const [display, setDisplay] = useState(isoToMonth(value));
+  
+  useEffect(() => {
+    setDisplay(isoToMonth(value));
+  }, [value]);
+  
+  const handleChange = (e) => {
+    const formatted = formatMonthInput(e.target.value);
+    setDisplay(formatted);
+    if (formatted.length === 7) {
+      onChange(monthToISO(formatted));
+    } else if (formatted === '') {
+      onChange('');
+    }
+  };
+  
+  return (
+    <input
+      type="text"
+      style={style}
+      value={display}
+      onChange={handleChange}
+      placeholder="MM/AAAA"
+      maxLength={7}
+      {...props}
+    />
+  );
+};
+
 /**
  * Step 6: Bases e Tributos S-2500
  * Implementação COMPLETA conforme XSD evtProcTrab v_S_01_03_00
@@ -722,26 +866,24 @@ export default function Step6BaseTributos() {
             <label style={styles.label}>
               Competência Inicial <span style={styles.required}>*</span>
             </label>
-            <input
-              type="month"
+            <MonthInput
               style={styles.input}
               value={infoVlr.compIni || ''}
-              onChange={(e) => handleInfoVlrChange('compIni', e.target.value)}
+              onChange={(val) => handleInfoVlrChange('compIni', val)}
             />
-            <span style={styles.hint}>Mês/ano inicial do processo (AAAA-MM)</span>
+            <span style={styles.hint}>Mês/ano inicial do processo (MM/AAAA)</span>
           </div>
 
           <div style={styles.formGroup}>
             <label style={styles.label}>
               Competência Final <span style={styles.required}>*</span>
             </label>
-            <input
-              type="month"
+            <MonthInput
               style={styles.input}
               value={infoVlr.compFim || ''}
-              onChange={(e) => handleInfoVlrChange('compFim', e.target.value)}
+              onChange={(val) => handleInfoVlrChange('compFim', val)}
             />
-            <span style={styles.hint}>Mês/ano final do processo (AAAA-MM)</span>
+            <span style={styles.hint}>Mês/ano final do processo (MM/AAAA)</span>
           </div>
         </div>
 
@@ -1014,12 +1156,11 @@ export default function Step6BaseTributos() {
                       </label>
                       <div style={{ position: 'relative' }}>
                         <span style={styles.currencyPrefix}>R$</span>
-                        <input
-                          type="text"
+                        <CurrencyInput
                           style={styles.inputCurrency}
                           value={currentPeriod.baseCalculo?.vrBcCpMensal || ''}
-                          onChange={(e) => updatePeriodField(currentPeriodIndex, 'vrBcCpMensal', e.target.value)}
-                          placeholder="0.00"
+                          onChange={(val) => updatePeriodField(currentPeriodIndex, 'vrBcCpMensal', val)}
+                          placeholder="0,00"
                         />
                       </div>
                     </div>
@@ -1029,12 +1170,11 @@ export default function Step6BaseTributos() {
                       </label>
                       <div style={{ position: 'relative' }}>
                         <span style={styles.currencyPrefix}>R$</span>
-                        <input
-                          type="text"
+                        <CurrencyInput
                           style={styles.inputCurrency}
                           value={currentPeriod.baseCalculo?.vrBcCp13 || ''}
-                          onChange={(e) => updatePeriodField(currentPeriodIndex, 'vrBcCp13', e.target.value)}
-                          placeholder="0.00"
+                          onChange={(val) => updatePeriodField(currentPeriodIndex, 'vrBcCp13', val)}
+                          placeholder="0,00"
                         />
                       </div>
                     </div>
@@ -1081,12 +1221,11 @@ export default function Step6BaseTributos() {
                             <label style={styles.label}>BC FGTS - Processo Trabalhista</label>
                             <div style={{ position: 'relative' }}>
                               <span style={styles.currencyPrefix}>R$</span>
-                              <input
-                                type="text"
+                              <CurrencyInput
                                 style={styles.inputCurrency}
                                 value={currentPeriod.infoFGTS?.vrBcFGTSProcTrab || ''}
-                                onChange={(e) => updatePeriodFgtsField(currentPeriodIndex, 'vrBcFGTSProcTrab', e.target.value)}
-                                placeholder="0.00"
+                                onChange={(val) => updatePeriodFgtsField(currentPeriodIndex, 'vrBcFGTSProcTrab', val)}
+                                placeholder="0,00"
                               />
                             </div>
                             <span style={styles.hint}>FGTS ainda não declarado</span>
@@ -1095,12 +1234,11 @@ export default function Step6BaseTributos() {
                             <label style={styles.label}>BC FGTS - Declarado em SEFIP</label>
                             <div style={{ position: 'relative' }}>
                               <span style={styles.currencyPrefix}>R$</span>
-                              <input
-                                type="text"
+                              <CurrencyInput
                                 style={styles.inputCurrency}
                                 value={currentPeriod.infoFGTS?.vrBcFGTSSefip || ''}
-                                onChange={(e) => updatePeriodFgtsField(currentPeriodIndex, 'vrBcFGTSSefip', e.target.value)}
-                                placeholder="0.00"
+                                onChange={(val) => updatePeriodFgtsField(currentPeriodIndex, 'vrBcFGTSSefip', val)}
+                                placeholder="0,00"
                               />
                             </div>
                             <span style={styles.hint}>Declarado em SEFIP, não recolhido</span>
@@ -1109,12 +1247,11 @@ export default function Step6BaseTributos() {
                             <label style={styles.label}>BC FGTS - Declarado Anteriormente</label>
                             <div style={{ position: 'relative' }}>
                               <span style={styles.currencyPrefix}>R$</span>
-                              <input
-                                type="text"
+                              <CurrencyInput
                                 style={styles.inputCurrency}
                                 value={currentPeriod.infoFGTS?.vrBcFGTSDecAnt || ''}
-                                onChange={(e) => updatePeriodFgtsField(currentPeriodIndex, 'vrBcFGTSDecAnt', e.target.value)}
-                                placeholder="0.00"
+                                onChange={(val) => updatePeriodFgtsField(currentPeriodIndex, 'vrBcFGTSDecAnt', val)}
+                                placeholder="0,00"
                               />
                             </div>
                             <span style={styles.hint}>Declarado no eSocial, não recolhido</span>
@@ -1169,12 +1306,11 @@ export default function Step6BaseTributos() {
                               </label>
                               <div style={{ position: 'relative' }}>
                                 <span style={styles.currencyPrefix}>R$</span>
-                                <input
-                                  type="text"
+                                <CurrencyInput
                                   style={styles.inputCurrency}
                                   value={currentPeriod.baseMudCateg?.vrBcCPrev || ''}
-                                  onChange={(e) => updateBaseMudCategField(currentPeriodIndex, 'vrBcCPrev', e.target.value)}
-                                  placeholder="0.00"
+                                  onChange={(val) => updateBaseMudCategField(currentPeriodIndex, 'vrBcCPrev', val)}
+                                  placeholder="0,00"
                                 />
                               </div>
                               <span style={styles.hint}>Valor BC declarado em GFIP para a categoria anterior</span>

@@ -4,6 +4,66 @@ import axios from 'axios';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
 
+// Helper: formata digitação como dd/mm/aaaa
+const formatDateInput = (value) => {
+  const digits = value.replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+};
+
+// Helper: converte dd/mm/aaaa para yyyy-mm-dd (ISO)
+const dateToISO = (ddmmyyyy) => {
+  if (!ddmmyyyy) return '';
+  const parts = ddmmyyyy.split('/');
+  if (parts.length === 3 && parts[2].length === 4) {
+    return `${parts[2]}-${parts[1]}-${parts[0]}`;
+  }
+  return ddmmyyyy;
+};
+
+// Helper: converte yyyy-mm-dd (ISO) para dd/mm/aaaa
+const isoToDate = (iso) => {
+  if (!iso) return '';
+  if (iso.includes('/')) return iso;
+  const parts = iso.split('-');
+  if (parts.length === 3) {
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+  return iso;
+};
+
+// Componente DateInput com máscara dd/mm/aaaa
+const DateInput = ({ value, onChange, style, ...props }) => {
+  const [display, setDisplay] = useState(isoToDate(value));
+  
+  useEffect(() => {
+    setDisplay(isoToDate(value));
+  }, [value]);
+  
+  const handleChange = (e) => {
+    const formatted = formatDateInput(e.target.value);
+    setDisplay(formatted);
+    if (formatted.length === 10) {
+      onChange(dateToISO(formatted));
+    } else if (formatted === '') {
+      onChange('');
+    }
+  };
+  
+  return (
+    <input
+      type="text"
+      style={style}
+      value={display}
+      onChange={handleChange}
+      placeholder="dd/mm/aaaa"
+      maxLength={10}
+      {...props}
+    />
+  );
+};
+
 /**
  * Step 4: Informações do Trabalhador S-2500
  */
@@ -293,11 +353,10 @@ export default function Step4WorkerInfo() {
             <label style={styles.label}>
               Data de Nascimento <span style={styles.required}>*</span>
             </label>
-            <input
-              type="date"
+            <DateInput
               style={styles.input}
               value={data.dtNascto || ''}
-              onChange={(e) => updateFormData('ideTrab', { ...data, dtNascto: e.target.value })}
+              onChange={(val) => updateFormData('ideTrab', { ...data, dtNascto: val })}
               required
             />
           </div>

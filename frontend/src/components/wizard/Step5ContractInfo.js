@@ -27,6 +27,136 @@ import {
 } from '../../utils/s2500Options';
 
 /**
+ * Formata entrada de data como dd/mm/aaaa
+ * Aceita apenas números e insere barras automaticamente
+ */
+const formatDateInput = (value) => {
+  // Remove tudo que não é número
+  const digits = value.replace(/\D/g, '').slice(0, 8);
+  
+  // Aplica máscara dd/mm/aaaa
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+};
+
+/**
+ * Converte dd/mm/aaaa para yyyy-mm-dd (formato ISO para envio)
+ */
+const dateToISO = (dateStr) => {
+  if (!dateStr) return '';
+  const digits = dateStr.replace(/\D/g, '');
+  if (digits.length !== 8) return dateStr; // Retorna como está se incompleto
+  const dd = digits.slice(0, 2);
+  const mm = digits.slice(2, 4);
+  const yyyy = digits.slice(4, 8);
+  return `${yyyy}-${mm}-${dd}`;
+};
+
+/**
+ * Converte yyyy-mm-dd (ISO) para dd/mm/aaaa (exibição)
+ */
+const isoToDate = (isoStr) => {
+  if (!isoStr) return '';
+  // Se já está no formato dd/mm/aaaa, retorna
+  if (isoStr.includes('/')) return isoStr;
+  // Se está no formato ISO yyyy-mm-dd
+  const parts = isoStr.split('-');
+  if (parts.length === 3) {
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+  return isoStr;
+};
+
+/**
+ * Componente de input de data com máscara dd/mm/aaaa
+ */
+const DateInput = ({ value, onChange, style, required, placeholder = 'dd/mm/aaaa', ...props }) => {
+  const displayValue = isoToDate(value);
+  
+  const handleChange = (e) => {
+    const formatted = formatDateInput(e.target.value);
+    // Converte para ISO quando completo (8 dígitos)
+    const digits = formatted.replace(/\D/g, '');
+    if (digits.length === 8) {
+      onChange(dateToISO(formatted));
+    } else {
+      // Mantém o formato de exibição enquanto digita
+      onChange(formatted);
+    }
+  };
+
+  return (
+    <input
+      type="text"
+      style={style}
+      value={displayValue}
+      onChange={handleChange}
+      placeholder={placeholder}
+      maxLength={10}
+      required={required}
+      {...props}
+    />
+  );
+};
+
+// ============================================================================
+// FORMATAÇÃO DE VALORES MONETÁRIOS - PADRÃO BRASILEIRO
+// ============================================================================
+
+// Formata valor para exibição brasileira (1234.56 -> "1.234,56")
+const formatCurrencyBR = (value) => {
+  if (!value && value !== 0) return '';
+  if (typeof value === 'string' && value.includes(',')) return value;
+  const num = typeof value === 'string' ? parseFloat(value.replace(',', '.')) : value;
+  if (isNaN(num)) return '';
+  return num.toLocaleString('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+};
+
+// Remove formatação BR e retorna valor absoluto para API (1.234,56 -> "1234.56")
+const parseCurrencyBR = (value) => {
+  if (!value) return '';
+  const cleaned = value.toString().replace(/\./g, '').replace(',', '.');
+  const num = parseFloat(cleaned);
+  if (isNaN(num)) return '';
+  return num.toFixed(2);
+};
+
+// Componente de Input de Moeda com formatação BR
+const CurrencyInput = ({ value, onChange, placeholder = "0,00", style, ...props }) => {
+  const displayValue = formatCurrencyBR(value);
+  
+  const handleChange = (e) => {
+    let input = e.target.value.replace(/[^\d.,]/g, '');
+    const parts = input.split(',');
+    if (parts.length > 2) input = parts[0] + ',' + parts.slice(1).join('');
+    if (parts.length === 2 && parts[1].length > 2) input = parts[0] + ',' + parts[1].substring(0, 2);
+    const apiValue = parseCurrencyBR(input);
+    onChange(apiValue);
+  };
+  
+  const handleBlur = (e) => {
+    const apiValue = parseCurrencyBR(e.target.value);
+    onChange(apiValue);
+  };
+  
+  return (
+    <input
+      type="text"
+      style={style}
+      value={displayValue}
+      onChange={handleChange}
+      onBlur={handleBlur}
+      placeholder={placeholder}
+      {...props}
+    />
+  );
+};
+
+/**
  * Step 5: Informações do Contrato de Trabalho S-2500
  * Implementação COMPLETA conforme XSD evtProcTrab v_S_01_03_00
  */
@@ -533,11 +663,10 @@ export default function Step5ContractInfo() {
               <label style={styles.label}>
                 Data de Admissão Original <span style={styles.required}>*</span>
               </label>
-              <input
-                type="date"
+              <DateInput
                 style={styles.input}
                 value={data.dtAdmOrig || ''}
-                onChange={(e) => handleChange('dtAdmOrig', e.target.value)}
+                onChange={(val) => handleChange('dtAdmOrig', val)}
                 required
               />
               <span style={styles.hint}>Data de admissão ANTES da alteração judicial</span>
@@ -550,11 +679,10 @@ export default function Step5ContractInfo() {
               <label style={styles.label}>
                 Data de Admissão Original
               </label>
-              <input
-                type="date"
+              <DateInput
                 style={styles.input}
                 value={data.dtAdmOrig || ''}
-                onChange={(e) => handleChange('dtAdmOrig', e.target.value)}
+                onChange={(val) => handleChange('dtAdmOrig', val)}
               />
               <span style={styles.hint}>Data de admissão original no empregador</span>
             </div>
@@ -582,11 +710,10 @@ export default function Step5ContractInfo() {
             <label style={styles.label}>
               Data de Início das Verbas
             </label>
-            <input
-              type="date"
+            <DateInput
               style={styles.input}
               value={data.dtInicio || ''}
-              onChange={(e) => handleChange('dtInicio', e.target.value)}
+              onChange={(val) => handleChange('dtInicio', val)}
             />
             <span style={styles.hint}>Data inicial do período de apuração das verbas</span>
           </div>
@@ -897,11 +1024,10 @@ export default function Step5ContractInfo() {
               <label style={styles.label}>
                 Data de Admissão <span style={styles.required}>*</span>
               </label>
-              <input
-                type="date"
+              <DateInput
                 style={styles.input}
                 value={infoVinc.dtAdm || ''}
-                onChange={(e) => handleInfoVincChange('dtAdm', e.target.value)}
+                onChange={(val) => handleInfoVincChange('dtAdm', val)}
               />
             </div>
 
@@ -945,11 +1071,10 @@ export default function Step5ContractInfo() {
               {duracao.tpContr === '2' && (
                 <div style={styles.formGroup}>
                   <label style={styles.label}>Data Término</label>
-                  <input
-                    type="date"
+                  <DateInput
                     style={styles.input}
                     value={duracao.dtTerm || ''}
-                    onChange={(e) => handleDuracaoChange('dtTerm', e.target.value)}
+                    onChange={(val) => handleDuracaoChange('dtTerm', val)}
                   />
                 </div>
               )}
@@ -1023,7 +1148,7 @@ export default function Step5ContractInfo() {
                   {remuneracoes.map((rem) => (
                     <tr key={rem.id}>
                       <td style={styles.td}>{rem.dtRemun}</td>
-                      <td style={styles.td}>R$ {rem.vrSalFx}</td>
+                      <td style={styles.td}>R$ {formatCurrencyBR(rem.vrSalFx)}</td>
                       <td style={styles.td}>
                         {UND_SAL_FIXO_OPTIONS.find(o => o.value === rem.undSalFixo)?.label || rem.undSalFixo}
                       </td>
@@ -1062,11 +1187,10 @@ export default function Step5ContractInfo() {
               <label style={styles.label}>
                 Data de Desligamento <span style={styles.required}>*</span>
               </label>
-              <input
-                type="date"
+              <DateInput
                 style={styles.input}
                 value={infoDeslig.dtDeslig || ''}
-                onChange={(e) => handleInfoDesligChange('dtDeslig', e.target.value)}
+                onChange={(val) => handleInfoDesligChange('dtDeslig', val)}
               />
             </div>
 
@@ -1114,11 +1238,10 @@ export default function Step5ContractInfo() {
           <div style={{ ...styles.grid, marginTop: '20px' }}>
             <div style={styles.formGroup}>
               <label style={styles.label}>Data Projetada Término API</label>
-              <input
-                type="date"
+              <DateInput
                 style={styles.input}
                 value={infoDeslig.dtProjFimAPI || ''}
-                onChange={(e) => handleInfoDesligChange('dtProjFimAPI', e.target.value)}
+                onChange={(val) => handleInfoDesligChange('dtProjFimAPI', val)}
               />
               <span style={styles.hint}>Data projetada para término do aviso prévio indenizado</span>
             </div>
@@ -1163,12 +1286,11 @@ export default function Step5ContractInfo() {
             <div style={{ ...styles.grid, marginTop: '20px' }}>
               <div style={styles.formGroup}>
                 <label style={styles.label}>Valor de Pensão (R$)</label>
-                <input
-                  type="text"
+                <CurrencyInput
                   style={styles.input}
                   value={infoDeslig.vrAlim || ''}
-                  onChange={(e) => handleInfoDesligChange('vrAlim', e.target.value)}
-                  placeholder="Ex: 1500.00"
+                  onChange={(val) => handleInfoDesligChange('vrAlim', val)}
+                  placeholder="0,00"
                 />
               </div>
             </div>
@@ -1338,11 +1460,10 @@ export default function Step5ContractInfo() {
                   <label style={styles.label}>
                     Data de Admissão Original <span style={styles.required}>*</span>
                   </label>
-                  <input
-                    type="date"
+                  <DateInput
                     style={styles.input}
                     value={sucessaoVinc?.dtAdm || ''}
-                    onChange={(e) => handleSucessaoVincChange('dtAdm', e.target.value)}
+                    onChange={(val) => handleSucessaoVincChange('dtAdm', val)}
                   />
                   <span style={styles.hint}>Data de admissão no empregador anterior</span>
                 </div>
@@ -1379,13 +1500,12 @@ export default function Step5ContractInfo() {
               <label style={styles.label}>
                 Data de Término <span style={styles.required}>*</span>
               </label>
-              <input
-                type="date"
+              <DateInput
                 style={styles.input}
                 value={infoCompl.infoTerm?.dtTerm || ''}
-                onChange={(e) => handleInfoComplChange('infoTerm', { 
+                onChange={(val) => handleInfoComplChange('infoTerm', { 
                   ...infoCompl.infoTerm, 
-                  dtTerm: e.target.value 
+                  dtTerm: val 
                 })}
               />
               <span style={styles.hint}>Data do término do TSVE</span>
@@ -1444,11 +1564,10 @@ export default function Step5ContractInfo() {
                 <label style={styles.label}>
                   Data <span style={styles.required}>*</span>
                 </label>
-                <input
-                  type="date"
+                <DateInput
                   style={styles.input}
                   value={salarioForm.dtRemun}
-                  onChange={(e) => setSalarioForm({ ...salarioForm, dtRemun: e.target.value })}
+                  onChange={(val) => setSalarioForm({ ...salarioForm, dtRemun: val })}
                 />
               </div>
 
@@ -1456,12 +1575,11 @@ export default function Step5ContractInfo() {
                 <label style={styles.label}>
                   Valor Fixo (R$) <span style={styles.required}>*</span>
                 </label>
-                <input
-                  type="text"
+                <CurrencyInput
                   style={styles.input}
                   value={salarioForm.vrSalFx}
-                  onChange={(e) => setSalarioForm({ ...salarioForm, vrSalFx: e.target.value })}
-                  placeholder="Ex: 3500.00"
+                  onChange={(val) => setSalarioForm({ ...salarioForm, vrSalFx: val })}
+                  placeholder="0,00"
                 />
               </div>
             </div>
@@ -1559,11 +1677,10 @@ export default function Step5ContractInfo() {
                 <label style={styles.label}>
                   Data de Início <span style={styles.required}>*</span>
                 </label>
-                <input
-                  type="date"
+                <DateInput
                   style={styles.input}
                   value={unicContrForm.dtInicio}
-                  onChange={(e) => setUnicContrForm({ ...unicContrForm, dtInicio: e.target.value })}
+                  onChange={(val) => setUnicContrForm({ ...unicContrForm, dtInicio: val })}
                 />
               </div>
             </div>
@@ -1634,11 +1751,10 @@ export default function Step5ContractInfo() {
                 <label style={styles.label}>
                   Data da Mudança <span style={styles.required}>*</span>
                 </label>
-                <input
-                  type="date"
+                <DateInput
                   style={styles.input}
                   value={mudCategForm.dtMudCategAtiv}
-                  onChange={(e) => setMudCategForm({ ...mudCategForm, dtMudCategAtiv: e.target.value })}
+                  onChange={(val) => setMudCategForm({ ...mudCategForm, dtMudCategAtiv: val })}
                 />
               </div>
             </div>
