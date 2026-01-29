@@ -1,17 +1,26 @@
-# 🐳 Docker Setup - RealizandoPrev
+# 🐳 Docker Setup - RealizandoPrev (OPCIONAL)
+
+> ⚠️ **ATENÇÃO:** Este documento é para uso **OPCIONAL** com Docker.  
+> O sistema atualmente roda **LOCALMENTE SEM DOCKER**.  
+> Para o modo principal, use: `.\start-local.ps1`
 
 ---
 
-## ⚠️ IMPORTANTE: Arquitetura de Bancos de Dados
+## 📚 Documentação Principal
 
-> 📚 **Documentação Completa:** [docs/ARQUITETURA_BANCOS_DADOS.md](docs/ARQUITETURA_BANCOS_DADOS.md)
+- **Modo Local (Recomendado):** [MIGRACAO_SEM_DOCKER.md](MIGRACAO_SEM_DOCKER.md)
+- **Arquitetura de Bancos:** [docs/ARQUITETURA_BANCOS_DADOS.md](docs/ARQUITETURA_BANCOS_DADOS.md)
+
+---
+
+## ⚠️ Arquitetura de Bancos de Dados
 
 Este sistema utiliza **2 BANCOS DE DADOS DIFERENTES**:
 
-| Banco | Tipo | Arquivo/Container | O que armazena |
-|-------|------|-------------------|----------------|
-| **SQLite** | Local (arquivo) | `python-backend/s2501.db` | **S-2501 COMPLETO**: Eventos, tributos, cálculos, usuários, login, certificados, retornos S-5501, tabelas auxiliares |
-| **MongoDB** | Container Docker | `realizandoprev-mongodb:27017` | **S-2500 COMPLETO**: Wizard, processos trabalhistas, rascunhos, cache SERPRO, empresas/funcionários (contexto S-2500) |
+| Banco | Tipo | Localização | O que armazena |
+|-------|------|-------------|----------------|
+| **SQLite** | Arquivo local | `python-backend/s2501.db` | **S-2501 COMPLETO**: Eventos, tributos, cálculos, usuários, login, certificados, retornos S-5501, tabelas auxiliares |
+| **MongoDB** | Serviço local | `mongodb://localhost:27017` | **S-2500 COMPLETO**: Wizard, processos trabalhistas, rascunhos, cache SERPRO, empresas/funcionários (contexto S-2500) |
 
 ### 📋 Detalhamento por Banco:
 

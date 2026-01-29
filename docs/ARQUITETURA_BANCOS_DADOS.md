@@ -1,8 +1,26 @@
 # 🗃️ Arquitetura de Bancos de Dados - Sistema eSocial S-2500/S-2501
 
-> **Versão**: 1.0.0  
+> **Versão**: 1.1.0  
 > **Data**: 29/01/2026  
-> **Status**: ✅ Documentação Oficial
+> **Status**: ✅ Documentação Oficial  
+> **Ambiente**: Local (sem Docker)
+
+---
+
+## 🚀 AMBIENTE DE EXECUÇÃO
+
+O sistema roda **LOCALMENTE sem Docker**:
+
+```powershell
+# Iniciar sistema completo
+.\start-local.ps1
+```
+
+| Componente | Como roda | Porta |
+|------------|-----------|-------|
+| MongoDB | Serviço Windows | 27017 |
+| Backend | Python venv | 8001 |
+| Frontend | npm (Node.js) | 5173 |
 
 ---
 
