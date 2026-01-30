@@ -44,3 +44,9 @@ e2e-tests/
 # Python virtual environment
 venv/
 .venv/
+
+# MongoDB backups
+backups/
+
+# MongoDB backups
+backups/
