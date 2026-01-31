@@ -1,0 +1,111 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<eSocial xmlns="http://www.esocial.gov.br/schema/evt/evtProcTrab/v_S_01_03_00" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <evtProcTrab Id="ID1093466010001252026012718022522481">
+    <ideEvento>
+      <indRetif>1</indRetif>
+      <tpAmb>2</tpAmb>
+      <procEmi>1</procEmi>
+      <verProc>1.0</verProc>
+    </ideEvento>
+    <ideEmpregador>
+      <tpInsc>1</tpInsc>
+      <nrInsc>09346601000125</nrInsc>
+    </ideEmpregador>
+    <infoProcesso>
+      <origem>1</origem>
+      <nrProcTrab>12331231231231231231</nrProcTrab>
+      <dadosCompl>
+        <infoProcJud>
+          <dtSent>2025-02-12</dtSent>
+          <ufVara>MT</ufVara>
+          <codMunic>2313123</codMunic>
+          <idVara>12</idVara>
+        </infoProcJud>
+      </dadosCompl>
+    </infoProcesso>
+    <ideTrab>
+      <cpfTrab>01203245718</cpfTrab>
+      <nmTrab>GILSON FINKELSZTAIN</nmTrab>
+      <dtNascto>1972-12-22</dtNascto>
+      <infoContr>
+        <tpContr>1</tpContr>
+        <indContr>S</indContr>
+        <dtAdmOrig>2023-08-11</dtAdmOrig>
+        <indReint>N</indReint>
+        <indCateg>N</indCateg>
+        <indNatAtiv>N</indNatAtiv>
+        <indMotDeslig>N</indMotDeslig>
+        <matricula>1231231231</matricula>
+        <codCateg>101</codCateg>
+        <dtInicio>2026-01-01</dtInicio>
+        <ideEstab>
+          <tpInsc>1</tpInsc>
+          <nrInsc>09346601000125</nrInsc>
+          <infoVlr>
+            <compIni>2026-01</compIni>
+            <compFim>2026-01</compFim>
+            <indReperc>1</indReperc>
+            <indenSD>S</indenSD>
+            <idePeriodo>
+              <perRef>2026-01</perRef>
+              <baseCalculo>
+                <vrBcCpMensal>1000.00</vrBcCpMensal>
+                <vrBcCp13>1000.00</vrBcCp13>
+                <infoAgNocivo>
+                  <grauExp>1</grauExp>
+                </infoAgNocivo>
+              </baseCalculo>
+              <infoFGTS>
+                <vrBcFGTSProcTrab>12.00</vrBcFGTSProcTrab>
+                <vrBcFGTSSefip>12.00</vrBcFGTSSefip>
+                <vrBcFGTSDecAnt>12.00</vrBcFGTSDecAnt>
+              </infoFGTS>
+            </idePeriodo>
+          </infoVlr>
+        </ideEstab>
+      </infoContr>
+    </ideTrab>
+  </evtProcTrab>
+<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/><ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/><ds:Reference URI="#ID1093466010001252026012718022522481"><ds:Transforms><ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/><ds:Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/></ds:Transforms><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><ds:DigestValue>KOZewi75Azc+qztlJH4pnVYhvObjlH5btjCDK+v8yM0=</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>dNrx5r7OiLmA31mUiNjnjHV21E/lo6JRbm+Jhm5yJH4rNoASntlP1F3LIso0wiPiMSfzJIHefzA56V9+njR1VGA25/ZDTA/Y8HqBV2ROkjaJGrRhWqJas82G0A4eBe8VIslTEKWFm7gE06S1FuxkyEJSmrS1/N+/XWU3KIWqF6h44uL3oxuA9/T9HHe7h011EcRWbAH+GWyL3dU4wNWyHUDVilYMYsoIL96BVN1Nxvl3N+jPdvAhDs4tSonsHZ9VpzJUTFZ2UFy3VV1DM1bB2/CaWOhKQ3atq2reA8ImCCZqFRh3+BBXt6sCU1WEoqOhfRkg0o7DEJdDpAXXp4Cchw==</ds:SignatureValue><ds:KeyInfo><ds:X509Data><ds:X509Certificate>MIIHsjCCBZqgAwIBAgIIVRTj+nLSnaMwDQYJKoZIhvcNAQELBQAwdjELMAkGA1UE
+BhMCQlIxEzARBgNVBAoTCklDUC1CcmFzaWwxNjA0BgNVBAsTLVNlY3JldGFyaWEg
+ZGEgUmVjZWl0YSBGZWRlcmFsIGRvIEJyYXNpbCAtIFJGQjEaMBgGA1UEAxMRQUMg
+U0FGRVdFQiBSRkIgdjUwHhcNMjUwNjExMTgyNTExWhcNMjYwNjExMTgyNTExWjCB
+7DELMAkGA1UEBhMCQlIxEzARBgNVBAoTCklDUC1CcmFzaWwxNjA0BgNVBAsTLVNl
+Y3JldGFyaWEgZGEgUmVjZWl0YSBGZWRlcmFsIGRvIEJyYXNpbCAtIFJGQjEVMBMG
+A1UECxMMUkZCIGUtQ1BGIEExMRQwEgYDVQQLEwsoRU0gQlJBTkNPKTEXMBUGA1UE
+CxMONDU5NTE1OTgwMDAxMzIxGTAXBgNVBAsTEHZpZGVvY29uZmVyZW5jaWExLzAt
+BgNVBAMTJkNZTlRISUEgTU9SQUVTIERFIENBUlZBTEhPOjA5MzMyMzM3ODcwMIIB
+IjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2sw/oozNjqA1U3awuWAj9QGP
+QYWQ1HPjkQiv/0XbbAIlVYBf2p+wrPFe0AUkLDps6RpAXSTf/fpiHNe4frTol0A7
+5WB7gg7dY0RCUtamtzrPBT+W8l5DfPzkUMm3PbjVQmRsJQtPHFFN3Yly1qFtB7tb
+X8ACpnJ6cn0dV0E1hDVCtahtPka9Z6Z6maI+o01xUVNjWqQ1rpdv7IY/nuDFLtWd
+CruGx4znyDadGran3uTDJEl/WhJRoIJqh/wl9W+LGrkLcZD4ePxMIsWUqNt8SvSi
+HOwTLcdWuxew1s9Vm/1jn6Ktdhwr8ifaJOcZ7Yw6JotFmsjhvCMh4JsBqiNeNQID
+AQABo4ICyzCCAscwHwYDVR0jBBgwFoAUKV5L1UZMu/4Wp2PBHcQm8t3Y8wUwDgYD
+VR0PAQH/BAQDAgXgMGkGA1UdIARiMGAwXgYGYEwBAgEzMFQwUgYIKwYBBQUHAgEW
+Rmh0dHA6Ly9yZXBvc2l0b3Jpby5hY3NhZmV3ZWIuY29tLmJyL2FjLXNhZmV3ZWJy
+ZmIvZHBjLWFjc2FmZXdlYnJmYi5wZGYwga4GA1UdHwSBpjCBozBPoE2gS4ZJaHR0
+cDovL3JlcG9zaXRvcmlvLmFjc2FmZXdlYi5jb20uYnIvYWMtc2FmZXdlYnJmYi9s
+Y3ItYWMtc2FmZXdlYnJmYnY1LmNybDBQoE6gTIZKaHR0cDovL3JlcG9zaXRvcmlv
+Mi5hY3NhZmV3ZWIuY29tLmJyL2FjLXNhZmV3ZWJyZmIvbGNyLWFjLXNhZmV3ZWJy
+ZmJ2NS5jcmwwgbcGCCsGAQUFBwEBBIGqMIGnMFEGCCsGAQUFBzAChkVodHRwOi8v
+cmVwb3NpdG9yaW8uYWNzYWZld2ViLmNvbS5ici9hYy1zYWZld2VicmZiL2FjLXNh
+ZmV3ZWJyZmJ2NS5wN2IwUgYIKwYBBQUHMAKGRmh0dHA6Ly9yZXBvc2l0b3JpbzIu
+YWNzYWZld2ViLmNvbS5ici9hYy1zYWZld2VicmZiL2FjLXNhZmV3ZWJyZmJ2NS5w
+N2IwgZMGA1UdEQSBizCBiIETQ1lOVEhJQUBNQ0FQLkNPTS5CUqA4BgVgTAEDAaAv
+Ey0wNzAxMTk2NzA5MzMyMzM3ODcwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDCg
+HgYFYEwBAwWgFRMTMDAwMDAwMDAwMDAwMDAwMDAwMKAXBgVgTAEDBqAOEwwwMDAw
+MDAwMDAwMDAwHQYDVR0lBBYwFAYIKwYBBQUHAwIGCCsGAQUFBwMEMAkGA1UdEwQC
+MAAwDQYJKoZIhvcNAQELBQADggIBAFw35YlMX4JUwO7iCfgtnH7QvFujsepZcbef
+3c33VVTADjK07JiHBSpGIfz75zDFGIwxL+vQLxW0n6/eroSCRLjQgsXD8DtA6cme
+jBzeehUuZ6OTmhF4WzWiGuWnFObHqRaALBXX0iNMbRv5MHLvxRak9MRfprN7ILgM
+OKN03Di8GdaYaw4+r9m2154IdZO8FcJ+Ja0CNmF0ZcChLFkmW1u+YaWjDt7PCva5
+cObuzc5ggWP4a7CX/fNAq35P7LwvyES0loWDZ5YRMf7yJeOE4pJRVxcPKLq1QK29
+t1k7DHTvbn/fBjALBOUOsFMVHv3ln8Wr0AcoVRoXaXIhgW3hlAahcBpaBpEnahdR
+vUyQXCV71UNiEbEEkTBg75ILn3t9S1rLpUwctnYWE81skiWNdfwrHzKKVUmBZbKl
+tEEgbeo/fOJFTYijNnS0puQKPF60znnNVpE0GsGS6qHCOgccZLeXGUtltYwDtY+y
+ttHXlTNLb6C1qYXufooyUjRDbJ2dqztYvCZeGinEYQ3q8vtDBpKaDBKK/srQI2mU
+iWlMlD73HXDrEQuVj2nZeMW9FUzMhLsN3CJHe5VCw7Z3mweMTNFfur6VBR8UR5PF
+m/aP8LXMUNo7d46wEPMTmBijtpOFALKR7u1Q00eZZqndYOFysfQ1S09XjmH+wLlb
+Zj9ofCDX
+</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature></eSocial>
