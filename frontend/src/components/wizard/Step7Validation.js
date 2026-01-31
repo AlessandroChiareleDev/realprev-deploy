@@ -639,10 +639,9 @@ export default function Step7Validation() {
 
         <div style={styles.infoBox}>
           <strong>📍 Próximos passos após salvar:</strong><br/>
-          1. Acesse o <strong>Repositório WebService</strong> no menu lateral<br/>
-          2. Localize o registro pelo CPF do trabalhador<br/>
-          3. Clique em <strong>"Gerar XML S-2500"</strong> para criar o XML<br/>
-          4. Assine digitalmente e envie para o eSocial
+          1. Clique em <strong>"Próximo"</strong> para ir ao <strong>Step 8 - Repositório</strong><br/>
+          2. Visualize todos os eventos S-2500 gerados<br/>
+          3. Gere XML, assine digitalmente e envie para o eSocial
         </div>
       </div>
     </div>

@@ -1,144 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import '../App.css';
-import ReposWebServiceS2500Content from './ReposWebServiceS2500';
-
-// Estilos do Toggle Animado
-const toggleStyles = `
-@keyframes toggleGlow {
-  0%, 100% { box-shadow: 0 0 20px rgba(102, 126, 234, 0.4), 0 0 40px rgba(102, 126, 234, 0.2); }
-  50% { box-shadow: 0 0 30px rgba(118, 75, 162, 0.5), 0 0 60px rgba(118, 75, 162, 0.3); }
-}
-
-@keyframes slideRight {
-  0% { transform: translateX(0); }
-  100% { transform: translateX(100%); }
-}
-
-@keyframes slideLeft {
-  0% { transform: translateX(100%); }
-  100% { transform: translateX(0); }
-}
-
-@keyframes pulseGradient {
-  0% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
-}
-
-.event-toggle-container {
-  display: flex;
-  justify-content: center;
-  margin-bottom: 25px;
-  padding: 20px;
-}
-
-.event-toggle-wrapper {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 15px;
-  padding: 8px;
-  background: rgba(255, 255, 255, 0.15);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border-radius: 50px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  box-shadow: 
-    0 8px 32px rgba(102, 126, 234, 0.2),
-    inset 0 0 20px rgba(255, 255, 255, 0.1);
-  animation: toggleGlow 3s ease-in-out infinite;
-}
-
-.event-toggle-label {
-  font-size: 14px;
-  font-weight: 600;
-  color: #555;
-  padding: 12px 20px;
-  border-radius: 40px;
-  cursor: pointer;
-  transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-  user-select: none;
-  position: relative;
-  z-index: 2;
-  min-width: 140px;
-  text-align: center;
-}
-
-.event-toggle-label:hover {
-  color: #333;
-  transform: scale(1.02);
-}
-
-.event-toggle-label.active {
-  color: white;
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-}
-
-.event-toggle-slider {
-  position: absolute;
-  top: 8px;
-  bottom: 8px;
-  width: calc(50% - 8px);
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 50%, #f093fb 100%);
-  background-size: 200% 200%;
-  border-radius: 40px;
-  transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-  box-shadow: 
-    0 4px 15px rgba(102, 126, 234, 0.4),
-    0 2px 5px rgba(0, 0, 0, 0.1);
-  animation: pulseGradient 3s ease infinite;
-  z-index: 1;
-}
-
-.event-toggle-slider.left {
-  left: 8px;
-}
-
-.event-toggle-slider.right {
-  left: calc(50%);
-}
-
-.event-toggle-icon {
-  font-size: 18px;
-  margin-right: 8px;
-  transition: transform 0.3s ease;
-}
-
-.event-toggle-label:hover .event-toggle-icon {
-  transform: scale(1.2);
-}
-
-.event-toggle-label.active .event-toggle-icon {
-  animation: bounce 0.5s ease;
-}
-
-@keyframes bounce {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.3); }
-}
-
-.toggle-title {
-  text-align: center;
-  font-size: 12px;
-  color: #888;
-  margin-bottom: 8px;
-  text-transform: uppercase;
-  letter-spacing: 2px;
-  font-weight: 500;
-}
-`;
-
-// Injetar estilos do toggle
-if (typeof document !== 'undefined') {
-  const styleId = 'event-toggle-styles';
-  if (!document.getElementById(styleId)) {
-    const styleSheet = document.createElement('style');
-    styleSheet.id = styleId;
-    styleSheet.textContent = toggleStyles;
-    document.head.appendChild(styleSheet);
-  }
-}
+import logger from '../utils/logger';
 
 // Função para validar CPF
 const validateCPF = (cpf) => {
@@ -230,9 +93,6 @@ const validateCNPJ = (cnpj) => {
 };
 
 const ReposWebService = () => {
-    // Toggle entre S-2501 e S-2500
-    const [activeEvent, setActiveEvent] = useState('S-2501');
-    
     const [records, setRecords] = useState([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
@@ -678,9 +538,9 @@ const ReposWebService = () => {
             });
             setAvailableProcesses(processesResponse.data || []);
             
-            console.log('✅ Dados carregados com sucesso!');
-            console.log('Trabalhadores:', workersResponse.data.length);
-            console.log('Processos:', processesResponse.data.length);
+            logger.log('✅ Dados carregados com sucesso!');
+            logger.log('Trabalhadores:', workersResponse.data.length);
+            logger.log('Processos:', processesResponse.data.length);
             
             // Abrir modal DEPOIS de carregar os dados
             setShowXmlModal(true);
@@ -720,7 +580,7 @@ const ReposWebService = () => {
                 headers: { Authorization: `Bearer ${token}` }
             });
             
-            console.log('✅ Processos encontrados para o CPF:', response.data);
+            logger.log('✅ Processos encontrados para o CPF:', response.data);
             
             setAvailableProcesses(response.data);
             
@@ -751,9 +611,300 @@ const ReposWebService = () => {
         
         try {
             const token = localStorage.getItem('access_token');
+            
+            logger.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+            logger.log('🚀 INICIANDO VALIDAÇÃO S-2500 PARA GERAÇÃO S-2501');
+            logger.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+            
+            // 🔍 VALIDAÇÃO CRÍTICA: Verificar status do S-2500 ANTES de gerar S-2501
+            logger.log('🔍 Verificando status do S-2500...');
+            const cpfLimpo = xmlFormData.cpfTrab.replace(/\D/g, '');
+            
+            logger.log('📋 Dados da requisição:');
+            logger.log('  CPF (original):', xmlFormData.cpfTrab);
+            logger.log('  CPF (limpo):', cpfLimpo);
+            logger.log('  Processo:', xmlFormData.processo);
+            
+            // Buscar drafts S-2500 deste CPF
+            const s2500Response = await axios.get(`http://localhost:8001/api/s2500/drafts?cpf=${cpfLimpo}`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            
+            logger.log('📊 Resposta API S-2500:', {
+                total: s2500Response.data.total,
+                drafts: s2500Response.data.drafts?.length || 0
+            });
+            
+            logger.log('📦 ESTRUTURA COMPLETA DA RESPOSTA:', JSON.stringify(s2500Response.data, null, 2));
+            
+            if (!s2500Response.data.drafts || s2500Response.data.drafts.length === 0) {
+                logger.log('🔄 Nenhum S-2500 encontrado. Buscando employee_id para redirecionar...');
+                
+                try {
+                    // Buscar employee_id pelo CPF usando search
+                    const employeeResponse = await axios.get(`http://localhost:8001/api/employees?search=${cpfLimpo}`, {
+                        headers: { Authorization: `Bearer ${token}` }
+                    });
+                    
+                    if (!employeeResponse.data.items || employeeResponse.data.items.length === 0) {
+                        throw new Error('Nenhum trabalhador encontrado com este CPF');
+                    }
+                    
+                    const employee = employeeResponse.data.items[0];
+                    const employeeId = employee.id;
+                    const companyId = employee.company_id || 5; // Default company_id = 5
+                    
+                    logger.log(`✅ Employee encontrado: ID=${employeeId}, CompanyID=${companyId}`);
+                    
+                    const wizardUrl = `/wizard-s2500/company/${companyId}/employee/${employeeId}`;
+                    
+                    alert(
+                        '⚠️ Nenhum S-2500 encontrado para este CPF.\n\n' +
+                        `CPF: ${xmlFormData.cpfTrab}\n\n` +
+                        'Envie o S-2500 primeiro antes de gerar o S-2501.\n\n' +
+                        'Você será redirecionado para criar um novo S-2500.'
+                    );
+                    
+                    setShowXmlModal(false);
+                    setLoading(false);
+                    
+                    // Redirecionar para Wizard S-2500
+                    window.location.href = wizardUrl;
+                    return;
+                } catch (employeeError) {
+                    console.error('❌ Erro ao buscar employee:', employeeError);
+                    alert('Erro ao buscar dados do trabalhador. Verifique se o CPF está cadastrado.');
+                    setShowXmlModal(false);
+                    setLoading(false);
+                    return;
+                }
+            }
+            
+            // Limpar o processo (remover " (Tipo: X)" e TODA formatação)
+            const processoComTipo = xmlFormData.processo.replace(/\s*\(Tipo:\s*\d+\)\s*$/i, '');
+            const processoLimpo = processoComTipo.replace(/\D/g, ''); // Remove pontos, traços, etc.
+            
+            logger.log('');
+            logger.log('🔍 DEBUG PROCESSO:');
+            logger.log('  Original:', xmlFormData.processo);
+            logger.log('  Sem tipo:', processoComTipo);
+            logger.log('  Limpo:', processoLimpo);
+            logger.log('  Tamanho:', processoLimpo.length);
+            logger.log('');
+            
+            // Log COMPLETO do primeiro draft para debug
+            if (s2500Response.data.drafts.length > 0) {
+                logger.log('');
+                logger.log('🔍 ESTRUTURA COMPLETA DO PRIMEIRO DRAFT:');
+                logger.log(JSON.stringify(s2500Response.data.drafts[0], null, 2));
+                logger.log('');
+            }
+            
+            // Log detalhado dos drafts encontrados
+            logger.log('🔍 Analisando drafts S-2500:');
+            s2500Response.data.drafts.forEach((d, index) => {
+                // Buscar em 3 lugares possíveis (ordem de prioridade)
+                const nrProcTrabOriginal = d.nrProcTrab || 
+                                          d.formData?.infoProcesso?.nrProcTrab || 
+                                          d.formData?.ideProc?.nrProcTrab || 
+                                          d.formData?.evtContProc?.nrProcTrab;
+                const nrProcTrabLimpo = (nrProcTrabOriginal || '').replace(/\D/g, '');
+                
+                logger.log(`  [${index}] Draft ${d.id}:`);
+                logger.log('    Original:', nrProcTrabOriginal);
+                logger.log('    Limpo:', nrProcTrabLimpo);
+                logger.log('    Match?', nrProcTrabLimpo === processoLimpo);
+                logger.log('    STATUS:', d.status);
+            });
+            logger.log('');
+            
+            // Filtrar S-2500 deste Processo específico (comparar SEM formatação)
+            const s2500Records = s2500Response.data.drafts.filter(draft => {
+                // Buscar em 3 lugares possíveis (mesma ordem)
+                const nrProcTrab = draft.nrProcTrab || 
+                                  draft.formData?.infoProcesso?.nrProcTrab || 
+                                  draft.formData?.ideProc?.nrProcTrab || 
+                                  draft.formData?.evtContProc?.nrProcTrab;
+                const nrProcTrabLimpo = (nrProcTrab || '').replace(/\D/g, '');
+                return nrProcTrabLimpo === processoLimpo;
+            });
+            
+            logger.log('✅ S-2500 filtrados por processo:', s2500Records.length);
+            logger.log('');
+            
+            if (s2500Records.length === 0) {
+                logger.log('🔄 Nenhum S-2500 para este processo. Buscando employee_id para redirecionar...');
+                
+                try {
+                    // Buscar employee_id pelo CPF usando search
+                    const employeeResponse = await axios.get(`http://localhost:8001/api/employees?search=${cpfLimpo}`, {
+                        headers: { Authorization: `Bearer ${token}` }
+                    });
+                    
+                    if (!employeeResponse.data.items || employeeResponse.data.items.length === 0) {
+                        throw new Error('Nenhum trabalhador encontrado com este CPF');
+                    }
+                    
+                    const employee = employeeResponse.data.items[0];
+                    const employeeId = employee.id;
+                    const companyId = employee.company_id || 5; // Default company_id = 5
+                    
+                    logger.log(`✅ Employee encontrado: ID=${employeeId}, CompanyID=${companyId}`);
+                    
+                    const wizardUrl = `/wizard-s2500/company/${companyId}/employee/${employeeId}`;
+                    
+                    const mensagem = s2500Response.data.total > 0
+                        ? `⚠️ S-2500 não encontrado para este Processo específico.\n\n` +
+                          `CPF: ${xmlFormData.cpfTrab}\n` +
+                          `Processo: ${processoLimpo}\n\n` +
+                          `Foram encontrados ${s2500Response.data.total} S-2500(s) para este CPF, mas nenhum para este processo.\n\n` +
+                          `Você será redirecionado para criar um novo S-2500.`
+                        : `⚠️ Nenhum S-2500 encontrado para este CPF.\n\n` +
+                          `CPF: ${xmlFormData.cpfTrab}\n\n` +
+                          `Envie o S-2500 primeiro antes de gerar o S-2501.\n\n` +
+                          `Você será redirecionado para criar um novo S-2500.`;
+                    
+                    alert(mensagem);
+                    
+                    setShowXmlModal(false);
+                    setLoading(false);
+                    
+                    // Redirecionar para Wizard S-2500
+                    window.location.href = wizardUrl;
+                    return;
+                } catch (employeeError) {
+                    console.error('❌ Erro ao buscar employee:', employeeError);
+                    alert('Erro ao buscar dados do trabalhador. Verifique se o CPF está cadastrado.');
+                    setShowXmlModal(false);
+                    setLoading(false);
+                    return;
+                }
+            }
+            
+            // Pegar o registro mais recente
+            const latestS2500 = s2500Records.sort((a, b) => 
+                new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0)
+            )[0];
+            
+            logger.log('');
+            logger.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+            logger.log('📋 S-2500 SELECIONADO (MAIS RECENTE):');
+            logger.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+            logger.log('  ID:', latestS2500.id);
+            logger.log('  CPF:', latestS2500.cpfTrab || latestS2500.formData?.ideTrab?.cpfTrab);
+            logger.log('  Processo:', latestS2500.nrProcTrab || latestS2500.formData?.infoProcesso?.nrProcTrab);
+            logger.log('  STATUS:', latestS2500.status);
+            logger.log('  createdAt:', latestS2500.createdAt);
+            logger.log('  updatedAt:', latestS2500.updatedAt);
+            logger.log('');
+            logger.log('📦 OBJETO COMPLETO:');
+            logger.log(JSON.stringify(latestS2500, null, 2));
+            logger.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+            logger.log('');
+            
+            // 🔍 VALIDAÇÃO POR STATUS - Verificar campo status do ReposWebService
+            logger.log('🔍 DEBUG STATUS - Verificando campo status:');
+            logger.log('  latestS2500.status:', latestS2500.status);
+            logger.log('  typeof latestS2500.status:', typeof latestS2500.status);
+            logger.log('  latestS2500.status === undefined?', latestS2500.status === undefined);
+            logger.log('  latestS2500.status === null?', latestS2500.status === null);
+            logger.log('  latestS2500.status === ""?', latestS2500.status === '');
+            logger.log('');
+            
+            // Obter status do registro (campo status da coleção MongoDB)
+            // Backend usa: sent, rejected, error, processed, signed, generated, draft
+            const status = (latestS2500.status || '').toLowerCase();
+            
+            logger.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+            logger.log('🎯 VALIDAÇÃO DE STATUS:');
+            logger.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+            logger.log('  Status original:', latestS2500.status);
+            logger.log('  Status normalizado (lowercase):', status);
+            logger.log('  Status bloqueados:', ['sent', 'rejected', 'error']);
+            logger.log('');
+            
+            // ❌ STATUS QUE BLOQUEIAM GERAÇÃO DO S-2501:
+            // sent     = Enviado ao eSocial (aguardando retorno)
+            // rejected = Rejeitado pelo eSocial  
+            // error    = Erro no processamento
+            const statusBloqueados = ['sent', 'rejected', 'error'];
+            const isBlocked = statusBloqueados.includes(status);
+            
+            logger.log('❓ Status bloqueado?', isBlocked);
+            logger.log('  - Status === "sent"?', status === 'sent');
+            logger.log('  - Status === "rejected"?', status === 'rejected');
+            logger.log('  - Status === "error"?', status === 'error');
+            logger.log('  - includes() result:', statusBloqueados.includes(status));
+            logger.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+            logger.log('');
+            
+            if (isBlocked) {
+                logger.log('');
+                logger.log('❌❌❌ STATUS BLOQUEADO! REDIRECIONANDO... ❌❌❌');
+                logger.log('');
+                
+                const draftId = latestS2500.id || latestS2500._id;
+                const companyId = latestS2500.companyId || latestS2500.company_id;
+                const employeeId = latestS2500.employeeId || latestS2500.employee_id;
+                
+                // Construir URL correta do Wizard
+                const wizardUrl = `/wizard-s2500/company/${companyId}/employee/${employeeId}/draft/${draftId}`;
+                
+                logger.log(`🔄 Redirecionando para ${wizardUrl} (S-2500 com status bloqueado: ${status})...`);
+                
+                // Mensagens personalizadas por tipo de status
+                let mensagemErro = '';
+                
+                if (status === 'sent') {
+                    mensagemErro = 
+                        '⏳ S-2500 AGUARDANDO RETORNO DO eSocial\n\n' +
+                        'O evento S-2500 foi enviado mas ainda não foi processado pelo eSocial.\n\n' +
+                        'Aguarde o processamento e retorno do eSocial antes de gerar o S-2501.\n\n' +
+                        '💡 Dica: O sistema consulta automaticamente os retornos. ' +
+                        'Aguarde alguns minutos e tente novamente.\n\n' +
+                        'Você será redirecionado para o Wizard S-2500.';
+                } else if (status === 'rejected') {
+                    mensagemErro = 
+                        '❌ S-2500 REJEITADO PELO eSocial\n\n' +
+                        'O evento S-2500 foi rejeitado e contém erros que precisam ser corrigidos.\n\n' +
+                        '📝 Verifique as ocorrências no Repositório WebService do S-2500.\n\n' +
+                        'Corrija os erros e reenvie o S-2500 antes de gerar o S-2501.\n\n' +
+                        'Você será redirecionado para o Wizard S-2500.';
+                } else if (status === 'error') {
+                    mensagemErro = 
+                        '❌ S-2500 COM ERRO DE PROCESSAMENTO\n\n' +
+                        'Ocorreu um erro durante o processamento do S-2500.\n\n' +
+                        '📝 Verifique os detalhes do erro no Repositório WebService.\n\n' +
+                        'Corrija o problema e reenvie o S-2500 antes de gerar o S-2501.\n\n' +
+                        'Você será redirecionado para o Wizard S-2500.';
+                } else {
+                    mensagemErro = 
+                        `⚠️ S-2500 COM STATUS BLOQUEADO (${status})\n\n` +
+                        'O evento S-2500 não está em condições de gerar o S-2501.\n\n' +
+                        'Verifique o status no Repositório WebService e aguarde o processamento.\n\n' +
+                        'Você será redirecionado para o Wizard S-2500.';
+                }
+                
+                alert(mensagemErro);
+                
+                setShowXmlModal(false);
+                setLoading(false);
+                
+                // Redirecionar para Wizard S-2500
+                window.location.href = wizardUrl;
+                return;
+            }
+            
+            logger.log('');
+            logger.log('✅✅✅ STATUS PERMITIDO! PROSSEGUINDO COM GERAÇÃO S-2501... ✅✅✅');
+            logger.log('');
+            
+            logger.log('✅ S-2500 validado com sucesso! Prosseguindo com geração do S-2501...');
+            
+            // Continuar com geração normal do S-2501
             const formDataToSend = new FormData();
-            formDataToSend.append('cpf_trab', xmlFormData.cpfTrab.replace(/\D/g, ''));
-            formDataToSend.append('processo', xmlFormData.processo);
+            formDataToSend.append('cpf_trab', cpfLimpo);
+            formDataToSend.append('processo', processoComTipo); // Usar processo COM formatação (sem "Tipo: X")
 
             const response = await axios.post('http://localhost:8001/api/esocial/s2501/generate', formDataToSend, {
                 headers: { 
@@ -814,8 +965,16 @@ const ReposWebService = () => {
             }
             
             alert(mensagem);
+            
+            // SEMPRE fechar modal e recarregar, independente do resultado
             setShowXmlModal(false);
-            loadRecords(filterCpf);
+            setLoading(false);
+            
+            // Recarregar lista após 500ms
+            setTimeout(() => {
+                loadRecords(filterCpf);
+            }, 500);
+            
         } catch (err) {
             // Tratar erro de falta de alterações
             if (err.response?.status === 400 && err.response?.data?.detail?.erro) {
@@ -1217,7 +1376,7 @@ const ReposWebService = () => {
                 formDataToSend.append('ide_seq_proc', s3500FormData.ide_seq_proc);
             }
 
-            console.log('Enviando dados S-3500:', {
+            logger.log('Enviando dados S-3500:', {
                 tp_evento: s3500FormData.tp_evento,
                 nr_rec_evt: s3500FormData.nr_rec_evt,
                 nr_proc_trab: s3500FormData.nr_proc_trab,
@@ -1522,38 +1681,6 @@ const ReposWebService = () => {
         <div className="form-container">
             <h2 className="form-title">📡 Repositório WebService</h2>
             
-            {/* Toggle Animado S-2501 / S-2500 */}
-            <div className="event-toggle-container">
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                    <div className="toggle-title">Selecione o Evento</div>
-                    <div className="event-toggle-wrapper">
-                        <div className={`event-toggle-slider ${activeEvent === 'S-2501' ? 'left' : 'right'}`}></div>
-                        <div 
-                            className={`event-toggle-label ${activeEvent === 'S-2501' ? 'active' : ''}`}
-                            onClick={() => setActiveEvent('S-2501')}
-                        >
-                            <span className="event-toggle-icon">💰</span>
-                            S-2501
-                        </div>
-                        <div 
-                            className={`event-toggle-label ${activeEvent === 'S-2500' ? 'active' : ''}`}
-                            onClick={() => setActiveEvent('S-2500')}
-                        >
-                            <span className="event-toggle-icon">⚖️</span>
-                            S-2500
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            {/* Conteúdo S-2500 */}
-            {activeEvent === 'S-2500' && (
-                <ReposWebServiceS2500Content />
-            )}
-
-            {/* Conteúdo S-2501 (original) */}
-            {activeEvent === 'S-2501' && (
-                <>
             <div style={{ 
                 fontSize: '12px', 
                 color: '#666', 
@@ -3695,8 +3822,6 @@ const ReposWebService = () => {
                         </div>
                     </div>
                 </div>
-            )}
-            </>
             )}
         </div>
     );

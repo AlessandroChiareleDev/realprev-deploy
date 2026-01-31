@@ -3,7 +3,7 @@ import axios from 'axios';
 import './App.css';
 import eSocialLogo from './image2.png';
 import ReposWebService from './components/ReposWebService';
-import CertificadoManager from './components/CertificadoManager';
+import logger from './utils/logger';
 
 // Helper functions for formatting data between frontend and backend
 const toCurrency = (num) => {
@@ -1485,7 +1485,12 @@ const SelectWorkerModal = ({ workers = [], onSelect, onClose }) => {
     );
 };
 
-function MainForm() {
+function MainForm({ 
+    initialData = null, 
+    fromS2500DraftId = null, 
+    s2500ProcessNumber = null,
+    readOnlyFields = [] 
+}) {
     const decodeJwtRole = () => {
         try {
             const token = localStorage.getItem('access_token');
@@ -1641,9 +1646,86 @@ function MainForm() {
         { key: 'pensao', label: 'Pensão Alimentícia' },
         { key: 'naoRetencao', label: 'Proc. Não Retenção' },
         { key: 'dependentes', label: 'Dependentes' },
-        { key: 'certificado', label: '🔐 Certificado Digital' },
         { key: 'repos', label: 'Repositório WebService' }
     ];
+
+    // ============================================================
+    // INTEGRAÇÃO S-2500 → S-2501
+    // Carrega dados pré-preenchidos quando vindo do S-2500
+    // ============================================================
+    useEffect(() => {
+        if (initialData) {
+            logger.log('📋 S-2501: Carregando dados do S-2500...', initialData);
+            logger.log('📋 Estado prevData antes do merge:', { 
+                ideEmpregador: formData.ideEmpregador,
+                evtContProc: formData.evtContProc,
+                calculoTributos: formData.calculoTributos
+            });
+            
+            setFormData(prevData => {
+                const merged = {
+                    ...prevData,
+                    // SOBRESCREVER com dados do S-2500 (initialData vem por último)
+                    ideEmpregador: {
+                        ...prevData.ideEmpregador,
+                        ...initialData.ideEmpregador
+                    },
+                    evtContProc: {
+                        ...prevData.evtContProc,
+                        ...initialData.evtContProc
+                    },
+                    ideTrab: {
+                        ...prevData.ideTrab,
+                        ...initialData.ideTrab
+                    },
+                    calculoTributos: initialData.calculoTributos || prevData.calculoTributos,
+                    // Manter campos que não vêm do S-2500
+                    infoCRIRRF: prevData.infoCRIRRF,
+                    infoIR: prevData.infoIR,
+                    infoRRA: prevData.infoRRA,
+                    despProcJud: prevData.despProcJud,
+                    ideAdv: prevData.ideAdv,
+                    rendIsen0561: prevData.rendIsen0561,
+                    dedDepen: prevData.dedDepen,
+                    penAlim: prevData.penAlim,
+                    infoProcRet: prevData.infoProcRet,
+                    infoValores: prevData.infoValores,
+                    dedSusp: prevData.dedSusp,
+                    benefPen: prevData.benefPen,
+                    infoIRComplem: prevData.infoIRComplem,
+                    parcelamentos: prevData.parcelamentos
+                };
+                
+                logger.log('📋 Dados após merge:', {
+                    ideEmpregador: merged.ideEmpregador,
+                    evtContProc: merged.evtContProc,
+                    calculoTributos: merged.calculoTributos?.length || 0
+                });
+
+                // 🔍 DEBUG: Ver primeiros 3 períodos do calculoTributos
+                if (merged.calculoTributos && merged.calculoTributos.length > 0) {
+                    logger.log('🔍 Primeiros 3 períodos em formData.calculoTributos:', 
+                        merged.calculoTributos.slice(0, 3).map(p => ({
+                            perRef: p.perRef,
+                            vrBcCpMensal: p.vrBcCpMensal,
+                            vrBcCp13: p.vrBcCp13,
+                            vrinss: p.vrinss,
+                            vrinss13: p.vrinss13
+                        }))
+                    );
+                }
+                
+                return merged;
+            });
+            
+            // Se tem dados de calculoTributos, ir direto para a aba
+            if (initialData.calculoTributos && initialData.calculoTributos.length > 0) {
+                setActiveTab('calculos');
+            }
+            
+            logger.log('✅ S-2501: Dados carregados do S-2500 com sucesso');
+        }
+    }, [initialData]);
 
 
     // Navigation functions
@@ -1685,7 +1767,6 @@ function MainForm() {
                 'pensao': '[name="tpRend"][data-section="penAlim"]',
                 'naoRetencao': '[name="tpProcRet"]',
                 'dependentes': '[name="dtLaudo"]',
-                'certificado': 'input[type="file"]',
                 'repos': 'input, select, textarea'
             };
             const selector = firstFieldSelectors[tabKey];
@@ -3384,7 +3465,7 @@ function MainForm() {
             };
 
             const unformattedFormData = formatDataForBackend(updatedFormData);
-            console.log('Dados formatados:', unformattedFormData);
+            logger.log('Dados formatados:', unformattedFormData);
 
             // transforma gilratAdjustments (obj) em array [{ ano, percentual }]
             const adjustmentsArray = Object.entries(gilratAdjustments || {})
@@ -3401,22 +3482,22 @@ function MainForm() {
                 // NÃO enviar result_calcs ao salvar
             };
             
-            console.log('Dados a enviar:', dataToSend);
-            console.log('infoCRIRRF detalhes:', JSON.stringify(dataToSend.infoCRIRRF, null, 2));
-            console.log('Tipo de tpCR:', typeof dataToSend.infoCRIRRF?.tpCR, '- Valor:', dataToSend.infoCRIRRF?.tpCR, '(deve ser string)');
-            console.log('Headers:', getAuthHeaders());
-            console.log('Enviando requisição para: http://localhost:8001/evtcontproc/');
+            logger.log('Dados a enviar:', dataToSend);
+            logger.log('infoCRIRRF detalhes:', JSON.stringify(dataToSend.infoCRIRRF, null, 2));
+            logger.log('Tipo de tpCR:', typeof dataToSend.infoCRIRRF?.tpCR, '- Valor:', dataToSend.infoCRIRRF?.tpCR, '(deve ser string)');
+            logger.log('Headers:', getAuthHeaders());
+            logger.log('Enviando requisição para: http://localhost:8001/evtcontproc/');
 
             const response = await axios.post('http://localhost:8001/evtcontproc/', dataToSend, { 
                 headers: getAuthHeaders(),
                 timeout: 120000 // 120 segundos (2 minutos)
             });
-            console.log('Resposta do servidor:', response);
+            logger.log('Resposta do servidor:', response);
             
             if (response.status === 200 && response.data) {
                 setMessage('Dados salvos com sucesso!');
-                console.log('Dados salvos com sucesso!');
-                console.log('Dados retornados pelo backend:', JSON.stringify(response.data, null, 2));
+                logger.log('Dados salvos com sucesso!');
+                logger.log('Dados retornados pelo backend:', JSON.stringify(response.data, null, 2));
                 
                 try {
                     // Use the data returned from the save operation as the new source of truth
@@ -3646,7 +3727,7 @@ function MainForm() {
                         }
                     } catch (parcelamentoError) {
                         // Não exibir erro se não encontrar parcelamento
-                        console.log('Parcelamento IRRF não encontrado:', parcelamentoError.message);
+                        logger.log('Parcelamento IRRF não encontrado:', parcelamentoError.message);
                         setParcelamentoIRRFData(null);
                     }
                 } else {
@@ -3930,7 +4011,7 @@ function MainForm() {
                     { headers: getAuthHeaders() }
                 );
                 setSimplesNacionalData(response.data);
-                console.log('Simples Nacional consultado:', response.data);
+                logger.log('Simples Nacional consultado:', response.data);
             } catch (error) {
                 console.error('Erro ao consultar Simples Nacional:', error);
                 setSimplesNacionalData({ erro: true, mensagem: error.response?.data?.detail || 'Erro ao consultar' });
@@ -4245,19 +4326,62 @@ function MainForm() {
                     </button>
                 </legend>
                 {!isIdeTrabalhadorCollapsed && (
-                    <div className="form-row">
-                        <InputField 
-                            label="CPF do Trabalhador" 
-                            name="cpfTrab" 
-                            section="ideTrab" 
-                            value={formData.ideTrab.cpfTrab} 
-                            onChange={handleInputChange} 
-                            onBlur={handleBlur}
-                            maxLength="14" 
-                            error={cpfCnpjErrors['cpfTrab_ideTrab_'] || validationErrors.cpfTrab}
-                            required={true}
-                        />
-                    </div>
+                    <>
+                        <div className="form-row">
+                            <InputField 
+                                label="CPF do Trabalhador" 
+                                name="cpfTrab" 
+                                section="ideTrab" 
+                                value={formData.ideTrab.cpfTrab} 
+                                onChange={handleInputChange} 
+                                onBlur={handleBlur}
+                                maxLength="14" 
+                                error={cpfCnpjErrors['cpfTrab_ideTrab_'] || validationErrors.cpfTrab}
+                                required={true}
+                            />
+                        </div>
+                        
+                        {(formData.ideTrab.nmTrab || formData.ideTrab.dtNascto) && (
+                            <div className="form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                                {formData.ideTrab.nmTrab && (
+                                    <InputField 
+                                        label="🔒 Nome Completo do Trabalhador" 
+                                        name="nmTrab" 
+                                        section="ideTrab" 
+                                        value={formData.ideTrab.nmTrab} 
+                                        onChange={handleInputChange}
+                                        disabled={true}
+                                        style={{ backgroundColor: '#f5f5f5', cursor: 'not-allowed' }}
+                                    />
+                                )}
+                                {formData.ideTrab.dtNascto && (
+                                    <InputField 
+                                        label="🔒 Data de Nascimento" 
+                                        name="dtNascto" 
+                                        section="ideTrab" 
+                                        value={formData.ideTrab.dtNascto} 
+                                        onChange={handleInputChange}
+                                        disabled={true}
+                                        style={{ backgroundColor: '#f5f5f5', cursor: 'not-allowed' }}
+                                    />
+                                )}
+                            </div>
+                        )}
+                        
+                        {s2500ProcessNumber && (
+                            <div style={{ 
+                                marginTop: '16px', 
+                                padding: '12px', 
+                                backgroundColor: '#e3f2fd', 
+                                borderRadius: '8px',
+                                borderLeft: '4px solid #1976D2',
+                                fontSize: '13px',
+                                color: '#1565C0'
+                            }}>
+                                🔗 <strong>Integração S-2500 → S-2501</strong> | Dados importados do processo <strong>{s2500ProcessNumber}</strong>
+                            </div>
+                        )}
+                    </>
                 )}
             </fieldset>
             )}
@@ -5369,10 +5493,6 @@ function MainForm() {
 
             {activeTab === 'repos' && (
                 <ReposWebService />
-            )}
-
-            {activeTab === 'certificado' && (
-                <CertificadoManager />
             )}
             
             <div className="button-group tab-navigation">

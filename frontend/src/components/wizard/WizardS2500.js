@@ -10,6 +10,7 @@ import Step4WorkerInfo from './Step4WorkerInfo';
 import Step5ContractInfo from './Step5ContractInfo';
 import Step6BaseTributos from './Step6BaseTributos';
 import Step7Validation from './Step7Validation';
+import Step8Repository from './Step8Repository';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
 
@@ -58,6 +59,8 @@ function WizardContent({ company, employee, existingDraft }) {
         return <Step6BaseTributos />;
       case 6:
         return <Step7Validation />;
+      case 7:
+        return <Step8Repository />;
       default:
         return <Step1EventInfo />;
     }

@@ -135,7 +135,8 @@ const STEPS = [
   { id: 4, title: 'Trabalhador', description: 'Dados do trabalhador' },
   { id: 5, title: 'Contrato', description: 'Informações contratuais' },
   { id: 6, title: 'Bases/Tributos', description: 'Bases e tributos' },
-  { id: 7, title: 'Revisar e Salvar', description: 'Revisão final e salvamento' }
+  { id: 7, title: 'Revisar e Salvar', description: 'Revisão final e salvamento' },
+  { id: 8, title: 'Repositório', description: 'Repositório de eventos S-2500' }
 ];
 
 export function WizardProvider({ children, companyId, employeeId, existingDraft }) {
@@ -200,7 +201,7 @@ export function WizardProvider({ children, companyId, employeeId, existingDraft 
     return visitedSteps.has(stepIndex);
   }, [visitedSteps]);
 
-  // isStepComplete recebe índice 0-based (0 a 6)
+  // isStepComplete recebe índice 0-based (0 a 7)
   const isStepComplete = useCallback((stepIndex) => {
     switch (stepIndex) {
       case 0: // Step 1 - Evento
@@ -217,6 +218,8 @@ export function WizardProvider({ children, companyId, employeeId, existingDraft 
         return formData.infoContr?.ideEstab?.infoVlr?.idePeriodo?.length > 0;
       case 6: // Step 7 - Revisar e Salvar
         return formData.validacao?.isValid;
+      case 7: // Step 8 - Repositório (sempre acessível)
+        return true;
       default:
         return false;
     }

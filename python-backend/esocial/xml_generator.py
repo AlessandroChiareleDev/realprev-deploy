@@ -38,6 +38,42 @@ def format_decimal(value, decimals=2) -> str:
     return str(value)
 
 
+def format_data(data_str: str) -> str:
+    """
+    Formata data para o padrão eSocial YYYY-MM-DD
+    Aceita formatos: DDMMYYYY, YYYYMMDD, DD/MM/YYYY, YYYY-MM-DD, etc.
+    """
+    if not data_str:
+        return ""
+    
+    # Se já tem hífen no formato correto, retornar
+    if '-' in data_str and len(data_str) == 10:
+        return data_str
+    
+    # Remover caracteres não numéricos
+    data_limpa = ''.join(filter(str.isdigit, data_str))
+    
+    # Se tem 8 dígitos, verificar formato
+    if len(data_limpa) == 8:
+        # Detectar se é YYYYMMDD (ano começa com 19 ou 20) ou DDMMYYYY
+        primeiros_dois = data_limpa[0:2]
+        
+        # Se começa com 19 ou 20, é YYYYMMDD
+        if primeiros_dois in ['19', '20']:
+            ano = data_limpa[0:4]
+            mes = data_limpa[4:6]
+            dia = data_limpa[6:8]
+        else:
+            # Formato DDMMYYYY
+            dia = data_limpa[0:2]
+            mes = data_limpa[2:4]
+            ano = data_limpa[4:8]
+        
+        return f"{ano}-{mes}-{dia}"
+    
+    return data_str
+
+
 def format_periodo(periodo_str: str) -> str:
     """
     Formata período para o padrão eSocial YYYY-MM
@@ -1078,6 +1114,200 @@ def generate_s3500_xml(
         "cpf_trab": format_cpf(cpf_trab) if cpf_trab else None,
         "per_apur_pgto": per_apur_pgto,
         "ide_seq_proc": ide_seq_proc
+    }
+    
+    return xml_string, dados_dict
+
+
+def generate_s2500_xml_from_draft(draft_data: dict) -> tuple:
+    """
+    Gera XML S-2500 (Processo Trabalhista) a partir dos dados do rascunho.
+    
+    Args:
+        draft_data: Dicionário com formData do rascunho MongoDB
+        
+    Returns:
+        Tupla (xml_string, dados_dict)
+    """
+    from datetime import datetime
+    import uuid
+    
+    # Extrair dados do formData
+    form_data = draft_data.get("formData", {})
+    ide_evento = form_data.get("ideEvento", {})
+    ide_empregador = form_data.get("ideEmpregador", {})
+    info_processo = form_data.get("infoProcesso", {})
+    ide_trab = form_data.get("ideTrab", {})
+    info_contr = form_data.get("infoContr", {})
+    
+    # Gerar ID do evento (padrão XSD: 36 chars = 'ID' + 34 dígitos numéricos)
+    # TS_Id: <xs:length value="36" /> <xs:pattern value="ID\d{34}" />
+    import time
+    timestamp_str = str(int(time.time() * 1000000))  # 16 dígitos (microsegundos)
+    random_digits = str(uuid.uuid4().int)[:18]  # 18 dígitos adicionais
+    evento_id = f"ID{timestamp_str}{random_digits}"[:36]  # Garantir 36 chars exatos
+    
+    # Criar namespace (versão S_01_03_00 conforme XSD oficial)
+    nsmap = {
+        None: "http://www.esocial.gov.br/schema/evt/evtProcTrab/v_S_01_03_00"
+    }
+    
+    # Criar estrutura XML
+    root = etree.Element("eSocial", nsmap=nsmap)
+    evt_proc_trab = etree.SubElement(root, "evtProcTrab", Id=evento_id)
+    
+    # ideEvento
+    ide_evt = etree.SubElement(evt_proc_trab, "ideEvento")
+    etree.SubElement(ide_evt, "indRetif").text = ide_evento.get("indRetif", "1")
+    etree.SubElement(ide_evt, "tpAmb").text = ide_evento.get("tpAmb", "2")
+    etree.SubElement(ide_evt, "procEmi").text = ide_evento.get("procEmi", "1")
+    etree.SubElement(ide_evt, "verProc").text = ide_evento.get("verProc", "1.0")
+    
+    # ideEmpregador
+    ide_emp = etree.SubElement(evt_proc_trab, "ideEmpregador")
+    etree.SubElement(ide_emp, "tpInsc").text = ide_empregador.get("tpInsc", "1")
+    etree.SubElement(ide_emp, "nrInsc").text = format_cnpj(ide_empregador.get("nrInsc", ""))
+    
+    # infoProcesso
+    info_proc = etree.SubElement(evt_proc_trab, "infoProcesso")
+    etree.SubElement(info_proc, "origem").text = info_processo.get("origem", "1")
+    # nrProcTrab: remover formatação (hífens, pontos) - enviar só números
+    nr_proc_raw = info_processo.get("nrProcTrab", "").replace("-", "").replace(".", "")
+    etree.SubElement(info_proc, "nrProcTrab").text = nr_proc_raw
+    
+    # dadosCompl -> infoProcJud
+    if "dadosCompl" in info_processo and "infoProcJud" in info_processo["dadosCompl"]:
+        dados_compl = etree.SubElement(info_proc, "dadosCompl")
+        info_proc_jud_data = info_processo["dadosCompl"]["infoProcJud"]
+        info_proc_jud = etree.SubElement(dados_compl, "infoProcJud")
+        
+        if "dtSent" in info_proc_jud_data:
+            etree.SubElement(info_proc_jud, "dtSent").text = info_proc_jud_data["dtSent"]
+        if "ufVara" in info_proc_jud_data:
+            etree.SubElement(info_proc_jud, "ufVara").text = info_proc_jud_data["ufVara"]
+        if "codMunic" in info_proc_jud_data:
+            etree.SubElement(info_proc_jud, "codMunic").text = str(info_proc_jud_data["codMunic"])
+        if "idVara" in info_proc_jud_data:
+            etree.SubElement(info_proc_jud, "idVara").text = str(info_proc_jud_data["idVara"])
+    
+    # ideTrab
+    ide_trab_elem = etree.SubElement(evt_proc_trab, "ideTrab")
+    etree.SubElement(ide_trab_elem, "cpfTrab").text = format_cpf(ide_trab.get("cpfTrab", ""))
+    
+    if "nmTrab" in ide_trab:
+        etree.SubElement(ide_trab_elem, "nmTrab").text = ide_trab["nmTrab"]
+    if "dtNascto" in ide_trab:
+        # Converter data de DDMMYYYY para YYYY-MM-DD
+        etree.SubElement(ide_trab_elem, "dtNascto").text = format_data(ide_trab["dtNascto"])
+    # ideSeqTrab NÃO incluído - campo opcional e causa erro quando indContr='S'
+    
+    # infoContr - DEVE SER FILHO DE ideTrab (não de evt_proc_trab)
+    if info_contr:
+        info_contr_elem = etree.SubElement(ide_trab_elem, "infoContr")
+        etree.SubElement(info_contr_elem, "tpContr").text = info_contr.get("tpContr", "1")
+        etree.SubElement(info_contr_elem, "indContr").text = info_contr.get("indContr", "S")
+        
+        if "dtAdmOrig" in info_contr:
+            # Converter data de DDMMYYYY para YYYY-MM-DD
+            etree.SubElement(info_contr_elem, "dtAdmOrig").text = format_data(info_contr["dtAdmOrig"])
+        if "indReint" in info_contr:
+            etree.SubElement(info_contr_elem, "indReint").text = info_contr["indReint"]
+        if "indCateg" in info_contr:
+            etree.SubElement(info_contr_elem, "indCateg").text = info_contr["indCateg"]
+        if "indNatAtiv" in info_contr:
+            etree.SubElement(info_contr_elem, "indNatAtiv").text = info_contr["indNatAtiv"]
+        if "indMotDeslig" in info_contr:
+            etree.SubElement(info_contr_elem, "indMotDeslig").text = info_contr["indMotDeslig"]
+        if "indUnic" in info_contr:
+            etree.SubElement(info_contr_elem, "indUnic").text = info_contr["indUnic"]
+        if "matricula" in info_contr:
+            etree.SubElement(info_contr_elem, "matricula").text = info_contr["matricula"]
+        if "codCateg" in info_contr:
+            etree.SubElement(info_contr_elem, "codCateg").text = str(info_contr["codCateg"])
+        if "dtInicio" in info_contr:
+            # Converter data de DDMMYYYY para YYYY-MM-DD
+            etree.SubElement(info_contr_elem, "dtInicio").text = format_data(info_contr["dtInicio"])
+        
+        # ideEstab
+        if "ideEstab" in info_contr:
+            ide_estab_data = info_contr["ideEstab"]
+            ide_estab = etree.SubElement(info_contr_elem, "ideEstab")
+            etree.SubElement(ide_estab, "tpInsc").text = ide_estab_data.get("tpInsc", "1")
+            etree.SubElement(ide_estab, "nrInsc").text = format_cnpj(ide_estab_data.get("nrInsc", ""))
+            
+            # infoVlr
+            if "infoVlr" in ide_estab_data:
+                info_vlr_data = ide_estab_data["infoVlr"]
+                info_vlr = etree.SubElement(ide_estab, "infoVlr")
+                
+                if "compIni" in info_vlr_data:
+                    etree.SubElement(info_vlr, "compIni").text = format_periodo(info_vlr_data["compIni"])
+                if "compFim" in info_vlr_data:
+                    etree.SubElement(info_vlr, "compFim").text = format_periodo(info_vlr_data["compFim"])
+                if "indReperc" in info_vlr_data:
+                    etree.SubElement(info_vlr, "indReperc").text = str(info_vlr_data["indReperc"])
+                # indenSD e indenAbono são tipo TS_sim - só aceita "S", omitir se "N"
+                if info_vlr_data.get("indenSD") == "S":
+                    etree.SubElement(info_vlr, "indenSD").text = "S"
+                if info_vlr_data.get("indenAbono") == "S":
+                    etree.SubElement(info_vlr, "indenAbono").text = "S"
+                
+                # idePeriodo
+                if "idePeriodo" in info_vlr_data:
+                    for periodo_data in info_vlr_data["idePeriodo"]:
+                        ide_periodo = etree.SubElement(info_vlr, "idePeriodo")
+                        
+                        if "perRef" in periodo_data:
+                            etree.SubElement(ide_periodo, "perRef").text = format_periodo(periodo_data["perRef"])
+                        
+                        # basesCp
+                        if "basesCp" in periodo_data:
+                            bases_cp_data = periodo_data["basesCp"]
+                            bases_cp = etree.SubElement(ide_periodo, "basesCp")
+                            
+                            if "vrBcCp00" in bases_cp_data:
+                                etree.SubElement(bases_cp, "vrBcCp00").text = format_decimal(bases_cp_data["vrBcCp00"])
+                            if "vrBcCp15" in bases_cp_data:
+                                etree.SubElement(bases_cp, "vrBcCp15").text = format_decimal(bases_cp_data["vrBcCp15"])
+                            if "vrBcCp20" in bases_cp_data:
+                                etree.SubElement(bases_cp, "vrBcCp20").text = format_decimal(bases_cp_data["vrBcCp20"])
+                            if "vrBcCp25" in bases_cp_data:
+                                etree.SubElement(bases_cp, "vrBcCp25").text = format_decimal(bases_cp_data["vrBcCp25"])
+                            if "vrSuspBcCp00" in bases_cp_data:
+                                etree.SubElement(bases_cp, "vrSuspBcCp00").text = format_decimal(bases_cp_data["vrSuspBcCp00"])
+                            if "vrSuspBcCp15" in bases_cp_data:
+                                etree.SubElement(bases_cp, "vrSuspBcCp15").text = format_decimal(bases_cp_data["vrSuspBcCp15"])
+                            if "vrSuspBcCp20" in bases_cp_data:
+                                etree.SubElement(bases_cp, "vrSuspBcCp20").text = format_decimal(bases_cp_data["vrSuspBcCp20"])
+                            if "vrSuspBcCp25" in bases_cp_data:
+                                etree.SubElement(bases_cp, "vrSuspBcCp25").text = format_decimal(bases_cp_data["vrSuspBcCp25"])
+                            if "vrDescSest" in bases_cp_data:
+                                etree.SubElement(bases_cp, "vrDescSest").text = format_decimal(bases_cp_data["vrDescSest"])
+                            if "vrCalcSest" in bases_cp_data:
+                                etree.SubElement(bases_cp, "vrCalcSest").text = format_decimal(bases_cp_data["vrCalcSest"])
+                            if "vrDescSenat" in bases_cp_data:
+                                etree.SubElement(bases_cp, "vrDescSenat").text = format_decimal(bases_cp_data["vrDescSenat"])
+                            if "vrCalcSenat" in bases_cp_data:
+                                etree.SubElement(bases_cp, "vrCalcSenat").text = format_decimal(bases_cp_data["vrCalcSenat"])
+                            if "vrSalFam" in bases_cp_data:
+                                etree.SubElement(bases_cp, "vrSalFam").text = format_decimal(bases_cp_data["vrSalFam"])
+                            if "vrSalMat" in bases_cp_data:
+                                etree.SubElement(bases_cp, "vrSalMat").text = format_decimal(bases_cp_data["vrSalMat"])
+    
+    # Gerar string XML
+    xml_string = etree.tostring(
+        root,
+        pretty_print=True,
+        xml_declaration=True,
+        encoding='UTF-8'
+    ).decode('utf-8')
+    
+    # Dados para referência
+    dados_dict = {
+        "evento_id": evento_id,
+        "cpf_trab": format_cpf(ide_trab.get("cpfTrab", "")),
+        "nr_proc_trab": info_processo.get("nrProcTrab", ""),
+        "nm_trab": ide_trab.get("nmTrab", "")
     }
     
     return xml_string, dados_dict

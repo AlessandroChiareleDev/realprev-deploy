@@ -1,8 +1,396 @@
 # 📚 Documentação Técnica - Sistema eSocial S-2500/S-2501
 
 > **Sistema de Gestão de Processos Trabalhistas e Tributos - Arquitetura Híbrida**  
-> Versão: 3.1 | Data: 25 de Janeiro 2026  
-> **Última Atualização:** Adicionada regra DOMÉSTICO (CNAE 9700500) - Códigos de receita específicos
+> Versão: 3.4 | Data: 31 de Janeiro 2026  
+> **Última Atualização:** Correção da Validação de Status S-2500 (Backend em Inglês)
+
+---
+
+## 🔧 CORREÇÃO: VALIDAÇÃO DE STATUS S-2500 → S-2501 (31/01/2026)
+
+### 🐛 Bug Crítico Corrigido
+
+**Problema:** Sistema permitia geração de S-2501 mesmo com S-2500 no status `sent` (Enviado ao eSocial), quando deveria bloquear.
+
+**Causa Raiz:** Incompatibilidade de formato entre Frontend e Backend
+- **Frontend esperava:** Códigos curtos (`'S'`, `'RJ'`, `'E'`)
+- **Backend retornava:** Palavras em inglês (`'sent'`, `'rejected'`, `'error'`)
+
+**Solução:** Atualização do frontend para usar valores reais do backend (lowercase).
+
+📄 **Documentação Completa:** [CORRECAO_VALIDACAO_STATUS_S2500_S2501.md](CORRECAO_VALIDACAO_STATUS_S2500_S2501.md)
+
+### Mapeamento de Status
+
+| Status Backend | Significado | Geração S-2501 |
+|---------------|-------------|----------------|
+| `sent` | Enviado ao eSocial (aguardando) | ❌ **BLOQUEADO** |
+| `rejected` | Rejeitado com erros | ❌ **BLOQUEADO** |
+| `error` | Erro de processamento | ❌ **BLOQUEADO** |
+| `processed` | Processado com Sucesso | ✅ **PERMITIDO** |
+| `signed` | XML assinado | ✅ **PERMITIDO** |
+| `generated` | XML gerado | ✅ **PERMITIDO** |
+| `draft` | Rascunho | ✅ **PERMITIDO** |
+
+**Arquivo Modificado:** `frontend/src/components/ReposWebService.js` (linhas 810-880)
+
+---
+
+## 🛡️ VALIDAÇÃO AUTOMÁTICA S-2500 (30/01/2026)
+
+### ✅ Funcionalidade Implementada: Bloqueio S-2501 por Erros no S-2500
+
+**Localização:** `frontend/src/components/ReposWebService.js` (função `handleXmlSubmit`)
+
+**Problema Resolvido:**
+Sistema permitia gerar S-2501 mesmo quando S-2500 estava **REJEITADO** ou continha **ocorrências/erros** reportados pelo eSocial, resultando em XMLs inconsistentes.
+
+**Solução Implementada:**
+
+#### 1️⃣ **Detecção Automática de Erros**
+```javascript
+// Busca S-2500 por CPF
+const s2500Response = await axios.get(`http://localhost:8001/api/s2500/drafts?cpf=${cpfLimpo}`);
+
+// Filtra por número do processo (comparação sem formatação)
+const processoLimpo = processoComTipo.replace(/\D/g, '');
+const s2500Records = s2500Response.data.drafts.filter(draft => {
+    const nrProcTrab = draft.nrProcTrab || 
+                      draft.formData?.infoProcesso?.nrProcTrab || 
+                      draft.formData?.ideProc?.nrProcTrab;
+    const nrProcTrabLimpo = (nrProcTrab || '').replace(/\D/g, '');
+    return nrProcTrabLimpo === processoLimpo;
+});
+
+// Detecta ocorrências/erros automaticamente
+const ocorrencias = latestS2500.ocorrencias || latestS2500.erros || [];
+const isRejected = status.includes('REJEIT') || 
+                  (Array.isArray(ocorrencias) && ocorrencias.length > 0);
+```
+
+**Campos verificados no MongoDB:**
+- `status`: "REJEITADO", "REJECTED", "sent" (pode ter erros mesmo com status "sent")
+- `ocorrencias`: Array de objetos com erros reportados pelo eSocial
+- `erros`: Campo alternativo para erros
+
+#### 2️⃣ **Fluxo de Validação**
+
+| Cenário | Condição | Ação |
+|---------|----------|------|
+| **S-2500 com erros** | `status.includes('REJEIT')` OU `ocorrencias.length > 0` | ❌ **BLOQUEIA** geração S-2501 → Mostra erros → Redireciona para Wizard S-2500 |
+| **S-2500 PENDENTE** | `status === 'PENDENTE/ENVIADO'` | ⏳ **AGUARDA** retorno do eSocial → Alerta usuário |
+| **Sem S-2500** | Processo não encontrado | ➕ **CRIA NOVO** → Redireciona para Wizard S-2500 limpo |
+| **S-2500 OK** | `status === 'SENT'` E `ocorrencias.length === 0` | ✅ **PERMITE** gerar S-2501 |
+
+#### 3️⃣ **Mensagens ao Usuário**
+
+**Quando há erros/ocorrências:**
+```javascript
+let mensagemErros = `❌ S-2500 COM ERROS!\n\n`;
+mensagemErros += `Foram encontrados ${ocorrencias.length} erro(s) no S-2500:\n\n`;
+
+// Mostra até 5 primeiros erros
+const primeirosCinco = ocorrencias.slice(0, 5);
+primeirosCinco.forEach((ocor, idx) => {
+    const codigo = ocor.codigo || ocor.codResposta || 'N/A';
+    const descr = ocor.descricao || ocor.dscResposta || 'Erro desconhecido';
+    mensagemErros += `${idx + 1}. [${codigo}] ${descr}\n`;
+});
+
+if (ocorrencias.length > 5) {
+    mensagemErros += `\n... e mais ${ocorrencias.length - 5} erro(s).\n`;
+}
+
+mensagemErros += '\nVocê será redirecionado para o Wizard S-2500.';
+alert(mensagemErros);
+```
+
+**Exemplo de mensagem:**
+```
+❌ S-2500 COM ERROS!
+
+Foram encontrados 18 erro(s) no S-2500:
+
+1. [?] 17: A estrutura do arquivo XML está em desconformidade com o esquema XSD.
+2. [?] 17: A estrutura do arquivo XML está em desconformidade com o esquema XSD.
+...
+
+Você será redirecionado para o Wizard S-2500.
+```
+
+#### 4️⃣ **Redirecionamento Automático**
+
+**Para Wizard S-2500 (editar evento existente):**
+```javascript
+const draftId = latestS2500.id;
+const companyId = latestS2500.companyId || latestS2500.company_id;
+const employeeId = latestS2500.employeeId || latestS2500.employee_id;
+
+const wizardUrl = `/wizard-s2500/company/${companyId}/employee/${employeeId}/draft/${draftId}`;
+window.location.href = wizardUrl;
+```
+
+**Rota gerada (exemplo):**
+```
+/wizard-s2500/company/5/employee/7/draft/697bf8b5608c039cff02a49b
+```
+
+#### 5️⃣ **Busca Inteligente de Processo**
+
+**Problema:** Campo `nrProcTrab` pode estar em 3 localizações diferentes no MongoDB:
+- `draft.nrProcTrab` (raiz)
+- `draft.formData.infoProcesso.nrProcTrab` (estrutura S-2500)
+- `draft.formData.ideProc.nrProcTrab` (estrutura alternativa)
+
+**Solução:** Busca hierárquica com fallback
+```javascript
+const nrProcTrab = draft.nrProcTrab || 
+                  draft.formData?.infoProcesso?.nrProcTrab || 
+                  draft.formData?.ideProc?.nrProcTrab;
+```
+
+**Comparação sem formatação:**
+```javascript
+// Entrada: "0001234-56.2025.5.01.0001"
+// MongoDB: "00012345620255010001" (pode estar sem formatação)
+// Solução: Remove todos os caracteres não numéricos antes de comparar
+const processoLimpo = processo.replace(/\D/g, '');
+```
+
+### 🎯 Impacto
+
+**Antes:**
+- ❌ S-2501 gerado mesmo com S-2500 rejeitado
+- ❌ Erros descobertos apenas após envio ao eSocial
+- ❌ Retrabalho para corrigir dados
+
+**Depois:**
+- ✅ Validação preventiva antes de gerar S-2501
+- ✅ Usuário alertado sobre erros específicos
+- ✅ Redirecionamento automático para correção
+- ✅ Economia de tempo e custos com envios inválidos
+
+### 📊 Estatísticas de Detecção
+
+**Campos monitorados:**
+- Status rejeitado: `status.includes('REJEIT')`
+- Ocorrências eSocial: `ocorrencias.length > 0`
+- Erros técnicos: `erros.length > 0`
+
+**Tipos de erro detectados:**
+- Erros de validação XSD
+- Rejeições do eSocial
+- Campos obrigatórios ausentes
+- Valores inválidos
+
+---
+
+## 🔍 SPRINT 0 - INVESTIGAÇÃO TÉCNICA (29/01/2026)
+
+### Objetivo
+Mapear estado atual do sistema antes de implementar integração automática S-2500 → S-2501.
+
+### ✅ Resultados da Investigação
+
+#### 1️⃣ **Wizard S-2500 - CONFIRMADO EXISTENTE** ✅
+
+**Localização:** `frontend/src/components/wizard/`
+
+**Estrutura Completa:**
+- **WizardS2500.js** - Componente principal com gerenciamento de steps
+- **WizardContext.js** - Context API para estado compartilhado
+- **WizardStepper.js** - Navegação entre etapas
+- **s2500Options.js** - ENUMs e constantes
+
+**8 Steps Implementados:**
+1. **Step1EventInfo.js** - `indRetif`, `tpAmb`, `procEmi`, `verProc`
+2. **Step2EmployerInfo.js** - `tpInsc`, `nrInsc` (CNPJ/CPF)
+3. **Step3ProcessInfo.js** - `origem`, `nrProcTrab`, `tpTrib`, `codVara`, `dtSentenca`
+4. **Step4WorkerInfo.js** - `cpfTrab`, `nmTrab`, `dtNascto`
+5. **Step5ContractInfo.js** - `tpContr`, `indContr`, `matricula`, `codCateg`, etc.
+6. **Step6BaseTributos.js** - Bases de contribuição (INSS, IRRF)
+7. **Step7Validation.js** - Revisão e validação dos dados
+8. **Step8XMLGeneration.js** - Geração e envio do XML S-2500
+
+**Rotas Configuradas (App.js):**
+```javascript
+/wizard-s2500                                         // Início limpo
+/wizard-s2500/company/:companyId/employee/:employeeId // Com dados preenchidos
+/wizard-s2500/.../draft/:draftId                      // Retomar rascunho
+```
+
+**Sistema de Rascunhos:** ✅ Implementado
+- Endpoint: `POST /api/s2500/draft`, `GET /api/s2500/drafts`
+- MongoDB Collection: `s2500_drafts`
+
+**⚠️ DESCOBERTA CRÍTICA:** 
+Rota de integração já existe: `/s2501/.../from-s2500/:draftId` (App.js linha 269)
+- Indica que **parte da integração S-2500 → S-2501 já foi iniciada**
+- Necessário investigar componente S2501 para verificar se recebe parâmetro `from-s2500`
+
+#### 2️⃣ **Estrutura MongoDB - MAPEADA** ✅
+
+**Collections Identificadas (mongodb_config.py):**
+
+| Collection | Propósito | Índices | Status |
+|------------|-----------|---------|--------|
+| `esocial_events` | Eventos S-2500 finalizados | `event_id` (único), `cpfTrab`, `nrInsc`, `nrProcTrab`, `status`, `created_at` | ✅ Ativo |
+| `s2500_drafts` | Rascunhos do Wizard S-2500 | `username`, `createdAt` | ✅ Ativo |
+| `s2501_events` | Eventos S-2501 processados | `event_id` (único), `cpf_trab`, `cnpj_empregador`, `created_at` | ✅ Ativo |
+| `s2501_drafts` | Rascunhos S-2501 | `username`, `createdAt` | ✅ Ativo |
+| **`s2500_worker_cache`** | **Cache S-2500 → S-2501** | CPF + company_id (chave), expires_at (90 dias) | **🔧 PENDENTE CRIAR** |
+| `certified_companies` | Cache SERPRO (Simples/MEI) | `cnpj`, `expires_at` (90 dias) | ✅ Ativo |
+| `users` | Autenticação | `username` (único), `email` (único) | ✅ Ativo |
+| `audit_logs` | Logs de auditoria | `action`, `timestamp`, `user_id` | ✅ Ativo |
+
+**Schema S-2500 (esocial_events):**
+```javascript
+{
+  event_id: "ID-S2500-20260129-001",
+  ideTrab: { cpfTrab: "12345678901", nmTrab: "João Silva", dtNascto: "1980-01-15" },
+  ideEmpregador: { tpInsc: 1, nrInsc: "12345678000190" },
+  infoProcesso: { nrProcTrab: "0001234-56.2025.5.01.0001", origem: 1, tpTrib: 1 },
+  status: "sent",
+  xml_signed: "<eSocial>...</eSocial>",
+  protocol: "1.2.202501290001234567.1.12345678901.2",
+  created_at: ISODate("2026-01-29T12:00:00Z")
+}
+```
+
+**⚠️ GAP IDENTIFICADO:**
+Collection `s2500_worker_cache` mencionada em `Collections.S2500_WORKER_CACHE` mas **não possui índices criados** em `ensure_indexes()`.
+- **Ação necessária:** Adicionar índices para performance (CPF, company_id, expires_at)
+
+#### 3️⃣ **Integração SERPRO - CONFIRMADA** ✅
+
+**Endpoints Backend (main.py):**
+
+| Endpoint | Método | Propósito | Cache | Status |
+|----------|--------|-----------|-------|--------|
+| `/api/serpro/cpf/{cpf}` | GET | Consulta nome e situação CPF | 90 dias | ✅ Funcional |
+| `/api/serpro/cnpj/{cnpj}` | GET | Consulta dados CNPJ | 90 dias | ✅ Funcional |
+| `/api/serpro/simples/{cnpj}` | GET | **Detecta MEI (3% cálculo)** | 90 dias | ✅ Funcional |
+| `/api/serpro/caepf/{caepf}` | GET | Consulta CAEPF (produtor rural) | 90 dias | ✅ Funcional |
+
+**Serviço (services/serpro_service.py):**
+- `SerpoCPFService` - Valida CPF e retorna nome
+- `SerpoCNPJService` - Consulta CNPJ na Receita Federal
+- `SerproSimplesCAEPFService` - **CRÍTICO para MEI** (detecta optante Simples Nacional)
+
+**Integração com Wizard S-2500:**
+- Step2EmployerInfo usa `/api/serpro/cnpj/{cnpj}` para autocompletar nome empresa
+- Step4WorkerInfo usa `/api/serpro/cpf/{cpf}` para validar trabalhador
+
+**🔍 Teste Necessário:**
+```bash
+# Verificar se API SERPRO responde (autenticação requerida)
+curl http://localhost:8001/api/serpro/simples/12345678000190
+```
+
+**⚠️ DEPENDÊNCIA CRÍTICA:**
+MEI detection via SERPRO é **obrigatória** para cálculo correto do S-2501:
+- MEI → 3% (CNPJ inicia com 34xxx000)
+- Não-MEI → 20% (INSS empregador normal)
+
+#### 4️⃣ **Fluxo Atual S-2500** 📊
+
+**Fluxo Completo Mapeado:**
+
+```
+┌─────────────────┐
+│ Employees.js    │  Botão "Criar S-2500"
+│ (Dashboard)     │
+└────────┬────────┘
+         │ handleStartS2500(employee)
+         v
+┌─────────────────────────────────────┐
+│ WizardS2500.js                      │
+│ URL: /wizard-s2500/company/123/     │
+│      employee/456                   │
+└───────────┬─────────────────────────┘
+            │ Auto-fill: company + employee data
+            v
+      ┌──────────────┐
+      │ Step 1 → 8   │ (8 etapas completas)
+      └──────┬───────┘
+             │ Draft auto-save a cada step
+             v
+      ┌────────────────────────┐
+      │ POST /api/s2500/draft  │ MongoDB: s2500_drafts
+      └────────────────────────┘
+             │ Step 8: Finalizar
+             v
+      ┌──────────────────────────────┐
+      │ POST /api/s2500/sign/{id}    │ Assinar XML (certificado A1)
+      │ POST /api/s2500/send/{id}    │ Enviar para eSocial
+      └──────────┬───────────────────┘
+                 │ Salva evento final
+                 v
+          ┌──────────────────────┐
+          │ MongoDB Collection:  │
+          │ esocial_events       │
+          │ status: "sent"       │
+          │ protocol: "1.2.xxx"  │
+          └──────────────────────┘
+                 │
+                 │ ❓ INTEGRAÇÃO S-2501 (PENDENTE IMPLEMENTAR)
+                 v
+          ┌───────────────────┐
+          │ /s2501/.../       │  Rota existe mas componente
+          │ from-s2500/:id    │  pode não estar completo
+          └───────────────────┘
+```
+
+**Pontos de Integração Potenciais:**
+
+1. **Step8XMLGeneration.js** - Após envio bem-sucedido
+   - Adicionar redirect: `navigate(/s2501/.../from-s2500/${draftId})`
+   
+2. **ReposWebServiceS2500.js** - Listagem de eventos enviados
+   - Adicionar botão "Criar S-2501" se processo ainda não tem tributos
+
+3. **Backend /api/s2500/send/{draft_id}** - Response após envio
+   - Adicionar flag `requiresTributos: true` no response
+   - Frontend detecta e redireciona automaticamente
+
+### 📊 Análise de Impacto
+
+#### 🟢 **Componentes Existentes (Reutilizáveis)**
+- ✅ Wizard S-2500 completo (8 steps)
+- ✅ Sistema de drafts MongoDB
+- ✅ Integração SERPRO (MEI detection)
+- ✅ Rota S-2501 com parâmetro `from-s2500`
+- ✅ Collections MongoDB preparadas
+
+#### 🟡 **Componentes Parciais (Necessitam Completar)**
+- ⚠️ Componente S2501 (verificar se recebe `from-s2500/:draftId`)
+- ⚠️ Cache `s2500_worker_cache` (índices faltando)
+- ⚠️ Backend service para migração de dados S-2500 → S-2501
+
+#### 🔴 **Componentes Faltando (Criar do Zero)**
+- ❌ PendencyGuard (bloqueio modal se processo pendente)
+- ❌ DataMigrationService (backend - popular S-2501 com dados S-2500)
+- ❌ Hook `usePendencyCheck` (frontend - verificar pendências)
+- ❌ Notificação automática "Processo S-2500 enviado, criar S-2501 agora?"
+
+### 🎯 Próximas Ações Recomendadas
+
+#### Sprint 1 - Análise Detalhada (2-3 dias)
+1. ✅ Ler componente `S2501.js` para entender estrutura atual
+2. ✅ Verificar se Wizard S-2501 existe (similar ao S-2500)
+3. ✅ Testar rota `/s2501/.../from-s2500/:draftId` manualmente
+4. ✅ Mapear quais campos de S-2500 alimentam S-2501 (XSD cross-reference)
+
+#### Sprint 2 - Backend DataMigration (5-7 dias)
+1. ✅ Criar `DataMigrationService.get_s2500_data(draft_id)`
+2. ✅ Implementar cache `s2500_worker_cache` com índices corretos
+3. ✅ Endpoint `/api/s2501/from-s2500/{draft_id}` (retorna dados pré-preenchidos)
+
+#### Sprint 3 - Frontend Integration (7-10 dias)
+1. ✅ Modificar `Step8XMLGeneration.js` para redirect automático
+2. ✅ Criar modal de confirmação "Deseja criar S-2501 agora?"
+3. ✅ Implementar PendencyGuard em componente S-2501
+4. ✅ Adicionar indicador visual no dashboard (processos sem tributos)
 
 ---
 

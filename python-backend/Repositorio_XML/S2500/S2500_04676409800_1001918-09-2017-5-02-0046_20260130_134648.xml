@@ -1,0 +1,67 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<eSocial xmlns="http://www.esocial.gov.br/schema/evt/evtProcTrab/v_S_01_02_00">
+  <evtProcTrab Id="ID85ECA74641804BABB3B9C5BD6F2D5C3B">
+    <ideEvento indRetif="1" tpAmb="2" procEmi="1" verProc="1.0"/>
+    <ideEmpregador tpInsc="1" nrInsc="09346601000125"/>
+    <infoProcesso origem="1" nrProcTrab="1001918-09.2017.5.02.0046">
+      <dadosCompl>
+        <infoProcJud dtSent="2025-12-11" ufVara="SP" codMunic="3550308" idVara="46"/>
+      </dadosCompl>
+    </infoProcesso>
+    <ideTrab cpfTrab="04676409800" nmTrab="JOSE DA SILVA BASSO" dtNascto="1962-09-23" ideSeqTrab="1"/>
+    <infoContr tpContr="1" indContr="S" dtAdmOrig="1998-08-17" indCateg="N" indNatAtiv="N" indMotDeslig="N" matricula="9000011" codCateg="101" dtInicio="2013-11-01">
+      <ideEstab tpInsc="1" nrInsc="09346601000125">
+        <infoVlr compIni="2013-11" compFim="2017-10" indReperc="1" indenSD="N" indenAbono="N">
+          <idePeriodo perRef="2013-11"/>
+          <idePeriodo perRef="2013-12"/>
+          <idePeriodo perRef="2014-01"/>
+          <idePeriodo perRef="2014-02"/>
+          <idePeriodo perRef="2014-03"/>
+          <idePeriodo perRef="2014-04"/>
+          <idePeriodo perRef="2014-05"/>
+          <idePeriodo perRef="2014-06"/>
+          <idePeriodo perRef="2014-07"/>
+          <idePeriodo perRef="2014-08"/>
+          <idePeriodo perRef="2014-09"/>
+          <idePeriodo perRef="2014-10"/>
+          <idePeriodo perRef="2014-11"/>
+          <idePeriodo perRef="2014-12"/>
+          <idePeriodo perRef="2015-01"/>
+          <idePeriodo perRef="2015-02"/>
+          <idePeriodo perRef="2015-03"/>
+          <idePeriodo perRef="2015-04"/>
+          <idePeriodo perRef="2015-05"/>
+          <idePeriodo perRef="2015-06"/>
+          <idePeriodo perRef="2015-07"/>
+          <idePeriodo perRef="2015-08"/>
+          <idePeriodo perRef="2015-09"/>
+          <idePeriodo perRef="2015-10"/>
+          <idePeriodo perRef="2015-11"/>
+          <idePeriodo perRef="2015-12"/>
+          <idePeriodo perRef="2016-01"/>
+          <idePeriodo perRef="2016-02"/>
+          <idePeriodo perRef="2016-03"/>
+          <idePeriodo perRef="2016-04"/>
+          <idePeriodo perRef="2016-05"/>
+          <idePeriodo perRef="2016-06"/>
+          <idePeriodo perRef="2016-07"/>
+          <idePeriodo perRef="2016-08"/>
+          <idePeriodo perRef="2016-09"/>
+          <idePeriodo perRef="2016-10"/>
+          <idePeriodo perRef="2016-11"/>
+          <idePeriodo perRef="2016-12"/>
+          <idePeriodo perRef="2017-01"/>
+          <idePeriodo perRef="2017-02"/>
+          <idePeriodo perRef="2017-03"/>
+          <idePeriodo perRef="2017-04"/>
+          <idePeriodo perRef="2017-05"/>
+          <idePeriodo perRef="2017-06"/>
+          <idePeriodo perRef="2017-07"/>
+          <idePeriodo perRef="2017-08"/>
+          <idePeriodo perRef="2017-09"/>
+          <idePeriodo perRef="2017-10"/>
+        </infoVlr>
+      </ideEstab>
+    </infoContr>
+  </evtProcTrab>
+</eSocial>

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import './ReposWebService.css';
 
@@ -85,6 +86,9 @@ const ReposWebServiceS2500 = () => {
     const [generateCpf, setGenerateCpf] = useState('');
     const [generateLoading, setGenerateLoading] = useState(false);
     const [showGenerateCpfDropdown, setShowGenerateCpfDropdown] = useState(false);
+    const [availableWorkers, setAvailableWorkers] = useState([]);
+    const [allDraftsForGenerate, setAllDraftsForGenerate] = useState([]);
+    const [selectedWorkerProcesses, setSelectedWorkerProcesses] = useState([]);
     
     // Modal S-3500 Exclusão
     const [showS3500Modal, setShowS3500Modal] = useState(false);
@@ -98,6 +102,13 @@ const ReposWebServiceS2500 = () => {
     // Painel de Debug de Ocorrências
     const [showDebugPanel, setShowDebugPanel] = useState(false);
     const [debugOcorrencia, setDebugOcorrencia] = useState(null);
+    
+    // Scheduler S-2500
+    const [schedulerStatus, setSchedulerStatus] = useState(null);
+    const [loadingScheduler, setLoadingScheduler] = useState(false);
+    const [showSchedulerLogsModal, setShowSchedulerLogsModal] = useState(false);
+    const [schedulerLogs, setSchedulerLogs] = useState([]);
+    const [loadingLogs, setLoadingLogs] = useState(false);
 
     // Carregar lista de CPFs disponíveis
     const loadAvailableCpfs = useCallback(async () => {
@@ -155,17 +166,54 @@ const ReposWebServiceS2500 = () => {
     useEffect(() => {
         loadDrafts();
         loadAvailableCpfs();
+        loadSchedulerStatus();
         
         refreshInterval.current = setInterval(() => {
             loadDrafts();
         }, 5000);
         
+        // Atualizar status do scheduler a cada 30 segundos
+        const schedulerInterval = setInterval(loadSchedulerStatus, 30000);
+        
         return () => {
             if (refreshInterval.current) {
                 clearInterval(refreshInterval.current);
             }
+            clearInterval(schedulerInterval);
         };
     }, [loadDrafts, loadAvailableCpfs]);
+    
+    // Carregar status do scheduler S-2500
+    const loadSchedulerStatus = async () => {
+        try {
+            const token = localStorage.getItem('access_token');
+            const response = await axios.get('http://localhost:8001/api/esocial/s2500/scheduler/status', {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            setSchedulerStatus(response.data);
+        } catch (err) {
+            console.error('Erro ao carregar status do scheduler S-2500:', err);
+            setSchedulerStatus({ status: 'stopped', mensagem: 'Erro ao conectar' });
+        }
+    };
+    
+    // Carregar logs do scheduler S-2500
+    const loadSchedulerLogs = async () => {
+        setLoadingLogs(true);
+        try {
+            const token = localStorage.getItem('access_token');
+            const response = await axios.get('http://localhost:8001/api/esocial/s2500/scheduler/logs', {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            setSchedulerLogs(response.data.execucoes || []);
+            setShowSchedulerLogsModal(true);
+        } catch (err) {
+            console.error('Erro ao carregar logs do scheduler S-2500:', err);
+            alert('Erro ao carregar logs do scheduler');
+        } finally {
+            setLoadingLogs(false);
+        }
+    };
 
     // Reconstruir XML de objeto para string
     const reconstructXml = (xml) => {
@@ -199,6 +247,41 @@ const ReposWebServiceS2500 = () => {
         const filename = `S2500_${cpf}_${processo}.xml`;
         
         const blob = new Blob([xml], { type: 'application/xml' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        window.URL.revokeObjectURL(url);
+    };
+
+    // Visualizar Retorno S-5501
+    const handleViewRetorno = (draft) => {
+        const s5501_xml = draft.s5501_xml;
+        if (!s5501_xml) {
+            alert('⚠️ Retorno S-5501 não disponível.\n\nClique no botão "Consultar" para baixar do eSocial.');
+            return;
+        }
+        setXmlContent(s5501_xml);
+        setSelectedDraft(draft);
+        setShowXmlModal(true);
+    };
+
+    // Baixar Retorno S-5501
+    const handleDownloadRetorno = (draft) => {
+        const s5501_xml = draft.s5501_xml;
+        if (!s5501_xml) {
+            alert('⚠️ Retorno S-5501 não disponível.\n\nClique no botão "Consultar" para baixar do eSocial.');
+            return;
+        }
+        
+        const cpf = draft.formData?.ideTrab?.cpfTrab || 'unknown';
+        const processo = (draft.formData?.infoProcesso?.nrProcTrab || 'processo').replace(/\//g, '-');
+        const filename = `S5501_${cpf}_${processo}_RETORNO.xml`;
+        
+        const blob = new Blob([s5501_xml], { type: 'application/xml' });
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -249,6 +332,20 @@ const ReposWebServiceS2500 = () => {
     const handleSendSubmit = async () => {
         setShowSendModal(false);
         setActionLoading(sendDraftId);
+        
+        // Buscar dados do draft antes de enviar
+        let draftData = null;
+        try {
+            const token = localStorage.getItem('access_token');
+            const draftResponse = await axios.get('http://localhost:8001/api/s2500/drafts', {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            const allDrafts = draftResponse.data.drafts || draftResponse.data || [];
+            draftData = allDrafts.find(d => (d._id || d.id) === sendDraftId);
+        } catch (err) {
+            console.error('Erro ao buscar draft:', err);
+        }
+        
         try {
             const token = localStorage.getItem('access_token');
             const formData = new FormData();
@@ -260,8 +357,31 @@ const ReposWebServiceS2500 = () => {
                 { headers: { Authorization: `Bearer ${token}` } }
             );
             
-            alert(`✅ XML enviado para eSocial!\n\nProtocolo: ${response.data.protocolo || 'N/A'}\nData/Hora: ${response.data.dh_recepcao || 'N/A'}\nStatus: ${response.data.descricao || 'Processando'}`);
-            loadDrafts();
+            await loadDrafts();
+            
+            // Verificar se S-5501 foi baixado automaticamente
+            const s5501Info = response.data.s5501_automatico;
+            let mensagemS5501 = '';
+            
+            if (s5501Info?.baixado) {
+                mensagemS5501 = '\n\n✅ Retorno S-5501 baixado automaticamente!\n📋 Use os botões na coluna XML para visualizar.';
+            } else if (s5501Info?.mensagem) {
+                mensagemS5501 = `\n\n⏳ ${s5501Info.mensagem}`;
+            }
+            
+            // Mostrar sucesso
+            alert(`✅ XML enviado para eSocial!\n\nProtocolo: ${response.data.protocolo || 'N/A'}\nData/Hora: ${response.data.dh_recepcao || 'N/A'}\nStatus: ${response.data.descricao || 'Processando'}${mensagemS5501}\n\n🔄 Redirecionando para S-2501...`);
+            
+            // Redirecionar automaticamente para S-2501
+            if (draftData) {
+                // Usar o company_id que vem do draft (ID numérico do SQLite)
+                const companyId = draftData.company_id || 'default';
+                const cpfTrab = draftData.formData?.ideTrab?.cpfTrab?.replace(/\D/g, '') || '';
+                
+                console.log('🔄 Redirecionando para S-2501 com:', { companyId, cpfTrab, draftId: sendDraftId });
+                
+                window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${sendDraftId}`;
+            }
         } catch (err) {
             console.error('Erro ao enviar:', err);
             alert('❌ Erro ao enviar XML:\n\n' + (err.response?.data?.detail || err.message));
@@ -271,36 +391,52 @@ const ReposWebServiceS2500 = () => {
         }
     };
 
-    // Consultar status
+    // Consultar status e baixar S-5501 automaticamente (igual S-2501)
     const handleConsultar = async (draftId) => {
         setActionLoading(draftId);
         try {
             const token = localStorage.getItem('access_token');
-            const response = await axios.get(
-                `http://localhost:8001/api/s2500/consultar/${draftId}`,
+            const response = await axios.post(
+                `http://localhost:8001/api/s2500/baixar-retorno/${draftId}`,
+                {},
                 { headers: { Authorization: `Bearer ${token}` } }
             );
             
             const data = response.data;
             
             const formatOcorrencias = (ocorr) => {
-                if (!ocorr) return 'Verifique o portal eSocial';
+                if (!ocorr || ocorr.length === 0) return '';
                 if (Array.isArray(ocorr)) return ocorr.join('\n\n');
                 return ocorr;
             };
             
-            if (data.status === 'processed') {
-                const recibo = data.recibos?.[0] || data.nrRecArqBase || 'N/A';
-                alert(`✅ Evento processado com sucesso!\n\nRecibo: ${recibo}\nData: ${data.dataProcessamento || new Date().toLocaleString()}`);
-            } else if (data.status === 'rejected') {
-                alert(`❌ Evento REJEITADO pelo eSocial!\n\nMotivo(s):\n${formatOcorrencias(data.ocorrencias)}`);
-            } else {
-                alert(`⏳ Status: ${data.status || 'undefined'}\n\n${data.descricao || 'Aguardando processamento'}`);
+            // Evento processado com sucesso
+            if (data.success === true && response.status === 200) {
+                const recibo = data.detalhes?.recibo || data.recibos?.[0] || 'N/A';
+                const dtProcessamento = data.detalhes?.dhProcessamento || new Date().toLocaleString();
+                const avisos = formatOcorrencias(data.avisos);
+                
+                const mensagemSucesso = `✅ Evento PROCESSADO pelo eSocial!\n\nRecibo: ${recibo}\nData: ${dtProcessamento}${avisos ? '\n\n⚠️ Avisos:\n' + avisos : ''}`;
+                alert(mensagemSucesso);
+            } 
+            // Evento em processamento (HTTP 201)
+            else if (response.status === 201) {
+                alert(`⏳ Evento ainda em processamento no eSocial.\n\n${data.message || 'Tente novamente em alguns minutos.'}`);
             }
+            // Evento rejeitado
+            else if (data.success === false) {
+                const ocorrencias = formatOcorrencias(data.ocorrencias);
+                alert(`❌ Evento REJEITADO pelo eSocial!\n\nMotivo(s):\n${ocorrencias || 'Verifique o portal eSocial'}`);
+            }
+            // Outros cenários
+            else {
+                alert(`ℹ️ ${data.message || 'Consulta realizada com sucesso.'}`);
+            }
+            
             loadDrafts();
         } catch (err) {
             console.error('Erro ao consultar:', err);
-            alert('❌ Erro ao consultar: ' + (err.response?.data?.detail || err.message));
+            alert('❌ Erro ao baixar retorno: ' + (err.response?.data?.detail || err.message));
         } finally {
             setActionLoading(null);
         }
@@ -315,18 +451,28 @@ const ReposWebServiceS2500 = () => {
     // Extrair dados do draft (igual formato S-2501)
     const extractDraftInfo = (draft) => {
         const formData = draft.formData || {};
+        const status = draft.status || 'draft';
+        const recibo = draft.nrRecArqBase || draft.recibo || '-';
+        
+        // NÃO limpar ocorrências se o evento foi enviado (sent/processed/rejected)
+        // Só limpar se for draft/generated (ainda não enviado)
+        const shouldClearOcorrencias = 
+            (status === 'draft' || status === 'generated') && recibo === '-';
+        
         return {
             id: draft.id || draft._id,
             cnpj: formData.ideEmpregador?.nrInsc || draft.cnpj || '-',
             cpfTrab: formData.ideTrab?.cpfTrab || draft.cpfTrab || '-',
             nmTrab: formData.ideTrab?.nmTrab || draft.nmTrab || '-',
             nrProcTrab: formData.infoProcesso?.nrProcTrab || draft.nrProcTrab || '-',
-            status: draft.status || 'draft',
-            recibo: draft.nrRecArqBase || draft.recibo || '-',
-            dtEnvio: draft.dtEnvio || draft.createdAt,
-            dtRecep: draft.dtRecep || draft.updatedAt,
-            ocorrencias: draft.ocorrencias || '-',
-            hasXml: !!(formData.xmlGerado)
+            status: status,
+            recibo: recibo,
+            dtEnvio: draft.dtEnvio || draft.sent_at || draft.createdAt,
+            dtRecep: draft.dtRecep || draft.dh_recepcao || draft.updatedAt,
+            ocorrencias: shouldClearOcorrencias ? '-' : (draft.ocorrencias || '-'),
+            hasXml: !!(formData.xmlGerado),
+            hasS5501: !!(draft.s5501_xml), // Adicionar flag para saber se tem S-5501
+            protocolo: draft.protocolo || null
         };
     };
 
@@ -446,9 +592,58 @@ const ReposWebServiceS2500 = () => {
     // ========================================
     // GERAR XML S-2500
     // ========================================
-    const handleOpenGenerateModal = () => {
+    const handleOpenGenerateModal = async () => {
         setGenerateCpf('');
+        setAvailableWorkers([]);
+        setAllDraftsForGenerate([]);
+        setSelectedWorkerProcesses([]);
         setShowGenerateModal(true);
+        
+        // Carregar trabalhadores com drafts
+        try {
+            const token = localStorage.getItem('access_token');
+            const response = await axios.get('http://localhost:8001/api/s2500/drafts', {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            
+            const allDrafts = response.data.drafts || response.data || [];
+            setAllDraftsForGenerate(allDrafts);
+            
+            // Agrupar por CPF e pegar o nome do trabalhador
+            const workersMap = new Map();
+            allDrafts.forEach(draft => {
+                const cpf = draft.formData?.ideTrab?.cpfTrab || draft.cpfTrab;
+                const nome = draft.formData?.ideTrab?.nmTrab || 'Trabalhador';
+                if (cpf && !workersMap.has(cpf)) {
+                    workersMap.set(cpf, { cpf, nome });
+                }
+            });
+            
+            const workers = Array.from(workersMap.values());
+            setAvailableWorkers(workers);
+            
+            // Auto-selecionar se houver apenas 1 trabalhador
+            if (workers.length === 1) {
+                const cpfFormatted = formatCPF(workers[0].cpf);
+                setGenerateCpf(cpfFormatted);
+                handleSelectWorker(workers[0].cpf, allDrafts);
+            }
+        } catch (err) {
+            console.error('Erro ao carregar trabalhadores:', err);
+        }
+    };
+    
+    // Filtrar processos ao selecionar um trabalhador
+    const handleSelectWorker = (cpf, draftsData = null) => {
+        const draftsToUse = draftsData || allDraftsForGenerate;
+        const cpfClean = cpf.replace(/\D/g, '');
+        
+        const workerDrafts = draftsToUse.filter(d => {
+            const draftCpf = (d.formData?.ideTrab?.cpfTrab || d.cpfTrab || '').replace(/\D/g, '');
+            return draftCpf === cpfClean;
+        });
+        
+        setSelectedWorkerProcesses(workerDrafts);
     };
 
     const handleGenerateXml = async () => {
@@ -487,9 +682,33 @@ const ReposWebServiceS2500 = () => {
 
             if (generateResponse.data) {
                 const data = generateResponse.data;
-                alert(`✅ XML S-2500 gerado com sucesso!\n\nEvento ID: ${data.evento_id || 'N/A'}\nTrabalhador: ${draft.formData?.ideTrab?.nmTrab || cpfClean}\nProcesso: ${draft.formData?.infoProcesso?.nrProcTrab || 'N/A'}`);
+                const nmTrab = draft.formData?.ideTrab?.nmTrab || '';
+                const nrProcTrab = draft.formData?.infoProcesso?.nrProcTrab || '';
+                
+                // Recarregar drafts primeiro
+                await loadDrafts();
+                
+                // Fechar modal
                 setShowGenerateModal(false);
-                loadDrafts();
+                
+                // Mostrar mensagem de sucesso e perguntar sobre S-2501
+                const gerarS2501 = window.confirm(
+                    `✅ XML S-2500 gerado com sucesso!\n\n` +
+                    `Evento ID: ${data.evento_id || 'N/A'}\n` +
+                    `Trabalhador: ${nmTrab || cpfClean}\n` +
+                    `Processo: ${nrProcTrab || 'N/A'}\n\n` +
+                    `🔄 Deseja gerar o S-2501 (Tributos) agora?`
+                );
+                
+                if (gerarS2501) {
+                    // Buscar companyId e employeeId do draft
+                    const companyId = draft.companyId || draft.company_id;
+                    const employeeId = draft.employeeId || draft.employee_id;
+                    const draftId = draft._id || draft.id;
+                    
+                    // Redirecionar para S-2501 com dados do S-2500
+                    window.location.href = `/s2501/company/${companyId}/employee/${employeeId}/from-s2500/${draftId}`;
+                }
             }
         } catch (err) {
             console.error('Erro ao gerar XML:', err);
@@ -626,6 +845,64 @@ const ReposWebServiceS2500 = () => {
                 <strong>Legenda Status:</strong> G = Gerado | A = Assinado | S = Enviado com Sucesso | PS = Processado com Sucesso | RJ = Rejeitado | E = Erro<br />
                 <strong>Evento:</strong> S-2500 - Processo Trabalhista
             </div>
+
+            {/* Painel Status do Robô S-2500 */}
+            {schedulerStatus && (
+                <div style={{
+                    marginBottom: '20px',
+                    padding: '12px 15px',
+                    backgroundColor: schedulerStatus.rodando ? '#e8f5e9' : '#fff3e0',
+                    border: `2px solid ${schedulerStatus.rodando ? '#4caf50' : '#ff9800'}`,
+                    borderRadius: '8px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '15px',
+                    fontSize: '13px'
+                }}>
+                    <div style={{ fontSize: '24px' }}>
+                        {schedulerStatus.rodando ? '🤖' : '⚠️'}
+                    </div>
+                    <div style={{ flex: 1 }}>
+                        <div style={{ fontWeight: 'bold', marginBottom: '4px', color: schedulerStatus.rodando ? '#2e7d32' : '#f57c00' }}>
+                            {schedulerStatus.rodando ? '✅ Robô Automático Ativo' : '⚠️ Robô Automático Inativo'}
+                        </div>
+                        {schedulerStatus.rodando ? (
+                            <div style={{ color: '#555' }}>
+                                Próxima verificação: <strong>{schedulerStatus.proxima_execucao}</strong> ({schedulerStatus.intervalo})
+                            </div>
+                        ) : (
+                            <div style={{ color: '#666' }}>
+                                {schedulerStatus.mensagem}
+                            </div>
+                        )}
+                    </div>
+                    <button 
+                        onClick={loadSchedulerStatus}
+                        className="gradient-button"
+                        style={{ 
+                            fontSize: '12px',
+                            padding: '6px 12px',
+                            minWidth: '80px'
+                        }}
+                        disabled={loadingScheduler}
+                    >
+                        {loadingScheduler ? '⏳' : '🔄'} Atualizar
+                    </button>
+                    <button 
+                        onClick={loadSchedulerLogs}
+                        className="gradient-button"
+                        style={{ 
+                            fontSize: '12px',
+                            padding: '6px 12px',
+                            background: 'linear-gradient(135deg, #673AB7 0%, #512DA8 100%)',
+                            minWidth: '100px'
+                        }}
+                        disabled={loadingLogs}
+                    >
+                        {loadingLogs ? '⏳' : '📋'} Ver Logs
+                    </button>
+                </div>
+            )}
             
             {/* Filtros e Ações - igual S-2501 */}
             <div className="repos-filters" style={{ 
@@ -890,16 +1167,42 @@ const ReposWebServiceS2500 = () => {
                                                             {isLoading ? '⏳' : '📤'}
                                                         </button>
                                                     )}
-                                                    {(info.status === 'sent' || info.status === 'processed') && (
-                                                        <button 
-                                                            onClick={() => handleConsultar(info.id)}
-                                                            className="gradient-button"
-                                                            style={{ padding: '3px 6px', fontSize: '10px', background: 'linear-gradient(135deg, #00BCD4 0%, #0097A7 100%)' }}
-                                                            title="Consultar status"
-                                                            disabled={isLoading}
-                                                        >
-                                                            {isLoading ? '⏳' : '🔍'}
-                                                        </button>
+                                                    {(info.status === 'sent' || info.status === 'processed' || info.status === 'rejected') && info.protocolo && (
+                                                        <>
+                                                            {!info.hasS5501 && (
+                                                                <button 
+                                                                    onClick={() => handleConsultar(info.id)}
+                                                                    className="gradient-button"
+                                                                    style={{ padding: '3px 6px', fontSize: '10px', background: 'linear-gradient(135deg, #00BCD4 0%, #0097A7 100%)' }}
+                                                                    title="Baixar retorno S-5501 do eSocial"
+                                                                    disabled={isLoading}
+                                                                >
+                                                                    {isLoading ? '⏳' : '🔄'}
+                                                                </button>
+                                                            )}
+                                                            {info.hasS5501 && (
+                                                                <>
+                                                                    <button 
+                                                                        onClick={() => handleViewRetorno(draft)}
+                                                                        className="gradient-button"
+                                                                        style={{ padding: '3px 6px', fontSize: '10px', background: 'linear-gradient(135deg, #673AB7 0%, #512DA8 100%)' }}
+                                                                        title="Visualizar Retorno S-5501"
+                                                                        disabled={isLoading}
+                                                                    >
+                                                                        📋
+                                                                    </button>
+                                                                    <button 
+                                                                        onClick={() => handleDownloadRetorno(draft)}
+                                                                        className="gradient-button"
+                                                                        style={{ padding: '3px 6px', fontSize: '10px', background: 'linear-gradient(135deg, #009688 0%, #00796B 100%)' }}
+                                                                        title="Download Retorno S-5501"
+                                                                        disabled={isLoading}
+                                                                    >
+                                                                        📥
+                                                                    </button>
+                                                                </>
+                                                            )}
+                                                        </>
                                                     )}
                                                 </div>
                                             ) : (
@@ -1358,68 +1661,231 @@ const ReposWebServiceS2500 = () => {
                         </div>
                         <div className="repos-modal-body">
                             <p className="repos-modal-description">
-                                Selecione o CPF do trabalhador para gerar o XML S-2500.
-                                O rascunho deve ter sido criado previamente no Wizard.
+                                {availableWorkers.length === 0 ? (
+                                    '⏳ Carregando trabalhadores...'
+                                ) : availableWorkers.length === 1 ? (
+                                    `✅ 1 trabalhador encontrado com rascunho S-2500`
+                                ) : (
+                                    `📋 ${availableWorkers.length} trabalhadores encontrados com rascunho S-2500. Selecione um abaixo.`
+                                )}
                             </p>
-                            <div style={{ marginTop: '20px' }}>
-                                <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold' }}>👤 CPF do Trabalhador:</label>
-                                <div style={{ position: 'relative' }}>
-                                    <input
-                                        type="text"
-                                        placeholder="Digite ou selecione o CPF"
-                                        value={generateCpf}
-                                        onChange={(e) => setGenerateCpf(e.target.value)}
-                                        onFocus={() => setShowGenerateCpfDropdown(true)}
-                                        onBlur={() => setTimeout(() => setShowGenerateCpfDropdown(false), 200)}
-                                        style={{ 
-                                            width: '100%', 
-                                            padding: '12px', 
-                                            borderRadius: '6px', 
-                                            border: '1px solid #ddd',
-                                            fontSize: '16px',
-                                            boxSizing: 'border-box'
-                                        }}
-                                    />
-                                    {showGenerateCpfDropdown && availableCpfs.length > 0 && (
-                                        <div style={{
-                                            position: 'absolute',
-                                            top: '100%',
-                                            left: 0,
-                                            width: '100%',
-                                            maxHeight: '200px',
-                                            overflowY: 'auto',
-                                            backgroundColor: 'white',
-                                            border: '1px solid #ddd',
-                                            borderRadius: '4px',
-                                            boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-                                            zIndex: 1000
-                                        }}>
-                                            {availableCpfs
-                                                .filter(cpf => !generateCpf || cpf.includes(generateCpf.replace(/\D/g, '')))
-                                                .slice(0, 10)
-                                                .map((cpf, idx) => (
-                                                    <div
-                                                        key={idx}
-                                                        onClick={() => {
-                                                            setGenerateCpf(formatCPF(cpf));
-                                                            setShowGenerateCpfDropdown(false);
-                                                        }}
-                                                        style={{
-                                                            padding: '12px',
-                                                            cursor: 'pointer',
-                                                            borderBottom: '1px solid #eee'
-                                                        }}
-                                                        onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f0f7ff'}
-                                                        onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'white'}
-                                                    >
-                                                        {formatCPF(cpf)}
+                            {availableWorkers.length > 0 && (
+                                <div style={{ marginTop: '20px' }}>
+                                    <label style={{ display: 'block', marginBottom: '12px', fontWeight: 'bold', fontSize: '15px' }}>👤 Trabalhador:</label>
+                                    
+                                    {/* Lista de trabalhadores - sempre visível */}
+                                    <div style={{
+                                        maxHeight: '280px',
+                                        overflowY: 'auto',
+                                        border: '1px solid #ddd',
+                                        borderRadius: '8px',
+                                        backgroundColor: '#f9f9f9'
+                                    }}>
+                                        {availableWorkers.map((worker, idx) => {
+                                            const isSelected = generateCpf === formatCPF(worker.cpf);
+                                            return (
+                                                <div
+                                                    key={idx}
+                                                    onClick={() => {
+                                                        setGenerateCpf(formatCPF(worker.cpf));
+                                                        handleSelectWorker(worker.cpf);
+                                                    }}
+                                                    style={{
+                                                        padding: '16px 20px',
+                                                        cursor: 'pointer',
+                                                        borderBottom: idx < availableWorkers.length - 1 ? '1px solid #e0e0e0' : 'none',
+                                                        backgroundColor: isSelected ? '#e3f2fd' : 'white',
+                                                        borderLeft: isSelected ? '4px solid #2196F3' : '4px solid transparent',
+                                                        transition: 'all 0.2s ease',
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        gap: '12px'
+                                                    }}
+                                                    onMouseEnter={(e) => {
+                                                        if (!isSelected) e.currentTarget.style.backgroundColor = '#f5f5f5';
+                                                    }}
+                                                    onMouseLeave={(e) => {
+                                                        if (!isSelected) e.currentTarget.style.backgroundColor = 'white';
+                                                    }}
+                                                >
+                                                    <div style={{
+                                                        width: '32px',
+                                                        height: '32px',
+                                                        borderRadius: '50%',
+                                                        backgroundColor: isSelected ? '#2196F3' : '#e0e0e0',
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'center',
+                                                        fontSize: '16px',
+                                                        flexShrink: 0
+                                                    }}>
+                                                        {isSelected ? '✓' : '👤'}
                                                     </div>
-                                                ))
-                                            }
-                                        </div>
-                                    )}
+                                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                                        <div style={{ 
+                                                            fontWeight: isSelected ? '600' : '500', 
+                                                            fontSize: '15px',
+                                                            color: '#333',
+                                                            marginBottom: '4px',
+                                                            overflow: 'hidden',
+                                                            textOverflow: 'ellipsis',
+                                                            whiteSpace: 'nowrap'
+                                                        }}>
+                                                            {worker.nome}
+                                                        </div>
+                                                        <div style={{ 
+                                                            fontSize: '13px', 
+                                                            color: '#666',
+                                                            fontFamily: 'monospace'
+                                                        }}>
+                                                            CPF: {formatCPF(worker.cpf)}
+                                                        </div>
+                                                    </div>
+                                                    {isSelected && (
+                                                        <div style={{
+                                                            fontSize: '12px',
+                                                            color: '#2196F3',
+                                                            fontWeight: '600',
+                                                            flexShrink: 0
+                                                        }}>
+                                                            SELECIONADO
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
                                 </div>
-                            </div>
+                            )}
+                            
+                            {/* Processos vinculados ao CPF selecionado */}
+                            {generateCpf && selectedWorkerProcesses.length > 0 && (
+                                <div style={{ marginTop: '24px' }}>
+                                    <label style={{ display: 'block', marginBottom: '12px', fontWeight: 'bold', fontSize: '15px' }}>
+                                        📋 Processos Vinculados ({selectedWorkerProcesses.length})
+                                    </label>
+                                    <div style={{
+                                        maxHeight: '200px',
+                                        overflowY: 'auto',
+                                        border: '1px solid #ddd',
+                                        borderRadius: '8px',
+                                        backgroundColor: '#f9f9f9'
+                                    }}>
+                                        {selectedWorkerProcesses.map((draft, idx) => {
+                                            const nrProcTrab = draft.formData?.ideProc?.nrProcTrab || draft.nrProcTrab || 'N/A';
+                                            const origem = draft.formData?.ideProc?.origem || draft.origem;
+                                            const dtSentenca = draft.formData?.ideProc?.dtSentenca || draft.dtSentenca;
+                                            const status = draft.status || 'draft';
+                                            const createdAt = draft.createdAt;
+                                            
+                                            const origemLabel = origem === '1' ? 'Trabalhista' : origem === '2' ? 'Civil' : origem === '3' ? 'Ambas' : origem || 'N/A';
+                                            
+                                            return (
+                                                <div
+                                                    key={idx}
+                                                    style={{
+                                                        padding: '14px 16px',
+                                                        borderBottom: idx < selectedWorkerProcesses.length - 1 ? '1px solid #e0e0e0' : 'none',
+                                                        backgroundColor: 'white'
+                                                    }}
+                                                >
+                                                    <div style={{ display: 'flex', alignItems: 'start', gap: '10px' }}>
+                                                        <div style={{
+                                                            fontSize: '18px',
+                                                            flexShrink: 0,
+                                                            marginTop: '2px'
+                                                        }}>
+                                                            ⚖️
+                                                        </div>
+                                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                                            <div style={{ 
+                                                                fontWeight: '600', 
+                                                                fontSize: '14px',
+                                                                color: '#333',
+                                                                marginBottom: '6px',
+                                                                fontFamily: 'monospace'
+                                                            }}>
+                                                                {nrProcTrab}
+                                                            </div>
+                                                            <div style={{ 
+                                                                fontSize: '12px', 
+                                                                color: '#666',
+                                                                display: 'flex',
+                                                                gap: '16px',
+                                                                flexWrap: 'wrap'
+                                                            }}>
+                                                                <span>
+                                                                    <strong>Origem:</strong> {origemLabel}
+                                                                </span>
+                                                                {dtSentenca && (
+                                                                    <span>
+                                                                        <strong>Sentença:</strong> {formatDateTime(dtSentenca).split(' ')[0]}
+                                                                    </span>
+                                                                )}
+                                                                {createdAt && (
+                                                                    <span>
+                                                                        <strong>Criado:</strong> {formatDateTime(createdAt)}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                        <div style={{
+                                                            fontSize: '11px',
+                                                            padding: '3px 8px',
+                                                            borderRadius: '12px',
+                                                            fontWeight: '600',
+                                                            backgroundColor: 
+                                                                status === 'draft' ? '#e3f2fd' :
+                                                                status === 'generated' ? '#fff3cd' :
+                                                                status === 'signed' ? '#d1ecf1' :
+                                                                status === 'sent' ? '#d4edda' :
+                                                                status === 'processed' ? '#d4edda' :
+                                                                '#f8d7da',
+                                                            color: 
+                                                                status === 'draft' ? '#1976D2' :
+                                                                status === 'generated' ? '#856404' :
+                                                                status === 'signed' ? '#0c5460' :
+                                                                status === 'sent' ? '#155724' :
+                                                                status === 'processed' ? '#155724' :
+                                                                '#721c24',
+                                                            flexShrink: 0
+                                                        }}>
+                                                            {getStatusCode(status)}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                    <div style={{ 
+                                        marginTop: '8px',
+                                        fontSize: '12px',
+                                        color: '#666',
+                                        fontStyle: 'italic'
+                                    }}>
+                                        💡 O XML será gerado com todos os processos listados acima
+                                    </div>
+                                </div>
+                            )}
+                            
+                            {availableWorkers.length === 0 && (
+                                <div style={{ 
+                                    marginTop: '20px',
+                                    padding: '30px',
+                                    textAlign: 'center',
+                                    backgroundColor: '#fff3cd',
+                                    border: '1px solid #ffc107',
+                                    borderRadius: '8px'
+                                }}>
+                                    <div style={{ fontSize: '48px', marginBottom: '12px' }}>📭</div>
+                                    <div style={{ fontSize: '16px', fontWeight: '600', color: '#856404', marginBottom: '8px' }}>
+                                        Nenhum rascunho encontrado
+                                    </div>
+                                    <div style={{ fontSize: '14px', color: '#856404' }}>
+                                        Crie um novo evento S-2500 no Wizard primeiro.
+                                    </div>
+                                </div>
+                            )}
                         </div>
                         <div className="repos-modal-footer">
                             <button
@@ -1436,6 +1902,164 @@ const ReposWebServiceS2500 = () => {
                                 disabled={generateLoading || !generateCpf}
                             >
                                 {generateLoading ? '⏳ Gerando...' : '📄 Gerar XML'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+
+            {/* Modal Logs do Scheduler S-2500 */}
+            {showSchedulerLogsModal && (
+                <div style={{
+                    position: 'fixed',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    backgroundColor: 'rgba(0,0,0,0.5)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    zIndex: 1000
+                }}>
+                    <div style={{
+                        backgroundColor: 'white',
+                        padding: '20px',
+                        borderRadius: '8px',
+                        width: '95%',
+                        maxWidth: '1200px',
+                        maxHeight: '90vh',
+                        overflowY: 'auto',
+                        boxShadow: '0 4px 20px rgba(0,0,0,0.2)'
+                    }}>
+                        <div style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            marginBottom: '15px',
+                            borderBottom: '2px solid #673AB7',
+                            paddingBottom: '10px'
+                        }}>
+                            <h3 style={{ 
+                                margin: 0,
+                                color: '#673AB7',
+                                fontSize: '20px'
+                            }}>
+                                📋 Logs do Robô Automático S-2500
+                            </h3>
+                            <button
+                                onClick={() => setShowSchedulerLogsModal(false)}
+                                className="gradient-button"
+                                style={{ fontSize: '14px', padding: '6px 12px' }}
+                            >
+                                ✖️ Fechar
+                            </button>
+                        </div>
+
+                        {schedulerLogs.length === 0 ? (
+                            <div style={{ padding: '40px', textAlign: 'center', color: '#999' }}>
+                                <div style={{ fontSize: '48px', marginBottom: '15px' }}>📭</div>
+                                <p>Nenhuma execução registrada ainda</p>
+                            </div>
+                        ) : (
+                            <div>
+                                <p style={{ marginBottom: '20px', color: '#666', fontSize: '14px' }}>
+                                    Exibindo as {schedulerLogs.length} execuções mais recentes do robô automático
+                                </p>
+
+                                {schedulerLogs.map((execucao, idx) => (
+                                    <div key={idx} style={{
+                                        marginBottom: '15px',
+                                        padding: '15px',
+                                        backgroundColor: idx === 0 ? '#F3E5F5' : '#fafafa',
+                                        border: idx === 0 ? '2px solid #673AB7' : '1px solid #ddd',
+                                        borderRadius: '8px'
+                                    }}>
+                                        <div style={{ 
+                                            display: 'flex', 
+                                            justifyContent: 'space-between', 
+                                            alignItems: 'center',
+                                            marginBottom: '10px'
+                                        }}>
+                                            <div style={{ fontWeight: 'bold', color: '#673AB7' }}>
+                                                {idx === 0 && '🔥 '}Execução: {execucao.timestamp}
+                                            </div>
+                                            <div style={{ 
+                                                fontSize: '12px', 
+                                                padding: '4px 10px', 
+                                                borderRadius: '12px',
+                                                backgroundColor: execucao.total_pendentes === 0 ? '#4caf50' : '#ff9800',
+                                                color: 'white',
+                                                fontWeight: 'bold'
+                                            }}>
+                                                {execucao.total_pendentes} pendente(s)
+                                            </div>
+                                        </div>
+
+                                        {execucao.processos && execucao.processos.length > 0 && (
+                                            <div style={{ marginTop: '10px' }}>
+                                                <table style={{ width: '100%', fontSize: '12px', borderCollapse: 'collapse' }}>
+                                                    <thead>
+                                                        <tr style={{ backgroundColor: '#eeeeee', textAlign: 'left' }}>
+                                                            <th style={{ padding: '8px', borderBottom: '2px solid #ddd' }}>ID</th>
+                                                            <th style={{ padding: '8px', borderBottom: '2px solid #ddd' }}>CPF</th>
+                                                            <th style={{ padding: '8px', borderBottom: '2px solid #ddd' }}>Processo</th>
+                                                            <th style={{ padding: '8px', borderBottom: '2px solid #ddd' }}>Status</th>
+                                                            <th style={{ padding: '8px', borderBottom: '2px solid #ddd' }}>Mensagem</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        {execucao.processos.map((proc, procIdx) => (
+                                                            <tr key={procIdx} style={{ 
+                                                                backgroundColor: procIdx % 2 === 0 ? 'white' : '#f9f9f9' 
+                                                            }}>
+                                                                <td style={{ padding: '8px', borderBottom: '1px solid #eee' }}>{proc.id}</td>
+                                                                <td style={{ padding: '8px', borderBottom: '1px solid #eee' }}>
+                                                                    {proc.cpf}
+                                                                </td>
+                                                                <td style={{ padding: '8px', borderBottom: '1px solid #eee', fontSize: '11px' }}>
+                                                                    {proc.processo}
+                                                                </td>
+                                                                <td style={{ padding: '8px', borderBottom: '1px solid #eee' }}>
+                                                                    <span style={{
+                                                                        padding: '3px 8px',
+                                                                        borderRadius: '10px',
+                                                                        fontSize: '11px',
+                                                                        fontWeight: 'bold',
+                                                                        backgroundColor: 
+                                                                            proc.status === 'processed' ? '#4caf50' :
+                                                                            proc.status === 'pending' ? '#ff9800' :
+                                                                            proc.status === 'REJEITADO' ? '#f44336' :
+                                                                            '#2196F3',
+                                                                        color: 'white'
+                                                                    }}>
+                                                                        {proc.status === 'processed' ? '✅' : 
+                                                                         proc.status === 'pending' ? '⏳' :
+                                                                         proc.status === 'REJEITADO' ? '❌' :
+                                                                         '🔄'} {proc.status}
+                                                                    </span>
+                                                                </td>
+                                                                <td style={{ padding: '8px', borderBottom: '1px solid #eee', fontSize: '11px' }}>
+                                                                    {proc.mensagem}
+                                                                </td>
+                                                            </tr>
+                                                        ))}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', marginTop: '20px' }}>
+                            <button
+                                onClick={() => setShowSchedulerLogsModal(false)}
+                                className="gradient-button"
+                            >
+                                ✖️ Fechar
                             </button>
                         </div>
                     </div>

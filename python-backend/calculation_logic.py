@@ -8,6 +8,7 @@ from datetime import datetime, date
 from typing import Optional
 
 import models
+import schemas
 from database import SessionLocal, engine
 
 # --- Initial Setup ---

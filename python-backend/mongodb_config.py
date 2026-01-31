@@ -97,6 +97,11 @@ def get_sync_db() -> Database:
         _sync_db = client[db_name]
     return _sync_db
 
+# Alias para compatibilidade com scheduler_s2500.py
+def get_database() -> Database:
+    """Alias para get_sync_db() - retorna database MongoDB sync"""
+    return get_sync_db()
+
 def close_sync_client():
     """Fecha conexão sync com MongoDB"""
     global _sync_client, _sync_db

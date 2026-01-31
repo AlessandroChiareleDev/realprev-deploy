@@ -19,10 +19,11 @@ import Tabelas from './components/Tabelas';
 import Companies from './components/Companies';
 import Employees from './components/Employees';
 import WizardS2500 from './components/wizard/WizardS2500';
+import S2501Container from './components/S2501Container';
 import CertificadoManager from './components/CertificadoManager';
-import ReposWebService from './components/ReposWebService';
 import Ajustes from './components/Ajustes';
-// ReposWebServiceS2500 é importado dentro do ReposWebService via toggle
+
+// ReposWebService usado apenas como aba integrada nos formulários S-2500 e S-2501
 
 // A component to handle protected routes
 const PrivateRoute = ({ children }) => {
@@ -256,10 +257,7 @@ function App() {
               <PrivateRoute>
                 <PolicyRoute permissionKey="canEdit">
                   <DashboardLayout>
-                    <div style={{ padding: '20px' }}>
-                      <h2>📋 S-2501 - Informações de Contribuição Decorrentes de Processos Trabalhistas</h2>
-                      <p>Em desenvolvimento...</p>
-                    </div>
+                    <S2501Container />
                   </DashboardLayout>
                 </PolicyRoute>
               </PrivateRoute>
@@ -271,10 +269,7 @@ function App() {
               <PrivateRoute>
                 <PolicyRoute permissionKey="canEdit">
                   <DashboardLayout>
-                    <div style={{ padding: '20px' }}>
-                      <h2>📋 S-2501 - Conversão de S-2500</h2>
-                      <p>Convertendo dados do processo S-2500...</p>
-                    </div>
+                    <S2501Container />
                   </DashboardLayout>
                 </PolicyRoute>
               </PrivateRoute>
@@ -287,18 +282,6 @@ function App() {
                 <PolicyRoute permissionKey="canSettings">
                   <DashboardLayout>
                     <CertificadoManager />
-                  </DashboardLayout>
-                </PolicyRoute>
-              </PrivateRoute>
-            }
-          />
-          <Route 
-            path="/webservice" 
-            element={
-              <PrivateRoute>
-                <PolicyRoute permissionKey="canEdit">
-                  <DashboardLayout>
-                    <ReposWebService />
                   </DashboardLayout>
                 </PolicyRoute>
               </PrivateRoute>

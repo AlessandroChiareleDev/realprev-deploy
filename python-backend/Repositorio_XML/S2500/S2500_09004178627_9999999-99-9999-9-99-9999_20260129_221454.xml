@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<eSocial xmlns="http://www.esocial.gov.br/schema/evt/evtProcTrab/v_S_01_03_00" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <evtProcTrab Id="ID1129508110001322026012714145966529">
+    <ideEvento>
+      <indRetif>1</indRetif>
+      <tpAmb>2</tpAmb>
+      <procEmi>1</procEmi>
+      <verProc>1.0</verProc>
+    </ideEvento>
+    <ideEmpregador>
+      <tpInsc>1</tpInsc>
+      <nrInsc>12950811000132</nrInsc>
+    </ideEmpregador>
+    <infoProcesso>
+      <origem>1</origem>
+      <nrProcTrab>99999999999999999999</nrProcTrab>
+      <dadosCompl>
+        <infoProcJud>
+          <dtSent>2026-01-02</dtSent>
+          <ufVara>SP</ufVara>
+          <codMunic>3550308</codMunic>
+          <idVara>10</idVara>
+        </infoProcJud>
+      </dadosCompl>
+    </infoProcesso>
+    <ideTrab>
+      <cpfTrab>09004178627</cpfTrab>
+      <nmTrab>ALEX RAVEL PINHEIRO PINTO</nmTrab>
+      <dtNascto>1989-03-28</dtNascto>
+      <infoContr>
+        <tpContr>1</tpContr>
+        <indContr>S</indContr>
+        <dtAdmOrig>1999-01-02</dtAdmOrig>
+        <indReint>N</indReint>
+        <indCateg>N</indCateg>
+        <indNatAtiv>N</indNatAtiv>
+        <indMotDeslig>N</indMotDeslig>
+        <matricula>100009999</matricula>
+        <codCateg>101</codCateg>
+        <dtInicio>2026-01-02</dtInicio>
+        <ideEstab>
+          <tpInsc>1</tpInsc>
+          <nrInsc>12950811000132</nrInsc>
+          <infoVlr>
+            <compIni>2026-01</compIni>
+            <compFim>2026-01</compFim>
+            <indReperc>1</indReperc>
+            <idePeriodo>
+              <perRef>2026-01</perRef>
+              <baseCalculo>
+                <vrBcCpMensal>10000.00</vrBcCpMensal>
+                <vrBcCp13>100000.00</vrBcCp13>
+                <infoAgNocivo>
+                  <grauExp>1</grauExp>
+                </infoAgNocivo>
+              </baseCalculo>
+            </idePeriodo>
+          </infoVlr>
+        </ideEstab>
+      </infoContr>
+    </ideTrab>
+  </evtProcTrab>
+</eSocial>

@@ -35,10 +35,9 @@ const Icons = {
   form: (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-      <polyline points="14,2 14,8 20,8"/>
-      <line x1="16" y1="13" x2="8" y2="13"/>
-      <line x1="16" y1="17" x2="8" y2="17"/>
-      <polyline points="10,9 9,9 8,9"/>
+      <polyline points="14 2 14 8 20 8"/>
+      <line x1="12" y1="18" x2="12" y2="12"/>
+      <line x1="9" y1="15" x2="15" y2="15"/>
     </svg>
   ),
   settings: (
@@ -244,22 +243,16 @@ const DashboardLayout = ({ children }) => {
           <Link to="/wizard-s2500" className={`nav-item ${isActive('/wizard-s2500')}`}>
             <span className="nav-icon">{Icons.s2500}</span>
             <span className="nav-label">S-2500</span>
-            <span className="nav-badge">Novo</span>
             <span className="nav-indicator"></span>
           </Link>
-          <Link to="/" className={`nav-item ${isActive('/')}`}>
+          <Link to="/" className={`nav-item ${isActive('/')}`} title="S-2501 - Informações de Tributos Decorrentes de Processo Trabalhista">
             <span className="nav-icon">{Icons.form}</span>
-            <span className="nav-label">Formulário S2501</span>
+            <span className="nav-label">S-2501</span>
             <span className="nav-indicator"></span>
           </Link>
           <Link to="/certificado" className={`nav-item ${isActive('/certificado')}`}>
             <span className="nav-icon">{Icons.certificate}</span>
             <span className="nav-label">Certificado Digital</span>
-            <span className="nav-indicator"></span>
-          </Link>
-          <Link to="/webservice" className={`nav-item ${isActive('/webservice')}`}>
-            <span className="nav-icon">{Icons.webservice}</span>
-            <span className="nav-label">Repositório WebService</span>
             <span className="nav-indicator"></span>
           </Link>
           
@@ -343,7 +336,7 @@ const DashboardLayout = ({ children }) => {
                  location.pathname === '/admin' ? 'Admin Usuários' :
                  location.pathname === '/logs' ? 'Logs' :
                  location.pathname === '/certificado' ? 'Certificado Digital' :
-                 location.pathname === '/webservice' ? 'Repositório WebService' : 'Página'}
+                 location.pathname === '/ajustes' ? 'Ajustes' : 'Página'}
               </span>
             </div>
           </div>

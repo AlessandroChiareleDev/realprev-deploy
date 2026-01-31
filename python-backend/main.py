@@ -5,6 +5,9 @@ from decimal import Decimal, InvalidOperation
 import os
 import ntpath  # Para parsear caminhos Windows em containers Linux
 import pytz
+import subprocess
+import time
+import socket
 
 # Configure root logger once
 logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -30,6 +33,110 @@ from config import ESOCIAL_AMBIENTE, JWT_SECRET_KEY, JWT_ALGORITHM, JWT_EXPIRATI
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI()
+
+# ============================================================================
+# AUTO-START MONGODB (SEM DOCKER)
+# ============================================================================
+def is_port_open(port: int, host: str = "localhost") -> bool:
+    """Verifica se uma porta está aberta"""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.settimeout(1)
+    try:
+        result = sock.connect_ex((host, port))
+        sock.close()
+        return result == 0
+    except:
+        return False
+
+def start_mongodb():
+    """Inicia MongoDB automaticamente se não estiver rodando"""
+    MONGO_PORT = 27017
+    
+    # Verifica se já está rodando
+    if is_port_open(MONGO_PORT):
+        logger.info("✅ MongoDB já está rodando na porta 27017")
+        return True
+    
+    logger.warning("⚠️ MongoDB não está rodando. Tentando iniciar...")
+    
+    # Tenta iniciar MongoDB via comando mongod
+    try:
+        # Caminho padrão do MongoDB no Windows
+        mongo_paths = [
+            r"C:\Program Files\MongoDB\Server\7.0\bin\mongod.exe",
+            r"C:\Program Files\MongoDB\Server\6.0\bin\mongod.exe",
+            r"C:\Program Files\MongoDB\Server\5.0\bin\mongod.exe",
+            "mongod"  # Se estiver no PATH
+        ]
+        
+        mongo_cmd = None
+        for path in mongo_paths:
+            if os.path.exists(path) or path == "mongod":
+                mongo_cmd = path
+                break
+        
+        if not mongo_cmd:
+            logger.error("❌ Executável mongod.exe não encontrado")
+            logger.error("📍 Instale MongoDB ou verifique o caminho de instalação")
+            return False
+        
+        # Cria diretório de dados se não existir
+        db_path = r"C:\data\db" if os.name == 'nt' else "/data/db"
+        if not os.path.exists(db_path):
+            logger.info(f"📁 Criando diretório de dados: {db_path}")
+            try:
+                os.makedirs(db_path, exist_ok=True)
+            except Exception as e:
+                logger.error(f"❌ Erro ao criar diretório: {e}")
+                return False
+        
+        # Inicia MongoDB em background
+        logger.info(f"🚀 Iniciando MongoDB: {mongo_cmd}")
+        logger.info(f"📂 Usando dbpath: {db_path}")
+        
+        # No Windows, usar CREATE_NEW_CONSOLE para processo em background
+        if os.name == 'nt':
+            subprocess.Popen(
+                [mongo_cmd, "--dbpath", db_path],
+                creationflags=subprocess.CREATE_NEW_CONSOLE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL
+            )
+        else:
+            subprocess.Popen(
+                [mongo_cmd, "--dbpath", db_path],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL
+            )
+        
+        # Aguarda até 30 segundos para MongoDB iniciar
+        logger.info("⏳ Aguardando MongoDB inicializar (até 30s)...")
+        for i in range(30):
+            time.sleep(1)
+            if is_port_open(MONGO_PORT):
+                logger.info(f"✅ MongoDB iniciado com sucesso após {i+1} segundos!")
+                return True
+            if (i + 1) % 5 == 0:
+                logger.info(f"⏳ Ainda aguardando... {i+1}s")
+        
+        logger.error("❌ MongoDB não iniciou após 30 segundos")
+        logger.error("💡 Verifique se há outro processo MongoDB rodando ou inicie manualmente")
+        return False  # Falhou
+        
+    except Exception as e:
+        logger.error(f"❌ Erro ao iniciar MongoDB: {e}")
+        logger.error("💡 Inicie MongoDB manualmente ou configure como serviço Windows")
+        return False
+
+@app.on_event("startup")
+async def startup_event():
+    """Evento executado quando FastAPI inicia"""
+    logger.info("🔧 Inicializando sistema...")
+    
+    # Auto-start MongoDB
+    start_mongodb()
+    
+    logger.info("✅ Sistema pronto!")
 
 # --- Rotas Modulares ---
 from routes.consulta_extra import router as consulta_extra_router
@@ -59,15 +166,26 @@ async def system_status():
     }
 
 # --- Scheduler S-5501 Automático ---
-from scheduler_s5501 import iniciar_scheduler, parar_scheduler, status_scheduler
+from scheduler_s5501 import iniciar_scheduler as iniciar_scheduler_s5501
+from scheduler_s5501 import parar_scheduler as parar_scheduler_s5501
+from scheduler_s5501 import status_scheduler as status_scheduler_s5501
+
+# --- Scheduler S-2500 Automático ---
+from scheduler_s2500 import iniciar_scheduler as iniciar_scheduler_s2500
+from scheduler_s2500 import parar_scheduler as parar_scheduler_s2500
+from scheduler_s2500 import status_scheduler as status_scheduler_s2500
 
 # --- MongoDB Setup ---
 from mongodb_config import startup_mongodb, shutdown_mongodb, ensure_indexes
 
 @app.on_event("startup")
 async def startup_event():
-    """Iniciar scheduler e MongoDB ao subir o backend"""
-    iniciar_scheduler()
+    """Iniciar schedulers e MongoDB ao subir o backend"""
+    # Iniciar scheduler S-5501 (S-2501 retornos)
+    iniciar_scheduler_s5501()
+    
+    # Iniciar scheduler S-2500 (S-2500 retornos)
+    iniciar_scheduler_s2500()
     
     # ⚡ MongoDB com timeout rápido (2s) - NÃO BLOQUEIA startup
     try:
@@ -82,8 +200,9 @@ async def startup_event():
 
 @app.on_event("shutdown")
 async def shutdown_event():
-    """Parar scheduler e MongoDB ao desligar o backend"""
-    parar_scheduler()
+    """Parar schedulers e MongoDB ao desligar o backend"""
+    parar_scheduler_s5501()
+    parar_scheduler_s2500()
     try:
         from mongodb_config import shutdown_mongodb
         await shutdown_mongodb()
@@ -3007,8 +3126,104 @@ def reset_s2500_status(
 
 
 # ============================================================================
-# S-2500 - ASSINATURA E ENVIO AO ESOCIAL
+# S-2500 - GERAÇÃO, ASSINATURA E ENVIO AO ESOCIAL
 # ============================================================================
+
+@app.post("/api/s2500/generate/{draft_id}")
+def generate_s2500_xml(
+    draft_id: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Gera XML S-2500 a partir do rascunho
+    
+    Busca o draft, extrai formData e retorna informações do evento gerado.
+    O XML já está armazenado no campo formData.xmlGerado
+    
+    Returns:
+        evento_id: ID do evento
+        cpf_trab: CPF do trabalhador
+        nr_proc_trab: Número do processo
+        xml_generated: Boolean indicando se XML existe
+    """
+    try:
+        from mongodb_config import get_sync_db
+        from bson import ObjectId
+        
+        mongo_db = get_sync_db()
+        if mongo_db is None:
+            raise HTTPException(status_code=500, detail="MongoDB não disponível")
+        
+        # Buscar draft
+        collection = mongo_db.s2500_drafts
+        draft = collection.find_one({"_id": ObjectId(draft_id)})
+        
+        if not draft:
+            raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
+        
+        # Extrair dados do formData
+        form_data = draft.get("formData", {})
+        xml_gerado = form_data.get("xmlGerado")
+        
+        if not xml_gerado:
+            # Gerar XML automaticamente usando o mesmo padrão do S-2501
+            from esocial.xml_generator import generate_s2500_xml_from_draft
+            
+            try:
+                xml_gerado, dados_dict = generate_s2500_xml_from_draft(draft)
+                
+                # Salvar XML gerado de volta no rascunho e atualizar status
+                collection.update_one(
+                    {"_id": ObjectId(draft_id)},
+                    {"$set": {
+                        "formData.xmlGerado": xml_gerado,
+                        "status": "generated"
+                    }}
+                )
+                
+                # Recarregar draft para obter status atualizado
+                draft = collection.find_one({"_id": ObjectId(draft_id)})
+                form_data = draft.get("formData", {})
+            except Exception as e:
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"Erro ao gerar XML automaticamente: {str(e)}"
+                )
+        
+        # Extrair informações para resposta
+        ide_trab = form_data.get("ideTrab", {})
+        info_processo = form_data.get("infoProcesso", {})
+        ide_empregador = form_data.get("ideEmpregador", {})
+        
+        cpf_trab = ide_trab.get("cpfTrab", "")
+        # Remover formatação do CPF
+        import re
+        cpf_trab = re.sub(r'\D', '', cpf_trab)
+        nr_proc_trab = info_processo.get("nrProcTrab", "")
+        
+        # Extrair evento_id do XML (dentro do atributo Id)
+        evento_id_match = re.search(r'<evtProcTrab Id="([^"]+)">', xml_gerado)
+        evento_id = evento_id_match.group(1) if evento_id_match else "N/A"
+        
+        logging.info(f"S2500 XML consultado: draft_id={draft_id}, cpf={cpf_trab}, user={current_user.username}")
+        
+        return {
+            "success": True,
+            "evento_id": evento_id,
+            "cpf_trab": cpf_trab,
+            "nr_proc_trab": nr_proc_trab,
+            "xml_generated": True,
+            "draft_id": draft_id,
+            "status": draft.get("status", "draft")
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao consultar XML S-2500: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao consultar XML: {str(e)}")
+
 
 @app.post("/api/s2500/sign/{draft_id}")
 def sign_s2500_xml(
@@ -3510,7 +3725,139 @@ def send_s2500_esocial(
             f"S2500 ENVIADO - draft_id={draft_id}, protocolo={protocolo}, user={current_user.username}, ambiente={ambiente}"
         )
         
-        # 12. Retornar sucesso
+        # 12. DOWNLOAD AUTOMÁTICO DO S-5501 (igual S-2501)
+        logging.info(f"🎯 [S2500 ENVIO] Iniciando processo de download automático S-5501...")
+        s5501_resultado = None
+        try:
+            # Aguardar 5 segundos (eSocial pode precisar de tempo para processar)
+            import time
+            logging.info(f"⏰ [S2500 ENVIO] Aguardando 5 segundos antes de consultar S-5501...")
+            time.sleep(5)
+            logging.info(f"🔄 [S2500 ENVIO] Consultando S-5501 no eSocial agora...")
+            
+            # Reutilizar lógica do endpoint baixar-retorno
+            resultado_s5501 = client.consultar_e_baixar_s5501(
+                protocolo=protocolo,
+                xml_original_path=xml_full_path,
+                cert_path=cert_full_path,
+                cert_password=senha_certificado,
+                tp_insc_empregador=tp_insc_empregador,
+                nr_insc_empregador=nr_insc_empregador
+            )
+            
+            logging.info(f"📊 [S2500 ENVIO] Resultado consulta S-5501: {resultado_s5501.get('sucesso')}, processando={resultado_s5501.get('processando')}, rejeitado={resultado_s5501.get('rejeitado')}")
+            
+            if resultado_s5501.get('sucesso'):
+                # S-5501 baixado com sucesso
+                s5501_path = resultado_s5501['s5501_path']
+                
+                with open(s5501_path, 'r', encoding='utf-8') as f:
+                    s5501_xml_content = f.read()
+                
+                # Atualizar draft com S-5501
+                update_s5501 = {
+                    "s5501_xml": s5501_xml_content,
+                    "s5501_path": s5501_path,
+                    "s5501_baixado_em": datetime.utcnow(),
+                    "status": "processed",
+                    "ocorrencias": "✅ Processado com sucesso",
+                    "updatedAt": datetime.utcnow()
+                }
+                
+                if resultado_s5501.get('recibos'):
+                    update_s5501["recibos"] = resultado_s5501['recibos']
+                    update_s5501["nrRecArqBase"] = resultado_s5501['recibos'][0] if len(resultado_s5501['recibos']) == 1 else resultado_s5501['recibos']
+                
+                collection.update_one(
+                    {"_id": ObjectId(draft_id)},
+                    {"$set": update_s5501}
+                )
+                
+                logging.info(f"✅ [S2500 ENVIO] S-5501 baixado automaticamente: {s5501_path}")
+                s5501_resultado = {
+                    "baixado": True,
+                    "mensagem": "Retorno S-5501 baixado automaticamente"
+                }
+            
+            elif resultado_s5501.get('processando'):
+                logging.info(f"⏳ [S2500 ENVIO] S-5501 ainda em processamento no eSocial")
+                
+                # Atualizar ocorrências com status de aguardando
+                collection.update_one(
+                    {"_id": ObjectId(draft_id)},
+                    {"$set": {
+                        "ocorrencias": "⏳ Aguardando retorno S-5501. Clique em Consultar em alguns minutos.",
+                        "updatedAt": datetime.utcnow()
+                    }}
+                )
+                
+                s5501_resultado = {
+                    "baixado": False,
+                    "mensagem": "S-5501 ainda não disponível. Use o botão Consultar mais tarde."
+                }
+            
+            elif resultado_s5501.get('rejeitado'):
+                logging.warning(f"❌ [S2500 ENVIO] Lote REJEITADO pelo eSocial")
+                
+                # Atualizar com rejeição
+                ocorrencias_texto = ""
+                if resultado_s5501.get('ocorrencias'):
+                    ocorrencias_texto = "\n".join([
+                        f"• Tipo {oc['tipo']} - Código {oc['codigo']}: {oc['descricao'][:200]}"
+                        for oc in resultado_s5501['ocorrencias']
+                    ])
+                
+                collection.update_one(
+                    {"_id": ObjectId(draft_id)},
+                    {"$set": {
+                        "status": "rejected",
+                        "ocorrencias": f"❌ REJEITADO\n\n{ocorrencias_texto}",
+                        "updatedAt": datetime.utcnow()
+                    }}
+                )
+                
+                s5501_resultado = {
+                    "baixado": False,
+                    "rejeitado": True,
+                    "mensagem": "Lote rejeitado pelo eSocial",
+                    "ocorrencias": resultado_s5501.get('ocorrencias', [])
+                }
+            
+            else:
+                logging.warning(f"⚠️ [S2500 ENVIO] Erro ao baixar S-5501: {resultado_s5501.get('mensagem')}")
+                
+                # Registrar erro em ocorrências
+                collection.update_one(
+                    {"_id": ObjectId(draft_id)},
+                    {"$set": {
+                        "ocorrencias": f"⚠️ {resultado_s5501.get('mensagem', 'Erro ao baixar retorno')}",
+                        "updatedAt": datetime.utcnow()
+                    }}
+                )
+                
+                s5501_resultado = {
+                    "baixado": False,
+                    "mensagem": resultado_s5501.get('mensagem', 'Erro ao baixar S-5501 automaticamente')
+                }
+        
+        except Exception as e:
+            logging.error(f"❌ [S2500 ENVIO] Exceção ao baixar S-5501 automaticamente: {e}", exc_info=True)
+            
+            # Registrar exceção em ocorrências
+            collection.update_one(
+                {"_id": ObjectId(draft_id)},
+                {"$set": {
+                    "ocorrencias": f"❌ Erro ao baixar S-5501: {str(e)[:200]}",
+                    "updatedAt": datetime.utcnow()
+                }}
+            )
+            
+            s5501_resultado = {
+                "baixado": False,
+                "mensagem": f"Erro: {str(e)}"
+            }
+        
+        # 13. Retornar sucesso
         response = {
             "success": True,
             "message": "XML S-2500 enviado com sucesso para eSocial",
@@ -3518,7 +3865,8 @@ def send_s2500_esocial(
             "dh_recepcao": dh_recepcao,
             "descricao": resultado.get('descricao'),
             "draft_id": draft_id,
-            "ambiente": ambiente
+            "ambiente": ambiente,
+            "s5501_automatico": s5501_resultado  # Info sobre download automático
         }
         
         if resultado.get('retorno_path'):
@@ -3694,6 +4042,245 @@ def consultar_s2500_esocial(
     except Exception as e:
         logging.error(f"Erro ao consultar S-2500 no eSocial: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Erro ao consultar eSocial: {str(e)}")
+
+
+@app.post("/api/s2500/baixar-retorno/{draft_id}")
+async def baixar_retorno_s5501_s2500(
+    draft_id: str,
+    ambiente: str = ESOCIAL_AMBIENTE,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Consulta o eSocial e baixa automaticamente o retorno S-5501 para um draft S-2500
+    Equivalente ao /api/esocial/s5501/baixar-automatico/{record_id} do S-2501
+    
+    Args:
+        draft_id: ID do draft S-2500 no MongoDB
+        ambiente: 'homologacao', 'producao_restrita' ou 'producao'
+    """
+    logging.info(f"🔍 [S2500 BAIXAR RETORNO] Iniciando - draft_id={draft_id}, ambiente={ambiente}, user={current_user.username}")
+    
+    try:
+        from mongodb_config import get_sync_db
+        from bson import ObjectId
+        from esocial.esocial_client import ESocialClient
+        from datetime import datetime
+        import os
+        
+        logging.info(f"📦 [S2500] Conectando MongoDB...")
+        mongo_db = get_sync_db()
+        if mongo_db is None:
+            logging.error(f"❌ [S2500] MongoDB não disponível")
+            raise HTTPException(status_code=500, detail="MongoDB não disponível")
+        
+        # 1. Buscar draft
+        collection = mongo_db.s2500_drafts
+        draft = collection.find_one({"_id": ObjectId(draft_id)})
+        
+        if not draft:
+            raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
+        
+        # 2. Verificar se tem protocolo
+        protocolo = draft.get("protocolo")
+        if not protocolo:
+            raise HTTPException(
+                status_code=400, 
+                detail="Este draft não possui protocolo. Envie primeiro usando /api/s2500/send/{draft_id}"
+            )
+        
+        # 3. Buscar certificado ativo
+        logging.info(f"🔐 [S2500] Buscando certificado ativo...")
+        certificado = db.query(models.Certificado).filter(
+            models.Certificado.ativo == True
+        ).first()
+        
+        if not certificado:
+            logging.error(f"❌ [S2500] Nenhum certificado ativo encontrado")
+            raise HTTPException(status_code=404, detail="Nenhum certificado ativo encontrado")
+        
+        logging.info(f"✅ [S2500] Certificado encontrado: {certificado.arquivo_path}")
+        
+        # 4. Recuperar senha do certificado
+        if not certificado.senha_encrypted:
+            raise HTTPException(
+                status_code=400,
+                detail="Certificado sem senha armazenada. Faça upload novamente."
+            )
+        
+        try:
+            senha_certificado = CertificateManager.decrypt_password(certificado.senha_encrypted)
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Erro ao recuperar senha do certificado: {str(e)}"
+            )
+        
+        # 5. Caminho do certificado
+        cert_filename = ntpath.basename(certificado.arquivo_path)
+        cert_path = os.path.join(
+            os.path.dirname(__file__),
+            "certificados",
+            cert_filename
+        )
+        
+        if not os.path.exists(cert_path):
+            raise HTTPException(status_code=404, detail=f"Certificado não encontrado: {cert_filename}")
+        
+        # 6. Caminho do XML original
+        xml_gerado = draft.get("formData", {}).get("xmlGerado")
+        if not xml_gerado:
+            raise HTTPException(status_code=400, detail="Draft não possui XML gerado")
+        
+        # XML está armazenado diretamente no MongoDB ou no filesystem?
+        # Para S-2500, assumimos que está no MongoDB no campo xmlGerado
+        # Criar arquivo temporário
+        import tempfile
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.xml', delete=False, encoding='utf-8') as tmp:
+            tmp.write(xml_gerado)
+            xml_temp_path = tmp.name
+        
+        try:
+            # 7. Buscar dados do empregador
+            form_data = draft.get("formData", {})
+            tp_insc = form_data.get("ideEmpregador", {}).get("tpInsc", "1")
+            nr_insc = form_data.get("ideEmpregador", {}).get("nrInsc", "")
+            
+            if not nr_insc:
+                empregador = db.query(models.IdeEmpregador).first()
+                if empregador:
+                    nr_insc = empregador.nrinsc
+                    tp_insc = str(empregador.tpinsc)
+                else:
+                    raise HTTPException(status_code=400, detail="CNPJ do empregador não encontrado")
+            
+            # 8. Consultar e baixar S-5501
+            logging.info(f"🌐 [S2500] Consultando eSocial - protocolo={protocolo}, ambiente={ambiente}, empregador={tp_insc}/{nr_insc}")
+            client = ESocialClient(ambiente=ambiente)
+            
+            resultado = client.consultar_e_baixar_s5501(
+                protocolo=protocolo,
+                xml_original_path=xml_temp_path,
+                cert_path=cert_path,
+                cert_password=senha_certificado,
+                tp_insc_empregador=tp_insc,
+                nr_insc_empregador=nr_insc
+            )
+            
+            logging.info(f"📊 [S2500] Resultado eSocial: sucesso={resultado.get('sucesso')}, rejeitado={resultado.get('rejeitado')}, processando={resultado.get('processando')}")
+            
+            if not resultado['sucesso']:
+                # Verificar se foi rejeitado
+                if resultado.get('rejeitado'):
+                    ocorrencias_texto = ""
+                    if resultado.get('ocorrencias'):
+                        ocorrencias_texto = "\\n".join([
+                            f"• Tipo {oc['tipo']} - Código {oc['codigo']}: {oc['descricao'][:200]}"
+                            for oc in resultado['ocorrencias']
+                        ])
+                    
+                    # Atualizar draft com rejeição
+                    collection.update_one(
+                        {"_id": ObjectId(draft_id)},
+                        {
+                            "$set": {
+                                "status": "rejected",
+                                "ocorrencias": ocorrencias_texto,
+                                "updatedAt": datetime.utcnow()
+                            }
+                        }
+                    )
+                    
+                    return {
+                        "success": False,
+                        "message": "❌ Lote rejeitado pelo eSocial",
+                        "detalhes": resultado.get('detalhes'),
+                        "ocorrencias": resultado.get('ocorrencias', []),
+                        "rejeitado": True
+                    }
+                
+                # Verificar se está processando
+                if resultado.get('processando') == '201':
+                    avisos_texto = ""
+                    if resultado.get('avisos'):
+                        avisos_texto = "\\n⚠️ AVISOS:\\n" + "\\n".join([
+                            f"• Código {av['codigo']}: {av['descricao'][:200]}"
+                            for av in resultado['avisos']
+                        ])
+                    
+                    # Atualizar com status de aguardando
+                    collection.update_one(
+                        {"_id": ObjectId(draft_id)},
+                        {
+                            "$set": {
+                                "ocorrencias": f"⏳ Aguardando retorno S-5501{avisos_texto}",
+                                "updatedAt": datetime.utcnow()
+                            }
+                        }
+                    )
+                    
+                    return {
+                        "success": False,
+                        "message": "⏳ Lote processado com sucesso, mas S-5501 ainda não está disponível",
+                        "detalhes": "O eSocial pode demorar alguns minutos. Tente novamente mais tarde.",
+                        "avisos": resultado.get('avisos', []),
+                        "processando": True
+                    }
+                else:
+                    return {
+                        "success": False,
+                        "message": resultado.get('mensagem', resultado.get('erro', 'Erro ao baixar S-5501')),
+                        "detalhes": resultado.get('detalhes')
+                    }
+            
+            # 9. S-5501 baixado com sucesso - atualizar draft
+            s5501_path = resultado['s5501_path']
+            
+            # Ler XML S-5501
+            with open(s5501_path, 'r', encoding='utf-8') as f:
+                s5501_xml_content = f.read()
+            
+            # Atualizar draft com S-5501
+            update_data = {
+                "status": "processed",
+                "s5501_xml": s5501_xml_content,
+                "s5501_path": s5501_path,
+                "s5501_baixado_em": datetime.utcnow(),
+                "updatedAt": datetime.utcnow()
+            }
+            
+            # Extrair recibos se houver
+            if resultado.get('recibos'):
+                update_data["recibos"] = resultado['recibos']
+                update_data["nrRecArqBase"] = resultado['recibos'][0] if len(resultado['recibos']) == 1 else resultado['recibos']
+            
+            collection.update_one(
+                {"_id": ObjectId(draft_id)},
+                {"$set": update_data}
+            )
+            
+            logging.info(
+                f"S2500 RETORNO BAIXADO - draft_id={draft_id}, protocolo={protocolo}, s5501_path={s5501_path}, user={current_user.username}"
+            )
+            
+            return {
+                "success": True,
+                "message": "✅ Retorno S-5501 baixado e processado com sucesso!",
+                "s5501_path": s5501_path,
+                "recibos": resultado.get('recibos', []),
+                "draft_id": draft_id
+            }
+            
+        finally:
+            # Limpar arquivo temporário
+            if os.path.exists(xml_temp_path):
+                os.unlink(xml_temp_path)
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao baixar retorno S-5501 do S-2500: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao baixar retorno: {str(e)}")
 
 
 # ============================================================================
@@ -5327,16 +5914,16 @@ async def baixar_retorno_s5501_automatico(
 
 
 @app.get("/api/esocial/s5501/scheduler/status")
-async def obter_status_scheduler():
+async def obter_status_scheduler_s5501():
     """
     Retorna o status do scheduler automático de S-5501
     Endpoint público para monitoramento interno
     """
-    return status_scheduler()
+    return status_scheduler_s5501()
 
 
 @app.get("/api/esocial/s5501/scheduler/logs")
-async def obter_logs_scheduler():
+async def obter_logs_scheduler_s5501():
     """
     Retorna os logs estruturados das últimas execuções do scheduler S-5501
     Endpoint público para monitoramento interno
@@ -5365,6 +5952,93 @@ async def obter_logs_scheduler():
     except Exception as e:
         logging.error(f"Erro ao ler logs do scheduler: {e}")
         raise HTTPException(status_code=500, detail=f"Erro ao ler logs: {str(e)}")
+
+
+# ============================================================================
+# SCHEDULER S-2500 - CONSULTA AUTOMÁTICA DE RETORNOS
+# ============================================================================
+
+@app.get("/api/esocial/s2500/scheduler/status")
+async def obter_status_scheduler_s2500():
+    """
+    Retorna o status do scheduler automático de S-2500
+    Endpoint público para monitoramento interno
+    """
+    return status_scheduler_s2500()
+
+
+@app.get("/api/esocial/s2500/scheduler/logs")
+async def obter_logs_scheduler_s2500():
+    """
+    Retorna os logs estruturados das últimas execuções do scheduler S-2500
+    Endpoint público para monitoramento interno
+    """
+    import json
+    import os
+    
+    log_resumo_path = 's2500_scheduler_resumo.json'
+    
+    if not os.path.exists(log_resumo_path):
+        return {
+            'sucesso': True,
+            'execucoes': [],
+            'mensagem': 'Nenhuma execução registrada ainda'
+        }
+    
+    try:
+        with open(log_resumo_path, 'r', encoding='utf-8') as f:
+            resumos = json.load(f)
+        
+        return {
+            'sucesso': True,
+            'execucoes': resumos,
+            'total_execucoes': len(resumos)
+        }
+    except Exception as e:
+        logging.error(f"Erro ao ler logs do scheduler S-2500: {e}")
+        raise HTTPException(status_code=500, detail=f"Erro ao ler logs: {str(e)}")
+
+
+@app.get("/api/esocial/s2500/scheduler/log-tecnico")
+async def obter_log_tecnico_scheduler_s2500(
+    linhas: int = 500,
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Retorna as últimas N linhas do log técnico do scheduler S-2500
+    """
+    import os
+    
+    log_path = 's2500_scheduler.log'
+    
+    if not os.path.exists(log_path):
+        return {
+            'sucesso': False,
+            'mensagem': 'Arquivo de log não encontrado',
+            'linhas': []
+        }
+    
+    try:
+        with open(log_path, 'r', encoding='utf-8') as f:
+            todas_linhas = f.readlines()
+        
+        # Pegar as últimas N linhas
+        ultimas_linhas = todas_linhas[-linhas:] if len(todas_linhas) > linhas else todas_linhas
+        
+        return {
+            'sucesso': True,
+            'linhas': ultimas_linhas,
+            'total_linhas': len(todas_linhas),
+            'exibindo': len(ultimas_linhas)
+        }
+    except Exception as e:
+        logging.error(f"Erro ao ler log técnico S-2500: {e}")
+        raise HTTPException(status_code=500, detail=f"Erro ao ler log: {str(e)}")
+
+
+# ============================================================================
+# S-5501 - VISUALIZAÇÃO DE RETORNOS
+# ============================================================================
 
 
 @app.get("/api/esocial/s5501/scheduler/log-tecnico")

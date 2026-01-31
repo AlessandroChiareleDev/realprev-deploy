@@ -100,13 +100,17 @@ class XMLSignatureManager:
             if evento_element is None:
                 raise ValueError("Elemento do evento não encontrado no XML")
             
-            # Obter ID (suportar 'id' minúsculo e 'Id' maiúsculo)
-            evento_id = evento_element.get('id') or evento_element.get('Id')
+            # Obter ID (eSocial usa 'Id' com I maiúsculo)
+            evento_id = evento_element.get('Id') or evento_element.get('id')
             
-            # Adicionar atributo id se não existir
+            # Garantir que o atributo seja 'Id' (maiúsculo) conforme padrão eSocial
             if not evento_id:
                 evento_id = 'ID1'
-                evento_element.set('id', evento_id)
+            
+            # Remover atributo 'id' minúsculo se existir e adicionar 'Id' maiúsculo
+            if evento_element.get('id'):
+                del evento_element.attrib['id']
+            evento_element.set('Id', evento_id)
             
             # USAR signxml que funciona corretamente
             from signxml import XMLSigner
@@ -120,13 +124,25 @@ class XMLSignatureManager:
             # Converter certificado para PEM
             cert_pem = certificate.public_bytes(Encoding.PEM)
             
-            # Assinar com referência ao ID do evento
-            signed_root = signer.sign(
-                root,
-                key=private_key,
-                cert=cert_pem,
-                reference_uri='#' + evento_id
-            )
+            # S-2500 exige URI vazio (assinatura sobre todo o documento)
+            # S-2501 usa referência ao ID do evento
+            is_s2500 = 'evtProcTrab' in evento_element.tag
+            
+            if is_s2500:
+                # Para S-2500: assinar todo o documento (sem reference_uri)
+                signed_root = signer.sign(
+                    root,
+                    key=private_key,
+                    cert=cert_pem
+                )
+            else:
+                # Para S-2501: assinar com referência ao ID
+                signed_root = signer.sign(
+                    root,
+                    key=private_key,
+                    cert=cert_pem,
+                    reference_uri='#' + evento_id
+                )
             
             # Gerar nome do arquivo assinado
             base_name = os.path.basename(xml_path)
