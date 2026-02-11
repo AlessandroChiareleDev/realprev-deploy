@@ -2,6 +2,7 @@
 Cliente SOAP para comunicação com webservice eSocial
 Implementa envio de lotes e consulta de protocolos
 """
+import logging
 from zeep import Client
 from zeep.transports import Transport
 from zeep.wsse.signature import Signature
@@ -180,9 +181,13 @@ class ESocialClient:
                 # Fazer requisição SOAP HTTP direta
                 import requests
                 import urllib3
+                import re
                 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
                 
                 url = self.urls['envio']
+                
+                # 🔥 REMOVER declaração <?xml do lote (senão fica duplicada no SOAP)
+                lote_xml_sem_declaracao = re.sub(r'<\?xml[^?]+\?>\s*', '', lote_xml)
                 
                 # Envelope SOAP 1.1 (sem espaços extras no loteEventos)
                 soap_envelope = f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -190,7 +195,7 @@ class ESocialClient:
    <soapenv:Header/>
    <soapenv:Body>
       <v1:EnviarLoteEventos>
-         <v1:loteEventos>{lote_xml}</v1:loteEventos>
+         <v1:loteEventos>{lote_xml_sem_declaracao}</v1:loteEventos>
       </v1:EnviarLoteEventos>
    </soapenv:Body>
 </soapenv:Envelope>"""
@@ -293,22 +298,103 @@ class ESocialClient:
             fim_declaracao = xml_evento_limpo.find('?>') + 2
             xml_evento_limpo = xml_evento_limpo[fim_declaracao:].strip()
         
+        # Remover envelope <eSocial> e reorganizar estrutura
+        # XML assinado: <eSocial><evtProcTrab>...</evtProcTrab><Signature>...</Signature></eSocial>
+        # Lote precisa: <evento><evtProcTrab>...<Signature>...</Signature></evtProcTrab></evento>
+        # CRÍTICO: evtProcTrab no lote NÃO pode ter namespace diferente do lote
+        if '<eSocial' in xml_evento_limpo and '</eSocial>' in xml_evento_limpo:
+            from lxml import etree
+            
+            # Parse do XML assinado
+            root = etree.fromstring(xml_evento_limpo.encode('utf-8'))
+            
+            # Encontrar evtProcTrab e Signature
+            evt_proc_trab = None
+            signature = None
+            
+            for child in root:
+                if 'evtProcTrab' in child.tag or 'evtContProc' in child.tag:
+                    evt_proc_trab = child
+                elif 'Signature' in child.tag:
+                    signature = child
+            
+            # Mover Signature para DENTRO do evtProcTrab (exigência do lote)
+            if signature is not None and evt_proc_trab is not None:
+                evt_proc_trab.append(signature)
+            
+            # 🔥 Serializar evtProcTrab como string (sem namespace do lote)
+            # Remover namespace recursivamente via string manipulation
+            if evt_proc_trab is not None:
+                evt_str = etree.tostring(evt_proc_trab, encoding='unicode')
+                
+                # Remover namespaces via regex
+                import re
+                # Remover {namespace} das tags
+                evt_str = re.sub(r'<\{[^}]+\}(\w+)', r'<\1', evt_str)
+                evt_str = re.sub(r'</\{[^}]+\}(\w+)>', r'</\1>', evt_str)
+                
+                # Remover xmlns= do elemento raiz evtProcTrab (CRÍTICO!)
+                # Usar regex para remover xmlns="..." APENAS da tag <evtProcTrab>
+                evt_str = re.sub(
+                    r'(<evtProcTrab[^>]*)\s+xmlns="[^"]*"',
+                    r'\1',
+                    evt_str,
+                    count=1  # Apenas primeira ocorrência
+                )
+                
+                # Remover outros xmlns (mas preservar xmlns:ds)
+                evt_str = re.sub(r'\s+xmlns:(?!ds\b)\w+="[^"]*"', '', evt_str)
+                
+                # Garantir que não tem declaração XML
+                evt_str = re.sub(r'<\?xml[^?]+\?>\s*', '', evt_str)
+                
+                print(f"🔍 DEBUG: Primeiros 200 chars do evtProcTrab:\n{evt_str[:200]}")
+                
+                xml_evento_final = evt_str
+            else:
+                xml_evento_final = ""
+        
         # Gerar ID único para o evento do lote
         # Formato: ID + tipo_insc + nr_insc + timestamp (AAAAMMDDHHMMSS) + sequencial
         timestamp = datetime.now(pytz.timezone('America/Sao_Paulo')).strftime('%Y%m%d%H%M%S')
         
-        # Usar número de inscrição do empregador limpo (sem pontuação)
-        nr_insc_limpo = ''.join(filter(str.isdigit, nr_insc_empregador))
+        # EXTRAÇÃO DO ID: Extrair ID do evtProcTrab (atributo Id)
+        import re
+        import logging
         
-        # Gerar sequencial de 5 dígitos
+        # Obter ID diretamente do XML string
+        id_match = re.search(r'<evtProcTrab[^>]*\s+Id="([^"]+)"', xml_evento_final)
+        id_evt_interno = id_match.group(1) if id_match else None
+        
+        if id_evt_interno:
+            print(f"✅ ID do evento interno: {id_evt_interno}")
+            logging.info(f"✅ ID do evento interno: {id_evt_interno}")
+        else:
+            id_evt_interno = None
+            logging.warning("⚠️ ID não encontrado no XML do evento")
+        
+        # 🎯 ID do <evento> no lote - DEVE ter NO MÁXIMO 36 caracteres
+        # Formato: ID + tpInsc (1) + nrInsc (14) + timestamp (14) = 31 chars
+        # Sobram 5 chars para sequencial
+        nr_insc_limpo = ''.join(filter(str.isdigit, nr_insc_empregador))[-14:]  # Últimos 14 dígitos
+        timestamp_curto = datetime.now(pytz.timezone('America/Sao_Paulo')).strftime('%Y%m%d%H%M%S')  # 14 chars
         import random
-        sequencial = str(random.randint(10000, 99999))
+        sequencial = str(random.randint(10000, 99999))  # 5 chars
         
-        # Montar ID: ID + tipo + CNPJ/CPF + timestamp + sequencial
-        id_evento = f"ID{tp_insc_empregador}{nr_insc_limpo}{timestamp}{sequencial}"
+        # ID final: ID(2) + tpInsc(1) + nrInsc(14) + timestamp(14) + seq(5) = 36 chars
+        id_evento = f"ID{tp_insc_empregador}{nr_insc_limpo}{timestamp_curto}{sequencial}"
         
-        # Estrutura do lote eSocial
-        lote_xml = f"""<eSocial xmlns="http://www.esocial.gov.br/schema/lote/eventos/envio/v1_1_1">
+        # Garantir que não ultrapasse 36 caracteres
+        if len(id_evento) > 36:
+            id_evento = id_evento[:36]
+            logging.warning(f"⚠️ ID truncado para 36 caracteres: {id_evento}")
+        
+        print(f"📋 ID do <evento> no lote: {id_evento} (tamanho: {len(id_evento)})")
+        logging.info(f"📋 ID do <evento> no lote: {id_evento} (tamanho: {len(id_evento)})")
+        
+        # 🔥 MONTAR LOTE COMO STRING (evita problemas de namespace)
+        lote_xml = f'''<?xml version="1.0" encoding="UTF-8"?>
+<eSocial xmlns="http://www.esocial.gov.br/schema/lote/eventos/envio/v1_1_1">
     <envioLoteEventos grupo="{grupo}">
         <ideEmpregador>
             <tpInsc>{tp_insc_empregador}</tpInsc>
@@ -320,11 +406,22 @@ class ESocialClient:
         </ideTransmissor>
         <eventos>
             <evento Id="{id_evento}">
-                {xml_evento_limpo}
+                {xml_evento_final}
             </evento>
         </eventos>
     </envioLoteEventos>
-</eSocial>"""
+</eSocial>'''
+        
+        # DEBUG: Salvar XML do lote completo
+        try:
+            debug_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "debug")
+            os.makedirs(debug_dir, exist_ok=True)
+            lote_file = os.path.join(debug_dir, f"debug_lote_enviado_{timestamp}.xml")
+            with open(lote_file, 'w', encoding='utf-8') as f:
+                f.write(lote_xml)
+            print(f"💾 Lote salvo em: {lote_file}")
+        except Exception as e:
+            print(f"⚠️ Erro ao salvar lote: {e}")
         
         return lote_xml
     
@@ -438,6 +535,24 @@ class ESocialClient:
                 xml_response.xpath('//ret:dhRecepcao/text()', namespaces=namespaces) or
                 xml_response.xpath('//*[local-name()="dhRecepcao"]/text()')
             )
+            
+            # 🔍 DEBUG - Salvar resposta quando houver erro (status != 201)
+            if status and status[0] != '201':
+                import datetime
+                timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+                debug_dir = os.path.join(os.path.dirname(__file__), '..', '_debug_xml')
+                os.makedirs(debug_dir, exist_ok=True)
+                debug_file = os.path.join(debug_dir, f"debug_erro_envio_{status[0]}_{timestamp}.xml")
+                with open(debug_file, 'w', encoding='utf-8') as f:
+                    f.write(response_text)
+                logging.info(f"💾 Resposta de ERRO ENVIO salva em: {debug_file}")
+                
+                # 🔍 PRINT COMPLETO DA RESPOSTA NO TERMINAL
+                print("\n" + "="*80)
+                print(f"🔴 ERRO {status[0]} - RESPOSTA COMPLETA DO ESOCIAL:")
+                print("="*80)
+                print(response_text)
+                print("="*80 + "\n")
             
             # Verificar se há ocorrências (erros)
             ocorrencias = (
@@ -569,6 +684,15 @@ class ESocialClient:
                 status = xml_response.xpath('//*[local-name()="cdResposta"]/text()')
                 descricao = xml_response.xpath('//*[local-name()="descResposta"]/text()')
                 recibos = xml_response.xpath('//*[local-name()="nrRecibo"]/text()')
+                
+                # 🔍 DEBUG - Salvar resposta completa quando houver erro
+                if status and status[0] != '201':
+                    import datetime
+                    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+                    debug_file = f"_debug_xml/debug_erro_{status[0]}_{timestamp}.xml"
+                    with open(debug_file, 'w', encoding='utf-8') as f:
+                        f.write(response.text)
+                    logging.info(f"💾 Resposta de erro salva em: {debug_file}")
                 
                 # Extrair ocorrências
                 ocorrencias_lista = []
@@ -746,13 +870,46 @@ class ESocialClient:
                 
                 # LOG COMPLETO para debug (salvar em arquivo após 3 dias)
                 import logging
+                import os
+                logger = logging.getLogger('ESocialClient')
                 logger_debug = logging.getLogger('ESocialClient.Debug')
                 
+                # Criar diretório debug se não existir
+                debug_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "debug")
+                os.makedirs(debug_dir, exist_ok=True)
+                
                 # Salvar XML completo da resposta em arquivo para análise
-                debug_file = f"debug_esocial_response_{protocolo[-10:]}.xml"
+                protocolo_sufixo = protocolo[-10:]
+                debug_file = os.path.join(debug_dir, f"debug_esocial_response_{protocolo_sufixo}.xml")
+                
                 with open(debug_file, 'w', encoding='utf-8') as f:
                     f.write(etree.tostring(xml_response, pretty_print=True, encoding='unicode'))
                 logger_debug.info(f"Resposta completa salva em: {debug_file}")
+                
+                # LIMPEZA AUTOMÁTICA: Manter apenas os 2 últimos arquivos debug por protocolo
+                try:
+                    import glob
+                    from pathlib import Path
+                    
+                    # Buscar todos os arquivos debug deste protocolo
+                    pattern = os.path.join(debug_dir, f"debug_esocial_response_{protocolo_sufixo}*.xml")
+                    arquivos_debug = glob.glob(pattern)
+                    
+                    # Ordenar por data de modificação (mais recente primeiro)
+                    arquivos_debug.sort(key=lambda x: os.path.getmtime(x), reverse=True)
+                    
+                    # Deletar arquivos além dos 2 mais recentes
+                    if len(arquivos_debug) > 2:
+                        for arquivo_antigo in arquivos_debug[2:]:
+                            try:
+                                os.remove(arquivo_antigo)
+                                logger_debug.info(f"🗑️ Debug antigo removido: {Path(arquivo_antigo).name}")
+                            except Exception as e:
+                                logger_debug.warning(f"Erro ao remover {arquivo_antigo}: {e}")
+                        
+                        logger_debug.info(f"✅ Mantidos {min(2, len(arquivos_debug))} arquivo(s) debug mais recente(s)")
+                except Exception as e:
+                    logger_debug.warning(f"Erro na limpeza automática de debug: {e}")
                 
                 # Procurar pelo evento S-5501 no retorno
                 # O eSocial retorna um evtTribProcTrab dentro do retornoProcessamentoLoteEventos
@@ -762,6 +919,35 @@ class ESocialClient:
                     # Lote ainda não processado ou sem S-5501
                     status = xml_response.xpath('//*[local-name()="cdResposta"]/text()')
                     descricao = xml_response.xpath('//*[local-name()="descResposta"]/text()')
+                    
+                    # IMPORTANTE: Verificar processamento do EVENTO individual (dentro de retornoEvento)
+                    # O status do LOTE pode ser 201 (sucesso), mas o EVENTO pode estar rejeitado!
+                    processamento_evento = xml_response.xpath('//*[local-name()="retornoEvento"]//*[local-name()="processamento"]')
+                    
+                    if processamento_evento:
+                        cd_evento = xml_response.xpath('//*[local-name()="retornoEvento"]//*[local-name()="processamento"]/*[local-name()="cdResposta"]/text()')
+                        desc_evento = xml_response.xpath('//*[local-name()="retornoEvento"]//*[local-name()="processamento"]/*[local-name()="descResposta"]/text()')
+                        
+                        # Códigos de erro do eSocial (4xx = erro, 2xx = sucesso)
+                        if cd_evento and cd_evento[0].startswith('4'):
+                            # EVENTO REJEITADO!
+                            logger.error(f"❌ EVENTO REJEITADO - Código {cd_evento[0]}: {desc_evento[0] if desc_evento else 'Erro desconhecido'}")
+                            
+                            return {
+                                'sucesso': False,
+                                'rejeitado': True,
+                                'mensagem': f'Evento rejeitado pelo eSocial (Código {cd_evento[0]})',
+                                'detalhes': desc_evento[0] if desc_evento else 'Erro desconhecido',
+                                'ocorrencias': [{
+                                    'tipo': '1',
+                                    'codigo': cd_evento[0] if cd_evento else 'N/A',
+                                    'descricao': desc_evento[0] if desc_evento else 'Erro desconhecido'
+                                }],
+                                'resposta_completa': {
+                                    'cd_resposta': cd_evento[0] if cd_evento else None,
+                                    'desc_resposta': desc_evento[0] if desc_evento else None
+                                }
+                            }
                     
                     # Verificar se há ocorrências/erros que indicam rejeição
                     ocorrencias = xml_response.xpath('//*[local-name()="ocorrencias"]')
@@ -783,8 +969,6 @@ class ESocialClient:
                             })
                     
                     # Log detalhado da resposta para debug
-                    import logging
-                    logger = logging.getLogger('ESocialClient')
                     logger.info(f"Resposta completa do eSocial para protocolo {protocolo}:")
                     logger.info(f"Status: {status[0] if status else 'N/A'}")
                     logger.info(f"Descrição: {descricao[0] if descricao else 'N/A'}")

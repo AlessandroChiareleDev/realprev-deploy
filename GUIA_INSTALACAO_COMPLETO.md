@@ -83,7 +83,7 @@ Projeto/
 ### Passo 1: Navegar até a pasta do projeto
 
 ```powershell
-cd c:\Users\[SEU_USUARIO]\OneDrive\Documentos\GitHub\Projeto
+cd c:\Dev\Projeto
 ```
 
 ### Passo 2: Criar ambiente virtual (se não existir)

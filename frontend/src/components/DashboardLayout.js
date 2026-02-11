@@ -126,6 +126,29 @@ const Icons = {
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <polyline points="9,18 15,12 9,6"/>
     </svg>
+  ),
+  tabelas: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+      <line x1="3" y1="9" x2="21" y2="9"/>
+      <line x1="3" y1="15" x2="21" y2="15"/>
+      <line x1="9" y1="9" x2="9" y2="21"/>
+      <line x1="15" y1="9" x2="15" y2="21"/>
+    </svg>
+  ),
+  reports: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+      <polyline points="14,2 14,8 20,8"/>
+      <line x1="16" y1="13" x2="8" y2="13"/>
+      <line x1="16" y1="17" x2="8" y2="17"/>
+      <polyline points="10,9 9,9 8,9"/>
+    </svg>
+  ),
+  monitoring: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polyline points="22,12 18,12 15,21 9,3 6,12 2,12"/>
+    </svg>
   )
 };
 
@@ -226,12 +249,12 @@ const DashboardLayout = ({ children }) => {
           <div className="nav-section">
             <span className="nav-section-title">Principal</span>
           </div>
-          <Link to="/companies" className={`nav-item ${isActive('/companies')}`}>
+          <Link to="/companies" className={`nav-item ${isActive('/companies')}`} title="Cadastro de Empresas">
             <span className="nav-icon">{Icons.companies}</span>
             <span className="nav-label">Empresas</span>
             <span className="nav-indicator"></span>
           </Link>
-          <Link to="/employees" className={`nav-item ${isActive('/employees')}`}>
+          <Link to="/employees" className={`nav-item ${isActive('/employees')}`} title="Cadastro de Funcionários">
             <span className="nav-icon">{Icons.employees}</span>
             <span className="nav-label">Funcionários</span>
             <span className="nav-indicator"></span>
@@ -240,7 +263,7 @@ const DashboardLayout = ({ children }) => {
           <div className="nav-section">
             <span className="nav-section-title">eSocial</span>
           </div>
-          <Link to="/wizard-s2500" className={`nav-item ${isActive('/wizard-s2500')}`}>
+          <Link to="/wizard-s2500" className={`nav-item ${isActive('/wizard-s2500')}`} title="S-2500 - Processo Trabalhista">
             <span className="nav-icon">{Icons.s2500}</span>
             <span className="nav-label">S-2500</span>
             <span className="nav-indicator"></span>
@@ -250,9 +273,19 @@ const DashboardLayout = ({ children }) => {
             <span className="nav-label">S-2501</span>
             <span className="nav-indicator"></span>
           </Link>
-          <Link to="/certificado" className={`nav-item ${isActive('/certificado')}`}>
+          <Link to="/certificado" className={`nav-item ${isActive('/certificado')}`} title="Gerenciamento de Certificado Digital">
             <span className="nav-icon">{Icons.certificate}</span>
             <span className="nav-label">Certificado Digital</span>
+            <span className="nav-indicator"></span>
+          </Link>
+          <Link to="/relatorios" className={`nav-item ${isActive('/relatorios')}`} title="Relatórios de Correção Monetária">
+            <span className="nav-icon">{Icons.reports}</span>
+            <span className="nav-label">Relatórios</span>
+            <span className="nav-indicator"></span>
+          </Link>
+          <Link to="/monitoramento" className={`nav-item ${isActive('/monitoramento')}`} title="Monitoramento do Sistema">
+            <span className="nav-icon">{Icons.monitoring}</span>
+            <span className="nav-label">Monitoramento</span>
             <span className="nav-indicator"></span>
           </Link>
           
@@ -270,8 +303,22 @@ const DashboardLayout = ({ children }) => {
                       <span className="nav-section-title">Sistema</span>
                     </div>
                   )}
+                  {canTabelas && (
+                    <Link 
+                      to="/tabelas" 
+                      className={`nav-item ${isActive('/tabelas')}`} 
+                      title="Gerenciamento de Tabelas CNAE e FPAS"
+                      onClick={(e) => {
+                        console.log('🔍 Clicou em Tabelas - Navegando para /tabelas');
+                      }}
+                    >
+                      <span className="nav-icon">{Icons.tabelas}</span>
+                      <span className="nav-label">Tabelas (CNAE/FPAS)</span>
+                      <span className="nav-indicator"></span>
+                    </Link>
+                  )}
                   {showAjustes && (
-                    <Link to="/ajustes" className={`nav-item ${isActive('/ajustes') || isActive('/settings') || isActive('/admin') || isActive('/logs') || isActive('/tabelas')}`}>
+                    <Link to="/ajustes" className={`nav-item ${isActive('/ajustes') || isActive('/settings') || isActive('/admin') || isActive('/logs')}`} title="Configurações, Administração e Sistema">
                       <span className="nav-icon">{Icons.ajustes}</span>
                       <span className="nav-label">Ajustes</span>
                       <span className="nav-indicator"></span>
@@ -285,7 +332,19 @@ const DashboardLayout = ({ children }) => {
                   <div className="nav-section">
                     <span className="nav-section-title">Sistema</span>
                   </div>
-                  <Link to="/ajustes" className={`nav-item ${isActive('/ajustes') || isActive('/settings') || isActive('/admin') || isActive('/logs') || isActive('/tabelas')}`}>
+                  <Link 
+                    to="/tabelas" 
+                    className={`nav-item ${isActive('/tabelas')}`} 
+                    title="Gerenciamento de Tabelas CNAE e FPAS"
+                    onClick={(e) => {
+                      console.log('🔍 Clicou em Tabelas (fallback admin) - Navegando para /tabelas');
+                    }}
+                  >
+                    <span className="nav-icon">{Icons.tabelas}</span>
+                    <span className="nav-label">Tabelas (CNAE/FPAS)</span>
+                    <span className="nav-indicator"></span>
+                  </Link>
+                  <Link to="/ajustes" className={`nav-item ${isActive('/ajustes') || isActive('/settings') || isActive('/admin') || isActive('/logs')}`} title="Configurações, Administração e Sistema">
                     <span className="nav-icon">{Icons.ajustes}</span>
                     <span className="nav-label">Ajustes</span>
                     <span className="nav-indicator"></span>
@@ -330,12 +389,11 @@ const DashboardLayout = ({ children }) => {
               <span className="breadcrumb-current">
                 {location.pathname === '/' ? 'Formulário S2501' : 
                  location.pathname === '/companies' ? 'Empresas' :
-                 location.pathname === '/employees' ? 'Funcionários' :
-                 location.pathname === '/wizard-s2500' ? 'S-2500' :
-                 location.pathname === '/settings' ? 'Configurações' :
-                 location.pathname === '/admin' ? 'Admin Usuários' :
-                 location.pathname === '/logs' ? 'Logs' :
                  location.pathname === '/certificado' ? 'Certificado Digital' :
+                 location.pathname === '/relatorios' ? 'Relatórios' :
+                 location.pathname === '/monitoramento' ? 'Monitoramento' :
+                 location.pathname === '/tabelas' ? 'Tabelas (CNAE/FPAS)' :
+                 location.pathname === '/logs' ? 'Logs' :
                  location.pathname === '/ajustes' ? 'Ajustes' : 'Página'}
               </span>
             </div>

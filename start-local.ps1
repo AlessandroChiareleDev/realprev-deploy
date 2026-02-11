@@ -25,7 +25,7 @@ $port8001 = Get-NetTCPConnection -LocalPort 8001 -ErrorAction SilentlyContinue
 if ($port8001) {
     Write-Host "  OK Backend ja rodando (8001)" -ForegroundColor Green
 } else {
-    Start-Process powershell -ArgumentList '-NoExit', '-Command', 'cd C:\Users\NITRO\Documents\GitHub\Projeto\python-backend; .\venv\Scripts\python.exe -m uvicorn main:app --host 0.0.0.0 --port 8001 --reload'
+    Start-Process powershell -ArgumentList '-NoExit', '-Command', 'cd C:\Dev\Projeto\python-backend; .\venv\Scripts\python.exe -m uvicorn main:app --host 0.0.0.0 --port 8001 --reload'
     Write-Host "  OK Backend iniciado (8001)" -ForegroundColor Green
 }
 
@@ -35,7 +35,7 @@ $port3000 = Get-NetTCPConnection -LocalPort 3000 -ErrorAction SilentlyContinue
 if ($port3000) {
     Write-Host "  OK Frontend ja rodando (3000)" -ForegroundColor Green
 } else {
-    Start-Process powershell -ArgumentList '-NoExit', '-File', 'C:\Users\NITRO\Documents\GitHub\Projeto\start-frontend.ps1'
+    Start-Process powershell -ArgumentList '-NoExit', '-File', 'C:\Dev\Projeto\start-frontend.ps1'
     Write-Host "  OK Frontend iniciado (3000)" -ForegroundColor Green
 }
 

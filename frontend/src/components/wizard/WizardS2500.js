@@ -303,7 +303,27 @@ export default function WizardS2500() {
   // Carregar dados da empresa, funcionário e rascunho existente
   useEffect(() => {
     const loadData = async () => {
-      if (!companyId || !employeeId) {
+      // Validar se os IDs são válidos (não são 'null', 'default', 'undefined', etc)
+      const isValidId = (id) => {
+        if (!id || id === 'null' || id === 'undefined' || id === 'default') {
+          return false;
+        }
+        
+        // Aceitar IDs numéricos (SQLite: company_id, employee_id)
+        if (!isNaN(Number(id))) {
+          return true;
+        }
+        
+        // Aceitar ObjectIds do MongoDB (24 caracteres hexadecimais)
+        if (/^[0-9a-fA-F]{24}$/.test(id)) {
+          return true;
+        }
+        
+        return false;
+      };
+
+      if (!isValidId(companyId) || !isValidId(employeeId)) {
+        console.warn('⚠️ IDs inválidos:', { companyId, employeeId });
         setLoading(false);
         return;
       }
@@ -311,24 +331,50 @@ export default function WizardS2500() {
       try {
         setLoading(true);
         
+        console.log('🔍 WizardS2500 loadData - Parâmetros:');
+        console.log('  - companyId:', companyId);
+        console.log('  - employeeId:', employeeId);
+        console.log('  - draftId:', draftId);
+        console.log('  - isValidId(companyId):', isValidId(companyId));
+        console.log('  - isValidId(employeeId):', isValidId(employeeId));
+        console.log('  - isValidId(draftId):', draftId ? isValidId(draftId) : 'N/A (draftId is null)');
+        
         const requests = [
           axios.get(`${API_URL}/api/companies/${companyId}`, { headers: getHeaders() }),
           axios.get(`${API_URL}/api/employees/${employeeId}`, { headers: getHeaders() })
         ];
         
         // Se tem draftId, carregar também o rascunho existente
-        if (draftId) {
+        if (draftId && isValidId(draftId)) {
+          console.log('✅ draftId válido - adicionando requisição do draft');
           requests.push(
             axios.get(`${API_URL}/api/s2500/draft/${draftId}`, { headers: getHeaders() })
           );
+        } else {
+          console.log('❌ draftId inválido ou ausente - NÃO vai buscar draft');
+          console.log('  - draftId value:', draftId);
+          console.log('  - draftId type:', typeof draftId);
         }
         
         const responses = await Promise.all(requests);
         setCompany(responses[0].data);
         setEmployee(responses[1].data);
         
+        console.log('✅ Company e Employee carregados:', {
+          company: responses[0].data,
+          employee: responses[1].data
+        });
+        
         if (draftId && responses[2]) {
+          console.log('📥 Draft recebido do MongoDB:', responses[2].data);
+          console.log('  - ID:', responses[2].data.id);
+          console.log('  - formData exists?', !!responses[2].data.formData);
+          console.log('  - formData keys:', responses[2].data.formData ? Object.keys(responses[2].data.formData) : 'N/A');
+          
           setExistingDraft(responses[2].data);
+          console.log('✅ setExistingDraft chamado com:', responses[2].data.id);
+        } else {
+          console.log('⚠️ Nenhum draft para carregar', { draftId, hasResponse: !!responses[2] });
         }
       } catch (err) {
         console.error('Erro ao carregar dados:', err);

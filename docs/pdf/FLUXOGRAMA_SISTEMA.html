@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="" xml:lang="">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>FLUXOGRAMA_COMPLETO_SISTEMA</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+    /* CSS for syntax highlighting */
+    pre > code.sourceCode { white-space: pre; position: relative; }
+    pre > code.sourceCode > span { line-height: 1.25; }
+    pre > code.sourceCode > span:empty { height: 1.2em; }
+    .sourceCode { overflow: visible; }
+    code.sourceCode > span { color: inherit; text-decoration: inherit; }
+    div.sourceCode { margin: 1em 0; }
+    pre.sourceCode { margin: 0; }
+    @media screen {
+    div.sourceCode { overflow: auto; }
+    }
+    @media print {
+    pre > code.sourceCode { white-space: pre-wrap; }
+    pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+    }
+    pre.numberSource code
+      { counter-reset: source-line 0; }
+    pre.numberSource code > span
+      { position: relative; left: -4em; counter-increment: source-line; }
+    pre.numberSource code > span > a:first-child::before
+      { content: counter(source-line);
+        position: relative; left: -1em; text-align: right; vertical-align: baseline;
+        border: none; display: inline-block;
+        -webkit-touch-callout: none; -webkit-user-select: none;
+        -khtml-user-select: none; -moz-user-select: none;
+        -ms-user-select: none; user-select: none;
+        padding: 0 4px; width: 4em;
+        color: #aaaaaa;
+      }
+    pre.numberSource { margin-left: 3em; border-left: 1px solid #aaaaaa;  padding-left: 4px; }
+    div.sourceCode
+      {   }
+    @media screen {
+    pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+    }
+    code span.al { color: #ff0000; font-weight: bold; } /* Alert */
+    code span.an { color: #60a0b0; font-weight: bold; font-style: italic; } /* Annotation */
+    code span.at { color: #7d9029; } /* Attribute */
+    code span.bn { color: #40a070; } /* BaseN */
+    code span.bu { color: #008000; } /* BuiltIn */
+    code span.cf { color: #007020; font-weight: bold; } /* ControlFlow */
+    code span.ch { color: #4070a0; } /* Char */
+    code span.cn { color: #880000; } /* Constant */
+    code span.co { color: #60a0b0; font-style: italic; } /* Comment */
+    code span.cv { color: #60a0b0; font-weight: bold; font-style: italic; } /* CommentVar */
+    code span.do { color: #ba2121; font-style: italic; } /* Documentation */
+    code span.dt { color: #902000; } /* DataType */
+    code span.dv { color: #40a070; } /* DecVal */
+    code span.er { color: #ff0000; font-weight: bold; } /* Error */
+    code span.ex { } /* Extension */
+    code span.fl { color: #40a070; } /* Float */
+    code span.fu { color: #06287e; } /* Function */
+    code span.im { color: #008000; font-weight: bold; } /* Import */
+    code span.in { color: #60a0b0; font-weight: bold; font-style: italic; } /* Information */
+    code span.kw { color: #007020; font-weight: bold; } /* Keyword */
+    code span.op { color: #666666; } /* Operator */
+    code span.ot { color: #007020; } /* Other */
+    code span.pp { color: #bc7a00; } /* Preprocessor */
+    code span.sc { color: #4070a0; } /* SpecialChar */
+    code span.ss { color: #bb6688; } /* SpecialString */
+    code span.st { color: #4070a0; } /* String */
+    code span.va { color: #19177c; } /* Variable */
+    code span.vs { color: #4070a0; } /* VerbatimString */
+    code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } /* Warning */
+  </style>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/github-markdown-css@5/github-markdown.min.css" />
+</head>
+<body>
+<nav id="TOC" role="doc-toc">
+<ul>
+<li><a href="#fluxograma-completo---sistema-esocial-s-2500s-2501"
+id="toc-fluxograma-completo---sistema-esocial-s-2500s-2501"><span
+class="toc-section-number">1</span> Fluxograma Completo - Sistema
+eSocial S-2500/S-2501</a>
+<ul>
+<li><a href="#visão-geral-do-sistema"
+id="toc-visão-geral-do-sistema"><span
+class="toc-section-number">1.1</span> 📋 Visão Geral do Sistema</a></li>
+<li><a href="#fluxo-principal---s-2500-processo-trabalhista"
+id="toc-fluxo-principal---s-2500-processo-trabalhista"><span
+class="toc-section-number">1.2</span> 🔄 Fluxo Principal - S-2500
+(Processo Trabalhista)</a>
+<ul>
+<li><a href="#wizard-de-8-steps" id="toc-wizard-de-8-steps"><span
+class="toc-section-number">1.2.1</span> Wizard de 8 Steps</a></li>
+</ul></li>
+<li><a href="#estrutura-de-dados---mongodb"
+id="toc-estrutura-de-dados---mongodb"><span
+class="toc-section-number">1.3</span> 📊 Estrutura de Dados -
+MongoDB</a>
+<ul>
+<li><a href="#collection-esocial_events"
+id="toc-collection-esocial_events"><span
+class="toc-section-number">1.3.1</span> Collection:
+esocial_events</a></li>
+</ul></li>
+<li><a href="#fluxo-de-validação" id="toc-fluxo-de-validação"><span
+class="toc-section-number">1.4</span> 🔐 Fluxo de Validação</a>
+<ul>
+<li><a href="#sequência-de-validação"
+id="toc-sequência-de-validação"><span
+class="toc-section-number">1.4.1</span> Sequência de Validação</a></li>
+</ul></li>
+<li><a href="#status-do-evento" id="toc-status-do-evento"><span
+class="toc-section-number">1.5</span> 📈 Status do Evento</a>
+<ul>
+<li><a href="#ciclo-de-vida" id="toc-ciclo-de-vida"><span
+class="toc-section-number">1.5.1</span> Ciclo de Vida</a></li>
+</ul></li>
+<li><a href="#componentes-frontend" id="toc-componentes-frontend"><span
+class="toc-section-number">1.6</span> 🎨 Componentes Frontend</a>
+<ul>
+<li><a href="#estrutura-react" id="toc-estrutura-react"><span
+class="toc-section-number">1.6.1</span> Estrutura React</a></li>
+</ul></li>
+<li><a href="#api-endpoints" id="toc-api-endpoints"><span
+class="toc-section-number">1.7</span> 🔧 API Endpoints</a>
+<ul>
+<li><a href="#backend-fastapi" id="toc-backend-fastapi"><span
+class="toc-section-number">1.7.1</span> Backend FastAPI</a></li>
+</ul></li>
+<li><a href="#tabela-de-validações" id="toc-tabela-de-validações"><span
+class="toc-section-number">1.8</span> 📋 Tabela de Validações</a>
+<ul>
+<li><a href="#step-1---event-info" id="toc-step-1---event-info"><span
+class="toc-section-number">1.8.1</span> Step 1 - Event Info</a></li>
+<li><a href="#step-2---employer-info"
+id="toc-step-2---employer-info"><span
+class="toc-section-number">1.8.2</span> Step 2 - Employer Info</a></li>
+<li><a href="#step-3---process-info"
+id="toc-step-3---process-info"><span
+class="toc-section-number">1.8.3</span> Step 3 - Process Info</a></li>
+<li><a href="#step-4---worker-info" id="toc-step-4---worker-info"><span
+class="toc-section-number">1.8.4</span> Step 4 - Worker Info</a></li>
+<li><a href="#step-5---contract-info"
+id="toc-step-5---contract-info"><span
+class="toc-section-number">1.8.5</span> Step 5 - Contract Info</a></li>
+</ul></li>
+<li><a href="#testes-e2e" id="toc-testes-e2e"><span
+class="toc-section-number">1.9</span> 🧪 Testes E2E</a>
+<ul>
+<li><a href="#casos-de-teste-principais"
+id="toc-casos-de-teste-principais"><span
+class="toc-section-number">1.9.1</span> Casos de Teste
+Principais</a></li>
+</ul></li>
+<li><a href="#performance-benchmarks"
+id="toc-performance-benchmarks"><span
+class="toc-section-number">1.10</span> 📈 Performance
+Benchmarks</a></li>
+<li><a href="#segurança" id="toc-segurança"><span
+class="toc-section-number">1.11</span> 🔒 Segurança</a>
+<ul>
+<li><a href="#camadas-de-segurança" id="toc-camadas-de-segurança"><span
+class="toc-section-number">1.11.1</span> Camadas de Segurança</a></li>
+</ul></li>
+<li><a href="#referências" id="toc-referências"><span
+class="toc-section-number">1.12</span> 📚 Referências</a></li>
+</ul></li>
+</ul>
+</nav>
+<h1 data-number="1"
+id="fluxograma-completo---sistema-esocial-s-2500s-2501"><span
+class="header-section-number">1</span> Fluxograma Completo - Sistema
+eSocial S-2500/S-2501</h1>
+<p><strong>Versão:</strong> 1.0<br />
+<strong>Data:</strong> 31/01/2026<br />
+<strong>Sistema:</strong> Gestão de Processos Trabalhistas e
+Tributos</p>
+<hr />
+<h2 data-number="1.1" id="visão-geral-do-sistema"><span
+class="header-section-number">1.1</span> 📋 Visão Geral do Sistema</h2>
+<p>O Sistema eSocial S-2500/S-2501 é uma solução completa para
+processamento de eventos trabalhistas, composto por:</p>
+<ul>
+<li><strong>Frontend:</strong> React 18 + Vite + Material-UI</li>
+<li><strong>Backend:</strong> FastAPI + Python 3.13</li>
+<li><strong>Bancos:</strong> MongoDB (S-2500) + SQLite (S-2501)</li>
+<li><strong>Testes:</strong> Playwright E2E</li>
+</ul>
+<hr />
+<h2 data-number="1.2"
+id="fluxo-principal---s-2500-processo-trabalhista"><span
+class="header-section-number">1.2</span> 🔄 Fluxo Principal - S-2500
+(Processo Trabalhista)</h2>
+<h3 data-number="1.2.1" id="wizard-de-8-steps"><span
+class="header-section-number">1.2.1</span> Wizard de 8 Steps</h3>
+<p><strong>Step 1: Event Info</strong> - <code>indRetif</code>:
+1=Original, 2=Retificação - <code>tpAmb</code>: 1=Produção,
+2=Homologação<br />
+- <code>procEmi</code>: 1=App Empregador, 2=Gov, 3=Certificadora,
+4=WebService - <code>verProc</code>: Versão da aplicação (1-20
+caracteres)</p>
+<p><strong>Step 2: Employer Info</strong> - <code>tpInsc</code>: 1=CNPJ,
+2=CPF - <code>nrInsc</code>: 14 dígitos (CNPJ) ou 11 dígitos (CPF)</p>
+<p><strong>Step 3: Process Info</strong> - <code>origem</code>: 1=Varas,
+2=TRT, 3=TST, 4=STF - <code>nrProcTrab</code>: 20 dígitos
+(NNNNNNN-DD.AAAA.J.TT.OOOO) - <code>codVara</code>: 4 dígitos
+(obrigatório se origem=1) - <code>tpTrib</code>: 1=IRRF, 2=ContribPrev,
+3=Ambos - <code>dtSentenca</code>: Data da decisão</p>
+<p><strong>Step 4: Worker Info</strong> - <code>cpfTrab</code>: 11
+dígitos (validação CPF) - <code>nmTrab</code>: Nome completo (2-100
+caracteres) - <code>dtNascto</code>: Data nascimento (idade mínima 16
+anos)</p>
+<p><strong>Step 5: Contract Info</strong> ⭐ (MAIS COMPLEXO) -
+<code>tpContr</code>: 1=Indeterminado, 2=Determinado, 3=Temporário -
+<code>indContr</code>: S=Sim, N=Não - <code>matricula</code>: 1-30
+caracteres (se indContr=S) - <code>codCateg</code>: 101-799 (30+
+categorias) - <code>dtAdm</code>: Data admissão (se indContr=S) -
+<code>tpRegTrab</code>: 1=CLT, 2=Estatutário -
+<code>natAtividade</code>: 1=Urbano, 2=Rural - <code>dtBase</code>: Mês
+referência (AAAA-MM) - <code>dtTerm</code>: Data término (se
+tpContr=2)</p>
+<p><strong>Step 6: Review &amp; Validation</strong> - Revisão de todos
+os dados inseridos - Validações de campos obrigatórios - Verificação de
+formatos (CPF, CNPJ, datas) - Validação de regras de negócio</p>
+<p><strong>Step 7: Final Confirmation</strong> - Confirmação final dos
+dados - Opção de editar qualquer step</p>
+<p><strong>Step 8: XML Generation</strong> - Geração do XML eSocial -
+Validação contra XSD S-2500 - Assinatura digital (opcional) - Envio para
+backend - Transmissão ao eSocial Gov - Recebimento de protocolo</p>
+<hr />
+<h2 data-number="1.3" id="estrutura-de-dados---mongodb"><span
+class="header-section-number">1.3</span> 📊 Estrutura de Dados -
+MongoDB</h2>
+<h3 data-number="1.3.1" id="collection-esocial_events"><span
+class="header-section-number">1.3.1</span> Collection:
+esocial_events</h3>
+<div class="sourceCode" id="cb1"><pre
+class="sourceCode javascript"><code class="sourceCode javascript"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>{</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">_id</span><span class="op">:</span> ObjectId<span class="op">,</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>  <span class="dt">eventType</span><span class="op">:</span> <span class="st">&quot;S-2500&quot;</span><span class="op">,</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>  <span class="dt">status</span><span class="op">:</span> <span class="st">&quot;pending|sent|error|success&quot;</span><span class="op">,</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>  <span class="dt">eventInfo</span><span class="op">:</span> {</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    <span class="dt">indRetif</span><span class="op">:</span> <span class="dv">1</span><span class="op">,</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">tpAmb</span><span class="op">:</span> <span class="dv">2</span><span class="op">,</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">procEmi</span><span class="op">:</span> <span class="dv">1</span><span class="op">,</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">verProc</span><span class="op">:</span> <span class="st">&quot;1.0&quot;</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>  }<span class="op">,</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>  <span class="dt">employerInfo</span><span class="op">:</span> {</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">tpInsc</span><span class="op">:</span> <span class="dv">1</span><span class="op">,</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">nrInsc</span><span class="op">:</span> <span class="st">&quot;12345678000190&quot;</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>  }<span class="op">,</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>  <span class="dt">processInfo</span><span class="op">:</span> {</span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>    <span class="dt">origem</span><span class="op">:</span> <span class="dv">1</span><span class="op">,</span></span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>    <span class="dt">nrProcTrab</span><span class="op">:</span> <span class="st">&quot;0001234-56.2025.5.01.0001&quot;</span><span class="op">,</span></span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>    <span class="dt">tpTrib</span><span class="op">:</span> <span class="dv">3</span><span class="op">,</span></span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>    <span class="dt">dtSentenca</span><span class="op">:</span> <span class="st">&quot;2025-12-15&quot;</span></span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>  }<span class="op">,</span></span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>  <span class="dt">workerInfo</span><span class="op">:</span> {</span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>    <span class="dt">cpfTrab</span><span class="op">:</span> <span class="st">&quot;12345678901&quot;</span><span class="op">,</span></span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a>    <span class="dt">nmTrab</span><span class="op">:</span> <span class="st">&quot;João Silva&quot;</span><span class="op">,</span></span>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>    <span class="dt">dtNascto</span><span class="op">:</span> <span class="st">&quot;1980-01-15&quot;</span></span>
+<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a>  }<span class="op">,</span></span>
+<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a>  <span class="dt">contractInfo</span><span class="op">:</span> {</span>
+<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a>    <span class="dt">tpContr</span><span class="op">:</span> <span class="dv">1</span><span class="op">,</span></span>
+<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a>    <span class="dt">indContr</span><span class="op">:</span> <span class="st">&quot;S&quot;</span><span class="op">,</span></span>
+<span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a>    <span class="dt">codCateg</span><span class="op">:</span> <span class="dv">101</span></span>
+<span id="cb1-30"><a href="#cb1-30" aria-hidden="true" tabindex="-1"></a>  }<span class="op">,</span></span>
+<span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a>  <span class="dt">xmlContent</span><span class="op">:</span> <span class="st">&quot;&lt;eSocial&gt;...&lt;/eSocial&gt;&quot;</span><span class="op">,</span></span>
+<span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a>  <span class="dt">protocol</span><span class="op">:</span> <span class="st">&quot;1.2.202501290001234567&quot;</span><span class="op">,</span></span>
+<span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a>  <span class="dt">createdAt</span><span class="op">:</span> <span class="fu">ISODate</span>(<span class="st">&quot;2026-01-31T10:00:00Z&quot;</span>)<span class="op">,</span></span>
+<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a>  <span class="dt">updatedAt</span><span class="op">:</span> <span class="fu">ISODate</span>(<span class="st">&quot;2026-01-31T10:00:00Z&quot;</span>)</span>
+<span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div>
+<hr />
+<h2 data-number="1.4" id="fluxo-de-validação"><span
+class="header-section-number">1.4</span> 🔐 Fluxo de Validação</h2>
+<h3 data-number="1.4.1" id="sequência-de-validação"><span
+class="header-section-number">1.4.1</span> Sequência de Validação</h3>
+<ol type="1">
+<li><strong>Frontend (Client-side)</strong>
+<ul>
+<li>Validação imediata de campos</li>
+<li>Máscaras de entrada (CPF, CNPJ, datas)</li>
+<li>Feedback visual instantâneo</li>
+</ul></li>
+<li><strong>Backend (Server-side)</strong>
+<ul>
+<li>Validação de regras de negócio</li>
+<li>Verificação de dados no banco</li>
+<li>Validação contra XSD</li>
+</ul></li>
+<li><strong>eSocial Gov</strong>
+<ul>
+<li>Validação final do XML</li>
+<li>Processamento do evento</li>
+<li>Retorno de protocolo ou erros</li>
+</ul></li>
+</ol>
+<hr />
+<h2 data-number="1.5" id="status-do-evento"><span
+class="header-section-number">1.5</span> 📈 Status do Evento</h2>
+<h3 data-number="1.5.1" id="ciclo-de-vida"><span
+class="header-section-number">1.5.1</span> Ciclo de Vida</h3>
+<ul>
+<li><strong>draft</strong>: Rascunho em criação</li>
+<li><strong>validating</strong>: Em validação</li>
+<li><strong>valid</strong>: Validação OK</li>
+<li><strong>generating</strong>: Gerando XML</li>
+<li><strong>pending</strong>: XML gerado, aguardando envio</li>
+<li><strong>sending</strong>: Enviando ao eSocial</li>
+<li><strong>sent</strong>: Enviado, aguardando protocolo</li>
+<li><strong>processed</strong>: Processado com sucesso</li>
+<li><strong>error</strong>: Erro no processamento</li>
+<li><strong>rejected</strong>: Rejeitado pelo eSocial</li>
+</ul>
+<hr />
+<h2 data-number="1.6" id="componentes-frontend"><span
+class="header-section-number">1.6</span> 🎨 Componentes Frontend</h2>
+<h3 data-number="1.6.1" id="estrutura-react"><span
+class="header-section-number">1.6.1</span> Estrutura React</h3>
+<pre><code>App.jsx
+├── Router
+│   ├── LoginPage
+│   ├── DashboardPage
+│   └── S2500Page
+│       └── WizardContainer
+│           ├── Step1EventInfo
+│           ├── Step2EmployerInfo
+│           ├── Step3ProcessInfo
+│           ├── Step4WorkerInfo
+│           ├── Step5ContractInfo
+│           ├── Step6Review
+│           ├── Step7Confirmation
+│           └── Step8XMLGeneration
+└── Shared Components
+    ├── TextField (MUI)
+    ├── Select (MUI)
+    ├── Button (MUI)
+    └── Stepper (MUI)</code></pre>
+<hr />
+<h2 data-number="1.7" id="api-endpoints"><span
+class="header-section-number">1.7</span> 🔧 API Endpoints</h2>
+<h3 data-number="1.7.1" id="backend-fastapi"><span
+class="header-section-number">1.7.1</span> Backend FastAPI</h3>
+<p><strong>Autenticação:</strong> - <code>POST /auth/login</code> -
+Login de usuário - <code>POST /auth/logout</code> - Logout</p>
+<p><strong>Eventos S-2500:</strong> - <code>POST /events/s2500</code> -
+Criar evento - <code>GET /events</code> - Listar eventos -
+<code>GET /events/:id</code> - Buscar evento -
+<code>PUT /events/:id</code> - Atualizar evento -
+<code>DELETE /events/:id</code> - Deletar evento</p>
+<p><strong>Validações:</strong> - <code>POST /validate/cpf</code> -
+Validar CPF - <code>POST /validate/cnpj</code> - Validar CNPJ -
+<code>POST /validate/date</code> - Validar data -
+<code>POST /validate/process-number</code> - Validar número processo</p>
+<p><strong>eSocial:</strong> - <code>POST /esocial/send/:id</code> -
+Enviar ao eSocial - <code>GET /esocial/status/:id</code> - Consultar
+status</p>
+<hr />
+<h2 data-number="1.8" id="tabela-de-validações"><span
+class="header-section-number">1.8</span> 📋 Tabela de Validações</h2>
+<h3 data-number="1.8.1" id="step-1---event-info"><span
+class="header-section-number">1.8.1</span> Step 1 - Event Info</h3>
+<table>
+<thead>
+<tr class="header">
+<th>Campo</th>
+<th>Tipo</th>
+<th>Obrigatório</th>
+<th>Validação</th>
+<th>Valores</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>indRetif</td>
+<td>Select</td>
+<td>Sim</td>
+<td>-</td>
+<td>1, 2</td>
+</tr>
+<tr class="even">
+<td>nrRecibo</td>
+<td>Text</td>
+<td>Condicional</td>
+<td>23 dígitos</td>
+<td>Se indRetif=2</td>
+</tr>
+<tr class="odd">
+<td>tpAmb</td>
+<td>Radio</td>
+<td>Sim</td>
+<td>-</td>
+<td>1, 2</td>
+</tr>
+<tr class="even">
+<td>procEmi</td>
+<td>Select</td>
+<td>Sim</td>
+<td>-</td>
+<td>1-4</td>
+</tr>
+<tr class="odd">
+<td>verProc</td>
+<td>Text</td>
+<td>Sim</td>
+<td>1-20 chars</td>
+<td>String</td>
+</tr>
+</tbody>
+</table>
+<h3 data-number="1.8.2" id="step-2---employer-info"><span
+class="header-section-number">1.8.2</span> Step 2 - Employer Info</h3>
+<table>
+<thead>
+<tr class="header">
+<th>Campo</th>
+<th>Tipo</th>
+<th>Obrigatório</th>
+<th>Validação</th>
+<th>Valores</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>tpInsc</td>
+<td>Radio</td>
+<td>Sim</td>
+<td>-</td>
+<td>1, 2</td>
+</tr>
+<tr class="even">
+<td>nrInsc</td>
+<td>Text</td>
+<td>Sim</td>
+<td>CPF/CNPJ</td>
+<td>11 ou 14 dígitos</td>
+</tr>
+</tbody>
+</table>
+<h3 data-number="1.8.3" id="step-3---process-info"><span
+class="header-section-number">1.8.3</span> Step 3 - Process Info</h3>
+<table>
+<thead>
+<tr class="header">
+<th>Campo</th>
+<th>Tipo</th>
+<th>Obrigatório</th>
+<th>Validação</th>
+<th>Valores</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>origem</td>
+<td>Select</td>
+<td>Sim</td>
+<td>-</td>
+<td>1-4</td>
+</tr>
+<tr class="even">
+<td>nrProcTrab</td>
+<td>Text</td>
+<td>Sim</td>
+<td>Formato</td>
+<td>20 dígitos</td>
+</tr>
+<tr class="odd">
+<td>codVara</td>
+<td>Text</td>
+<td>Condicional</td>
+<td>4 dígitos</td>
+<td>Se origem=1</td>
+</tr>
+<tr class="even">
+<td>tpTrib</td>
+<td>Select</td>
+<td>Sim</td>
+<td>-</td>
+<td>1-3</td>
+</tr>
+<tr class="odd">
+<td>dtSentenca</td>
+<td>Date</td>
+<td>Sim</td>
+<td>&lt;= hoje</td>
+<td>AAAA-MM-DD</td>
+</tr>
+</tbody>
+</table>
+<h3 data-number="1.8.4" id="step-4---worker-info"><span
+class="header-section-number">1.8.4</span> Step 4 - Worker Info</h3>
+<table>
+<thead>
+<tr class="header">
+<th>Campo</th>
+<th>Tipo</th>
+<th>Obrigatório</th>
+<th>Validação</th>
+<th>Valores</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>cpfTrab</td>
+<td>Text</td>
+<td>Sim</td>
+<td>Algoritmo CPF</td>
+<td>11 dígitos</td>
+</tr>
+<tr class="even">
+<td>nmTrab</td>
+<td>Text</td>
+<td>Sim</td>
+<td>2-100 chars</td>
+<td>String</td>
+</tr>
+<tr class="odd">
+<td>dtNascto</td>
+<td>Date</td>
+<td>Sim</td>
+<td>Idade &gt;= 16</td>
+<td>AAAA-MM-DD</td>
+</tr>
+</tbody>
+</table>
+<h3 data-number="1.8.5" id="step-5---contract-info"><span
+class="header-section-number">1.8.5</span> Step 5 - Contract Info</h3>
+<table>
+<thead>
+<tr class="header">
+<th>Campo</th>
+<th>Tipo</th>
+<th>Obrigatório</th>
+<th>Validação</th>
+<th>Valores</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>tpContr</td>
+<td>Select</td>
+<td>Sim</td>
+<td>-</td>
+<td>1-3</td>
+</tr>
+<tr class="even">
+<td>indContr</td>
+<td>Radio</td>
+<td>Sim</td>
+<td>-</td>
+<td>S, N</td>
+</tr>
+<tr class="odd">
+<td>matricula</td>
+<td>Text</td>
+<td>Condicional</td>
+<td>1-30 chars</td>
+<td>Se indContr=S</td>
+</tr>
+<tr class="even">
+<td>codCateg</td>
+<td>Select</td>
+<td>Condicional</td>
+<td>-</td>
+<td>101-799</td>
+</tr>
+<tr class="odd">
+<td>dtAdm</td>
+<td>Date</td>
+<td>Condicional</td>
+<td>&lt;= hoje</td>
+<td>Se indContr=S</td>
+</tr>
+<tr class="even">
+<td>tpRegTrab</td>
+<td>Select</td>
+<td>Condicional</td>
+<td>-</td>
+<td>1, 2</td>
+</tr>
+<tr class="odd">
+<td>natAtividade</td>
+<td>Select</td>
+<td>Condicional</td>
+<td>-</td>
+<td>1, 2</td>
+</tr>
+<tr class="even">
+<td>dtBase</td>
+<td>Month</td>
+<td>Sim</td>
+<td>AAAA-MM</td>
+<td>Mês</td>
+</tr>
+<tr class="odd">
+<td>dtTerm</td>
+<td>Date</td>
+<td>Condicional</td>
+<td>&gt; dtAdm</td>
+<td>Se tpContr=2</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 data-number="1.9" id="testes-e2e"><span
+class="header-section-number">1.9</span> 🧪 Testes E2E</h2>
+<h3 data-number="1.9.1" id="casos-de-teste-principais"><span
+class="header-section-number">1.9.1</span> Casos de Teste
+Principais</h3>
+<p><strong>TC001-TC015:</strong> Step 1 (Event Info)
+<strong>TC016-TC025:</strong> Step 2 (Employer Info)<br />
+<strong>TC026-TC045:</strong> Step 3 (Process Info)
+<strong>TC046-TC057:</strong> Step 4 (Worker Info)
+<strong>TC058-TC092:</strong> Step 5 (Contract Info)
+<strong>TC093-TC110:</strong> Integração completa</p>
+<hr />
+<h2 data-number="1.10" id="performance-benchmarks"><span
+class="header-section-number">1.10</span> 📈 Performance Benchmarks</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Operação</th>
+<th>Tempo Esperado</th>
+<th>SLA</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Renderização Step</td>
+<td>&lt; 100ms</td>
+<td>&lt; 200ms</td>
+</tr>
+<tr class="even">
+<td>Validação campo</td>
+<td>&lt; 50ms</td>
+<td>&lt; 100ms</td>
+</tr>
+<tr class="odd">
+<td>Submit Step</td>
+<td>&lt; 500ms</td>
+<td>&lt; 1s</td>
+</tr>
+<tr class="even">
+<td>Geração XML</td>
+<td>&lt; 2s</td>
+<td>&lt; 5s</td>
+</tr>
+<tr class="odd">
+<td>Envio eSocial</td>
+<td>&lt; 10s</td>
+<td>&lt; 30s</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 data-number="1.11" id="segurança"><span
+class="header-section-number">1.11</span> 🔒 Segurança</h2>
+<h3 data-number="1.11.1" id="camadas-de-segurança"><span
+class="header-section-number">1.11.1</span> Camadas de Segurança</h3>
+<ol type="1">
+<li><strong>Cliente React:</strong> Validação client-side</li>
+<li><strong>TLS 1.3:</strong> Criptografia transporte</li>
+<li><strong>JWT Token:</strong> Autenticação</li>
+<li><strong>Backend FastAPI:</strong> Sanitização inputs</li>
+<li><strong>Validação Schemas:</strong> Pydantic models</li>
+<li><strong>MongoDB:</strong> Dados criptografados</li>
+<li><strong>Certificado Digital:</strong> Assinatura XML</li>
+<li><strong>eSocial Gov:</strong> Validação final</li>
+</ol>
+<hr />
+<h2 data-number="1.12" id="referências"><span
+class="header-section-number">1.12</span> 📚 Referências</h2>
+<ul>
+<li><strong>XSD eSocial S-2500:</strong>
+<code>docs/ANALISE_XSD_S2500_COMPLETA.md</code></li>
+<li><strong>Plano de Testes:</strong>
+<code>e2e-tests/PROMPT_TESTE_E2E_COMPLETO_S2500.md</code></li>
+<li><strong>Dados de Teste:</strong>
+<code>e2e-tests/DADOS_TESTE.md</code></li>
+<li><strong>Documentação Técnica:</strong>
+<code>docs/DOCUMENTACAO_TECNICA_ESOCIAL.md</code></li>
+<li><strong>Manual eSocial:</strong>
+https://www.gov.br/esocial/pt-br/documentacao-tecnica</li>
+</ul>
+<hr />
+<p><em>Fluxograma Sistema eSocial S-2500/S-2501</em><br />
+<em>Gerado automaticamente em 31/01/2026</em></p>
+</body>
+</html>

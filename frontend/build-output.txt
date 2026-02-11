@@ -1,0 +1,108 @@
+
+> frontend@0.1.0 build
+> react-scripts build
+
+[baseline-browser-mapping] The data in this module is over two months old.  To ensure accurate Baseline data, please update: `npm i baseline-browser-mapping@latest -D`
+(node:16740) [DEP0176] DeprecationWarning: fs.F_OK is deprecated, use fs.constants.F_OK instead
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Creating an optimized production build...
+[baseline-browser-mapping] The data in this module is over two months old.  To ensure accurate Baseline data, please update: `npm i baseline-browser-mapping@latest -D`
+Compiled with warnings.
+
+[eslint] 
+src\MainForm.js
+  Line 1625:12:  'isSavingParcelamento' is assigned a value but never used                                                                                                                            no-unused-vars
+  Line 1633:12:  'originalFormData' is assigned a value but never used                                                                                                                                no-unused-vars
+  Line 1733:8:   React Hook useEffect has missing dependencies: 'formData.calculoTributos', 'formData.evtContProc', and 'formData.ideEmpregador'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
+  Line 2135:11:  'isGroupFilled' is assigned a value but never used                                                                                                                                   no-unused-vars
+  Line 2285:40:  Unexpected mix of '&&' and '||'. Use parentheses to clarify the intended order of operations                                                                                         no-mixed-operators
+  Line 2285:80:  Unexpected mix of '&&' and '||'. Use parentheses to clarify the intended order of operations                                                                                         no-mixed-operators
+  Line 2618:11:  'formatCurrency' is assigned a value but never used                                                                                                                                  no-unused-vars
+  Line 3909:11:  'handleConsultarParcelamentoIRRF' is assigned a value but never used                                                                                                                 no-unused-vars
+  Line 3935:11:  'handleSalvarParcelamento' is assigned a value but never used                                                                                                                        no-unused-vars
+
+src\components\AdminUsers.js
+  Line 30:6:  React Hook useEffect has a missing dependency: 'loadUsers'. Either include it or remove the dependency array                                                                                                        react-hooks/exhaustive-deps
+  Line 40:6:  React Hook useEffect has a missing dependency: 'toast'. Either include it or remove the dependency array. You can also do a functional update 'setToast(t => ...)' if you only need 'toast' in the 'setToast' call  react-hooks/exhaustive-deps
+
+src\components\AssinanteSelector.js
+  Line 22:8:  React Hook useEffect has a missing dependency: 'value'. Either include it or remove the dependency array                                                                                                                         react-hooks/exhaustive-deps
+  Line 50:8:  React Hook useEffect has a missing dependency: 'onChange'. Either include it or remove the dependency array. If 'onChange' changes too often, find the parent component that defines it and wrap that definition in useCallback  react-hooks/exhaustive-deps
+
+src\components\ReposWebService.js
+  Line 146:12:  'workerSearchTerm' is assigned a value but never used     no-unused-vars
+  Line 154:30:  'setLoadingScheduler' is assigned a value but never used  no-unused-vars
+  Line 385:11:  'handleAdd' is assigned a value but never used            no-unused-vars
+  Line 401:11:  'handleEdit' is assigned a value but never used           no-unused-vars
+  Line 417:11:  'handleDelete' is assigned a value but never used         no-unused-vars
+
+src\components\ReposWebServiceS2500.js
+  Line 2:10:      'useNavigate' is defined but never used                                 no-unused-vars
+  Line 89:12:     'showGenerateCpfDropdown' is assigned a value but never used            no-unused-vars
+  Line 89:37:     'setShowGenerateCpfDropdown' is assigned a value but never used         no-unused-vars
+  Line 110:30:    'setLoadingScheduler' is assigned a value but never used                no-unused-vars
+  Line 1556:102:  Comments inside children section of tag should be placed inside braces  react/jsx-no-comment-textnodes
+
+src\components\S2501Container.js
+  Line 46:8:  React Hook useEffect has a missing dependency: 'fetchS2500Data'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+
+src\components\Tabelas.js
+  Line 298:9:  'formatDate' is assigned a value but never used  no-unused-vars
+
+src\components\wizard\Step2EmployerInfo.js
+  Line 90:6:   React Hook useEffect has a missing dependency: 'loadCompanies'. Either include it or remove the dependency array                react-hooks/exhaustive-deps
+  Line 106:6:  React Hook useEffect has missing dependencies: 'data' and 'updateFormData'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
+  Line 144:6:  React Hook useEffect has missing dependencies: 'data' and 'updateFormData'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
+
+src\components\wizard\Step4WorkerInfo.js
+  Line 85:6:  React Hook useEffect has a missing dependency: 'loadEmployees'. Either include it or remove the dependency array   react-hooks/exhaustive-deps
+  Line 96:6:  React Hook useEffect has a missing dependency: 'selectEmployee'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+
+src\components\wizard\Step5ContractInfo.js
+  Line 135:9:   'getDisplayValue' is assigned a value but never used  no-unused-vars
+  Line 155:11:  'displayValue' is assigned a value but never used     no-unused-vars
+  Line 380:9:   'showInfoVinc' is assigned a value but never used     no-unused-vars
+
+src\components\wizard\Step6BaseTributos.js
+  Line 143:7:  'DIAS_MES_OPTIONS' is assigned a value but never used                                                        no-unused-vars
+  Line 261:6:  React Hook useEffect has a missing dependency: 'periodos'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+
+src\pages\Monitoring\MonitoringDashboard.jsx
+  Line 25:3:   'TableHead' is defined but never used                                                                             no-unused-vars
+  Line 34:3:   'Warning' is defined but never used                                                                               no-unused-vars
+  Line 49:23:  'setAutoRefresh' is assigned a value but never used                                                               no-unused-vars
+  Line 53:13:  'response' is assigned a value but never used                                                                     no-unused-vars
+  Line 100:6:  React Hook useEffect has a missing dependency: 'handleRefresh'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+
+src\pages\Relatorios\CorrecaoMonetariaReport.jsx
+  Line 8:27:  'useEffect' is defined but never used  no-unused-vars
+  Line 36:3:  'Refresh' is defined but never used    no-unused-vars
+
+src\utils\s2500Options.js
+  Line 478:1:  Assign object to a variable before exporting as module default  import/no-anonymous-default-export
+
+Search for the keywords to learn more about each warning.
+To ignore, add // eslint-disable-next-line to the line before.
+
+File sizes after gzip:
+
+  418.44 kB  build\static\js\main.5e50ef5d.js
+  46.3 kB    build\static\js\52.efacb25d.chunk.js
+  43.23 kB   build\static\js\239.4959fbf8.chunk.js
+  18.73 kB   build\static\css\main.b7dd98ff.css
+  8.66 kB    build\static\js\82.dde22206.chunk.js
+  1.71 kB    build\static\js\206.a49963e6.chunk.js
+
+The project was built assuming it is hosted at /.
+You can control this with the homepage field in your package.json.
+
+The build folder is ready to be deployed.
+You may serve it with a static server:
+
+  npm install -g serve
+  serve -s build
+
+Find out more about deployment here:
+
+  https://cra.link/deployment
+

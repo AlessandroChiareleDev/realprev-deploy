@@ -58,7 +58,7 @@ O script marca pastas/arquivos com o atributo `+U` (Unsynchronized), que diz ao 
 2. Execute o script:
    ```powershell
    Set-ExecutionPolicy Bypass -Scope Process -Force
-   C:\Users\marco\OneDrive\Documentos\GitHub\Projeto\fix-onedrive-sync.ps1
+   C:\Dev\Projeto\fix-onedrive-sync.ps1
    ```
 
 3. Aguarde a mensagem "✅ CONCLUÍDO COM SUCESSO!"

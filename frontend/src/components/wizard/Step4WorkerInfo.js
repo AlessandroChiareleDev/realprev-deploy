@@ -89,8 +89,14 @@ export default function Step4WorkerInfo() {
       // Converter employeeId para número para comparação (vem como string da URL)
       const numericEmployeeId = parseInt(employeeId, 10);
       const emp = employees.find(e => e.id === numericEmployeeId);
-      if (emp) {
+      
+      // ✅ FIX: Não sobrescrever dados se já existem (vindos do draft ou SERPRO)
+      // Apenas preencher se os campos estiverem vazios
+      if (emp && !data.cpfTrab && !data.nmTrab) {
         selectEmployee(emp);
+      } else if (emp) {
+        // Apenas setar o selectedEmployee para UI, sem sobrescrever dados
+        setSelectedEmployee(emp);
       }
     }
   }, [employeeId, employees]);
@@ -112,8 +118,10 @@ export default function Step4WorkerInfo() {
     updateFormData('ideTrab', {
       ...data,
       cpfTrab: emp.cpf,
-      nmTrab: emp.nome,
-      dtNascto: emp.data_nascimento || ''
+      // ✅ FIX: Preservar nmTrab se já existir (dados SERPRO ou editados)
+      nmTrab: data.nmTrab || emp.nome,
+      // ✅ FIX: Preservar dtNascto se já existir (dados SERPRO ou editados)
+      dtNascto: data.dtNascto || emp.data_nascimento || ''
     });
   };
 
@@ -139,14 +147,20 @@ export default function Step4WorkerInfo() {
       const resp = await axios.get(`${API_URL}/api/serpro/cpf/${cpf}`, { headers });
       const result = resp.data;
       
-      updateFormData('ideTrab', {
+      console.log('📡 Resposta SERPRO recebida:', result);
+      
+      const updatedData = {
         ...data,
         nmTrab: result.nome || data.nmTrab,
         dtNascto: result.data_nascimento || data.dtNascto
-      });
+      };
+      
+      console.log('✅ Atualizando ideTrab com dados SERPRO:', updatedData);
+      updateFormData('ideTrab', updatedData);
       
       setMessage(result.from_cache ? '✓ Dados do cache SERPRO' : '✓ Dados SERPRO obtidos!');
     } catch (err) {
+      console.error('❌ Erro ao consultar SERPRO:', err);
       setMessage('Erro ao consultar SERPRO');
     } finally {
       setSerproLoading(false);

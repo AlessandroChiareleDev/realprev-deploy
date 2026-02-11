@@ -1,3 +1,3 @@
 $env:PATH = "C:\Program Files\nodejs;" + $env:PATH
-Set-Location "C:\Users\NITRO\Documents\GitHub\Projeto\frontend"
+Set-Location "C:\Dev\Projeto\frontend"
 npm start

@@ -12,7 +12,7 @@ Write-Host "╚═════════════════════�
 Write-Host ""
 
 # Caminho do projeto
-$projectPath = "C:\Users\marco\OneDrive\Documentos\GitHub\Projeto"
+$projectPath = "C:\Dev\Projeto"
 Set-Location $projectPath
 
 Write-Host "📂 Projeto: $projectPath" -ForegroundColor Yellow

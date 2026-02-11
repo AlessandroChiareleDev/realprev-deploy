@@ -115,6 +115,44 @@ export default function Step8XMLGeneration() {
   // Helper para remover caracteres não numéricos
   const onlyNumbers = (str) => (str || '').replace(/\D/g, '');
 
+  /**
+   * Normaliza data para formato ISO (yyyy-mm-dd)
+   * Aceita: dd/mm/yyyy, yyyy-mm-dd, dd/mm/yy
+   * Retorna: yyyy-mm-dd ou string vazia
+   */
+  const normalizeDate = (dateStr) => {
+    if (!dateStr) return '';
+    
+    // Se já está no formato ISO (yyyy-mm-dd), retornar
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      return dateStr;
+    }
+    
+    // Remover tudo que não é número
+    const digits = dateStr.replace(/\D/g, '');
+    
+    // dd/mm/yyyy -> 8 dígitos
+    if (digits.length === 8) {
+      const dd = digits.slice(0, 2);
+      const mm = digits.slice(2, 4);
+      const yyyy = digits.slice(4, 8);
+      return `${yyyy}-${mm}-${dd}`;
+    }
+    
+    // dd/mm/yy -> 6 dígitos (assumir 20XX)
+    if (digits.length === 6) {
+      const dd = digits.slice(0, 2);
+      const mm = digits.slice(2, 4);
+      const yy = digits.slice(4, 6);
+      const yyyy = `20${yy}`; // Assumir século 21
+      return `${yyyy}-${mm}-${dd}`;
+    }
+    
+    // Formato inválido - retornar vazio
+    console.warn('⚠️ Data inválida:', dateStr, '(dígitos:', digits, ')');
+    return '';
+  };
+
   const buildXML = () => {
     const { ideEvento, ideEmpregador, infoProcesso, ideTrab, infoContr } = formData;
     
@@ -145,7 +183,7 @@ ${ideEvento?.indRetif === '2' && ideEvento?.nrRecibo ? `      <nrRecibo>${escape
       <ideResp>
         <tpInsc>${ideEmpregador.ideResp.tpInsc || '1'}</tpInsc>
         <nrInsc>${onlyNumbers(ideEmpregador.ideResp.nrInsc)}</nrInsc>
-${ideEmpregador.ideResp.dtAdmResp ? `        <dtAdmResp>${ideEmpregador.ideResp.dtAdmResp}</dtAdmResp>\n` : ''}\
+${ideEmpregador.ideResp.dtAdmResp ? `        <dtAdmResp>${normalizeDate(ideEmpregador.ideResp.dtAdmResp)}</dtAdmResp>\n` : ''}\
 ${ideEmpregador.ideResp.indAcJud ? `        <indAcJud>${ideEmpregador.ideResp.indAcJud}</indAcJud>\n` : ''}\
       </ideResp>`;
     }
@@ -167,7 +205,7 @@ ${infoProcesso?.obsProcTrab ? `      <obsProcTrab>${escapeXml(infoProcesso.obsPr
       const jud = infoProcesso.dadosCompl.infoProcJud;
       xml += `
         <infoProcJud>
-          <dtSent>${jud.dtSent || ''}</dtSent>
+          <dtSent>${normalizeDate(jud.dtSent) || ''}</dtSent>
           <ufVara>${jud.ufVara || ''}</ufVara>
           <codMunic>${jud.codMunic || ''}</codMunic>
           <idVara>${jud.idVara || ''}</idVara>
@@ -179,7 +217,7 @@ ${infoProcesso?.obsProcTrab ? `      <obsProcTrab>${escapeXml(infoProcesso.obsPr
       const ccp = infoProcesso.dadosCompl.infoCCP;
       xml += `
         <infoCCP>
-          <dtCCP>${ccp.dtCCP || ''}</dtCCP>
+          <dtCCP>${normalizeDate(ccp.dtCCP) || ''}</dtCCP>
           <tpCCP>${ccp.tpCCP || ''}</tpCCP>
 ${ccp.tpCCP && ['2', '3'].includes(ccp.tpCCP) && ccp.cnpjCCP ? `          <cnpjCCP>${onlyNumbers(ccp.cnpjCCP)}</cnpjCCP>\n` : ''}\
         </infoCCP>`;
@@ -194,18 +232,18 @@ ${ccp.tpCCP && ['2', '3'].includes(ccp.tpCCP) && ccp.cnpjCCP ? `          <cnpjC
     <ideTrab>
       <cpfTrab>${onlyNumbers(ideTrab?.cpfTrab)}</cpfTrab>
 ${ideTrab?.nmTrab ? `      <nmTrab>${escapeXml(ideTrab.nmTrab)}</nmTrab>\n` : ''}\
-${ideTrab?.dtNascto ? `      <dtNascto>${ideTrab.dtNascto}</dtNascto>\n` : ''}\
+${ideTrab?.dtNascto ? `      <dtNascto>${normalizeDate(ideTrab.dtNascto)}</dtNascto>\n` : ''}\
       <infoContr>
         <tpContr>${infoContr?.tpContr || ''}</tpContr>
         <indContr>${infoContr?.indContr || ''}</indContr>
-${infoContr?.dtAdmOrig ? `        <dtAdmOrig>${infoContr.dtAdmOrig}</dtAdmOrig>\n` : ''}\
+${infoContr?.dtAdmOrig ? `        <dtAdmOrig>${normalizeDate(infoContr.dtAdmOrig)}</dtAdmOrig>\n` : ''}\
 ${infoContr?.indReint ? `        <indReint>${infoContr.indReint}</indReint>\n` : ''}\
 ${infoContr?.indCateg ? `        <indCateg>${infoContr.indCateg}</indCateg>\n` : ''}\
 ${infoContr?.indNatAtiv ? `        <indNatAtiv>${infoContr.indNatAtiv}</indNatAtiv>\n` : ''}\
 ${infoContr?.indMotDeslig ? `        <indMotDeslig>${infoContr.indMotDeslig}</indMotDeslig>\n` : ''}\
 ${infoContr?.matricula ? `        <matricula>${escapeXml(infoContr.matricula)}</matricula>\n` : ''}\
         <codCateg>${infoContr?.codCateg || ''}</codCateg>
-${infoContr?.dtInicio ? `        <dtInicio>${infoContr.dtInicio}</dtInicio>\n` : ''}`;
+${infoContr?.dtInicio ? `        <dtInicio>${normalizeDate(infoContr.dtInicio)}</dtInicio>\n` : ''}`;  
 
     // infoCompl - Obrigatório quando indContr = N
     if (infoContr?.indContr === 'N' && infoContr?.infoCompl) {
@@ -218,7 +256,7 @@ ${compl.natAtividade ? `          <natAtividade>${compl.natAtividade}</natAtivid
       if (compl.remuneracao && compl.remuneracao.length > 0) {
         compl.remuneracao.forEach(rem => {
           xml += `          <remuneracao>
-            <dtRemun>${rem.dtRemun || ''}</dtRemun>
+            <dtRemun>${normalizeDate(rem.dtRemun) || ''}</dtRemun>
             <vrSalFx>${formatMoney(rem.vrSalFx)}</vrSalFx>
             <undSalFixo>${rem.undSalFixo || '5'}</undSalFixo>
 ${rem.dscSalVar ? `            <dscSalVar>${escapeXml(rem.dscSalVar)}</dscSalVar>\n` : ''}\
@@ -232,14 +270,14 @@ ${rem.dscSalVar ? `            <dscSalVar>${escapeXml(rem.dscSalVar)}</dscSalVar
         xml += `          <infoVinc>
 ${vinc.tpRegTrab ? `            <tpRegTrab>${vinc.tpRegTrab}</tpRegTrab>\n` : ''}\
 ${vinc.tpRegPrev ? `            <tpRegPrev>${vinc.tpRegPrev}</tpRegPrev>\n` : ''}\
-${vinc.dtAdm ? `            <dtAdm>${vinc.dtAdm}</dtAdm>\n` : ''}\
+${vinc.dtAdm ? `            <dtAdm>${normalizeDate(vinc.dtAdm)}</dtAdm>\n` : ''}\
 ${vinc.tmpParc ? `            <tmpParc>${vinc.tmpParc}</tmpParc>\n` : ''}`;
         
         // duracao
         if (vinc.duracao && vinc.duracao.tpContr) {
           xml += `            <duracao>
               <tpContr>${vinc.duracao.tpContr}</tpContr>
-${vinc.duracao.tpContr === '2' && vinc.duracao.dtTerm ? `              <dtTerm>${vinc.duracao.dtTerm}</dtTerm>\n` : ''}\
+${vinc.duracao.tpContr === '2' && vinc.duracao.dtTerm ? `              <dtTerm>${normalizeDate(vinc.duracao.dtTerm)}</dtTerm>\n` : ''}\
 ${vinc.duracao.clauAssec ? `              <clauAssec>${vinc.duracao.clauAssec}</clauAssec>\n` : ''}\
 ${vinc.duracao.objDet ? `              <objDet>${escapeXml(vinc.duracao.objDet)}</objDet>\n` : ''}\
             </duracao>\n`;
@@ -259,7 +297,7 @@ ${vinc.duracao.objDet ? `              <objDet>${escapeXml(vinc.duracao.objDet)}
               <tpInsc>${suc.tpInsc}</tpInsc>
               <nrInsc>${onlyNumbers(suc.nrInsc)}</nrInsc>
 ${suc.matricAnt ? `              <matricAnt>${escapeXml(suc.matricAnt)}</matricAnt>\n` : ''}\
-              <dtTransf>${suc.dtTransf || ''}</dtTransf>
+              <dtTransf>${normalizeDate(suc.dtTransf) || ''}</dtTransf>
             </sucessaoVinc>\n`;
         }
         
@@ -267,9 +305,9 @@ ${suc.matricAnt ? `              <matricAnt>${escapeXml(suc.matricAnt)}</matricA
         if (vinc.infoDeslig && vinc.infoDeslig.dtDeslig) {
           const desl = vinc.infoDeslig;
           xml += `            <infoDeslig>
-              <dtDeslig>${desl.dtDeslig}</dtDeslig>
+              <dtDeslig>${normalizeDate(desl.dtDeslig)}</dtDeslig>
               <mtvDeslig>${desl.mtvDeslig || '01'}</mtvDeslig>
-${desl.dtProjFimAPI ? `              <dtProjFimAPI>${desl.dtProjFimAPI}</dtProjFimAPI>\n` : ''}\
+${desl.dtProjFimAPI ? `              <dtProjFimAPI>${normalizeDate(desl.dtProjFimAPI)}</dtProjFimAPI>\n` : ''}\
 ${desl.pensAlim ? `              <pensAlim>${desl.pensAlim}</pensAlim>\n` : ''}\
 ${desl.percAliment ? `              <percAliment>${formatMoney(desl.percAliment)}</percAliment>\n` : ''}\
 ${desl.vrAlim ? `              <vrAlim>${formatMoney(desl.vrAlim)}</vrAlim>\n` : ''}\
@@ -283,7 +321,7 @@ ${desl.vrAlim ? `              <vrAlim>${formatMoney(desl.vrAlim)}</vrAlim>\n` :
       if (infoContr?.tpContr === '6' && compl.infoTerm && compl.infoTerm.dtTerm) {
         const term = compl.infoTerm;
         xml += `          <infoTerm>
-            <dtTerm>${term.dtTerm}</dtTerm>
+            <dtTerm>${normalizeDate(term.dtTerm)}</dtTerm>
 ${term.mtvDesligTSV ? `            <mtvDesligTSV>${term.mtvDesligTSV}</mtvDesligTSV>\n` : ''}\
           </infoTerm>\n`;
       }
@@ -299,7 +337,7 @@ ${term.mtvDesligTSV ? `            <mtvDesligTSV>${term.mtvDesligTSV}</mtvDeslig
         xml += `        <mudCategAtiv>
           <codCateg>${mud.codCateg || ''}</codCateg>
 ${mud.natAtividade ? `          <natAtividade>${mud.natAtividade}</natAtividade>\n` : ''}\
-          <dtMudCategAtiv>${mud.dtMudCategAtiv || ''}</dtMudCategAtiv>
+          <dtMudCategAtiv>${normalizeDate(mud.dtMudCategAtiv) || ''}</dtMudCategAtiv>
         </mudCategAtiv>\n`;
       });
     }
@@ -311,7 +349,7 @@ ${mud.natAtividade ? `          <natAtividade>${mud.natAtividade}</natAtividade>
         xml += `        <unicContr>
 ${unic.matUnic ? `          <matUnic>${escapeXml(unic.matUnic)}</matUnic>\n` : ''}\
 ${unic.codCateg ? `          <codCateg>${unic.codCateg}</codCateg>\n` : ''}\
-${unic.dtInicio ? `          <dtInicio>${unic.dtInicio}</dtInicio>\n` : ''}\
+${unic.dtInicio ? `          <dtInicio>${normalizeDate(unic.dtInicio)}</dtInicio>\n` : ''}\
         </unicContr>\n`;
       });
     }
@@ -341,12 +379,21 @@ ${infoVlr.indenAbono === 'S' ? `            <indenAbono>S</indenAbono>\n` : ''}`
 
     // idePeriodo[] - CONDICAO_GRUPO: O (se indReperc = 1 ou 5), N (demais)
     if (['1', '5'].includes(infoVlr.indReperc) && infoVlr.idePeriodo && infoVlr.idePeriodo.length > 0) {
-      infoVlr.idePeriodo.forEach(periodo => {
+      console.log('🔍 DEBUG idePeriodo - indReperc:', infoVlr.indReperc);
+      console.log('🔍 DEBUG idePeriodo - Total períodos:', infoVlr.idePeriodo.length);
+      
+      infoVlr.idePeriodo.forEach((periodo, idx) => {
+        console.log(`🔍 DEBUG Período ${idx + 1}:`, periodo);
+        console.log(`  - perRef: ${periodo.perRef}`);
+        console.log(`  - baseCalculo exists: ${!!periodo.baseCalculo}`);
+        console.log(`  - baseCalculo:`, periodo.baseCalculo);
+        
         xml += `            <idePeriodo>
               <perRef>${periodo.perRef || ''}</perRef>`;
         
         // baseCalculo (OC - opcional condicional)
         if (periodo.baseCalculo) {
+          console.log('  ✅ Gerando tag <baseCalculo>...');
           xml += `
               <baseCalculo>
                 <vrBcCpMensal>${formatMoney(periodo.baseCalculo.vrBcCpMensal)}</vrBcCpMensal>
@@ -362,6 +409,8 @@ ${periodo.baseCalculo.vrBcCp13 ? `                <vrBcCp13>${formatMoney(period
                 </infoAgNocivo>\n`;
           }
           xml += `              </baseCalculo>`;
+        } else {
+          console.log('  ❌ baseCalculo não existe - NÃO gerando tag');
         }
         
         // infoFGTS (OC - opcional condicional)

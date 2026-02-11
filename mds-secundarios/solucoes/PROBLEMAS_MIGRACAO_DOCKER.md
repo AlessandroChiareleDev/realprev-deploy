@@ -143,7 +143,7 @@ mongosh esocial_system --eval "db.getCollectionNames()"
 #### B) Refazer importação:
 ```powershell
 # Se backup existe:
-mongorestore C:\Users\NITRO\Documents\GitHub\Projeto\backups\mongodb_backup\backup
+mongorestore C:\Dev\Projeto\backups\mongodb_backup\backup
 
 # Se backup não existe, exportar do Docker novamente:
 docker start realizandoprev-mongodb
@@ -453,7 +453,7 @@ uvicorn main:app --host 0.0.0.0 --port 8001 --reload
 #### B) Frontend - já tem por padrão com npm start
 
 #### C) Excluir pasta do antivírus:
-Adicionar `C:\Users\NITRO\Documents\GitHub\Projeto` nas exclusões do Windows Defender
+Adicionar `C:\Dev\Projeto` nas exclusões do Windows Defender
 
 ---
 
@@ -473,8 +473,8 @@ Clicar direito → Executar como Administrador
 
 #### B) Tomar posse da pasta:
 ```powershell
-takeown /f "C:\Users\NITRO\Documents\GitHub\Projeto" /r /d y
-icacls "C:\Users\NITRO\Documents\GitHub\Projeto" /grant %username%:F /t
+takeown /f "C:\Dev\Projeto" /r /d y
+icacls "C:\Dev\Projeto" /grant %username%:F /t
 ```
 
 ---
@@ -583,7 +583,7 @@ Se tudo der errado e precisar voltar ao Docker:
 Get-Process -Name "python", "node" | Stop-Process -Force
 
 # 2. Subir Docker novamente
-cd C:\Users\NITRO\Documents\GitHub\Projeto
+cd C:\Dev\Projeto
 docker-compose up -d
 
 # 3. Verificar containers

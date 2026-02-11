@@ -1,6 +1,7 @@
 """
 Módulo de Validação XSD para eventos eSocial S-2500
 Valida XML contra o esquema XSD oficial do eSocial
+✅ VALIDAÇÃO XSD HABILITADA - Schemas completos disponíveis
 """
 import logging
 from lxml import etree
@@ -8,6 +9,9 @@ from pathlib import Path
 import os
 
 logger = logging.getLogger(__name__)
+
+# ✅ FLAG GLOBAL: Validação XSD HABILITADA
+VALIDACAO_XSD_HABILITADA = True
 
 class XSDValidator:
     """Validador de XML contra XSD do eSocial"""
@@ -26,12 +30,23 @@ class XSDValidator:
         Returns:
             (sucesso: bool, erros: list[str])
         """
+        # ⚠️ Validação XSD desabilitada temporariamente
+        if not VALIDACAO_XSD_HABILITADA:
+            try:
+                # Apenas verificar se XML está bem formado
+                etree.fromstring(xml_content.encode('utf-8'))
+                logger.info("✅ XML bem formado (validação XSD desabilitada)")
+                return True, []
+            except Exception as e:
+                logger.error(f"❌ XML malformado: {e}")
+                return False, [str(e)]
+        
         try:
             # Parsear XML
             xml_doc = etree.fromstring(xml_content.encode('utf-8'))
             
-            # Carregar XSD do S-2500 (v_S_01_03_00)
-            xsd_path = self.xsd_dir / "evtProcTrab-v_S_01_03_00.xsd"
+            # Carregar XSD do S-2500
+            xsd_path = self.xsd_dir / "evtProcTrab.xsd"
             
             if not xsd_path.exists():
                 logger.warning(f"XSD não encontrado: {xsd_path}")
@@ -83,7 +98,7 @@ class XSDValidator:
         try:
             xml_doc = etree.fromstring(xml_content.encode('utf-8'))
             
-            xsd_path = self.xsd_dir / "evtContProc-v_S_01_03_00.xsd"
+            xsd_path = self.xsd_dir / "evtContProc.xsd"
             
             if not xsd_path.exists():
                 logger.warning(f"XSD não encontrado: {xsd_path}")

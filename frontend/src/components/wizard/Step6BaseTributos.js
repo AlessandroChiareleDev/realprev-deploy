@@ -233,7 +233,7 @@ export default function Step6BaseTributos() {
         baseCalculo: {
           vrBcCpMensal: '',
           vrBcCp13: '',
-          infoAgNocivo: { grauExp: '1' }
+          infoAgNocivo: null  // Não incluir por padrão - só se grauExp > 1
         },
         infoFGTS: null,
         baseMudCateg: null,
@@ -337,7 +337,8 @@ export default function Step6BaseTributos() {
         ...p,
         baseCalculo: {
           ...p.baseCalculo,
-          infoAgNocivo: { grauExp: value }
+          // Só incluir infoAgNocivo se grauExp > 1 (ensejador de aposentadoria especial)
+          infoAgNocivo: (value === '1' || !value) ? null : { grauExp: value }
         }
       } : p
     ));

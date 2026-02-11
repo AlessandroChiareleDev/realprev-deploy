@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<eSocial xmlns="http://www.esocial.gov.br/schema/lote/eventos/envio/v1_1_1">
+    <envioLoteEventos grupo="1">
+        <ideEmpregador>
+            <tpInsc>1</tpInsc>
+            <nrInsc>33890542000136</nrInsc>
+        </ideEmpregador>
+        <ideTransmissor>
+            <tpInsc>2</tpInsc>
+            <nrInsc>09332337870</nrInsc>
+        </ideTransmissor>
+        <eventos>
+            <evento Id="ID1338905420001362026020300580324615">
+                
+            </evento>
+        </eventos>
+    </envioLoteEventos>
+</eSocial>

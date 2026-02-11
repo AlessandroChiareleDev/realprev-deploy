@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 
 /**
  * WizardContext para S-2500 (Processo Trabalhista)
@@ -145,6 +145,28 @@ export function WizardProvider({ children, companyId, employeeId, existingDraft 
   const [isSaving, setIsSaving] = useState(false);
   const [draftId, setDraftId] = useState(existingDraft?.id || null);
   const [visitedSteps, setVisitedSteps] = useState(new Set([0])); // Track visited steps (0-based)
+
+  // ✅ Atualizar formData quando existingDraft for carregado (async)
+  useEffect(() => {
+    console.log('🔍 WizardContext useEffect - existingDraft changed:', existingDraft);
+    
+    if (existingDraft && existingDraft.formData) {
+      console.log('📥 WizardContext: Carregando dados do draft existente');
+      console.log('  - Draft ID:', existingDraft.id);
+      console.log('  - formData:', existingDraft.formData);
+      console.log('  - ideEvento:', existingDraft.formData.ideEvento);
+      console.log('  - ideEmpregador:', existingDraft.formData.ideEmpregador);
+      console.log('  - infoProcesso:', existingDraft.formData.infoProcesso);
+      
+      setFormData(existingDraft.formData);
+      setDraftId(existingDraft.id);
+      
+      console.log('✅ formData e draftId atualizados no WizardContext');
+    } else {
+      console.log('⚠️ WizardContext: existingDraft vazio ou sem formData');
+      console.log('  - existingDraft:', existingDraft);
+    }
+  }, [existingDraft]);
 
   const updateFormData = useCallback((section, data) => {
     setFormData(prev => {

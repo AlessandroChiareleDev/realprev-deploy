@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import MainForm from '../MainForm';
 import './S2501Container.css';
@@ -13,9 +13,11 @@ import './S2501Container.css';
  * 3. Fazer DE-PARA dos campos S-2500 → S-2501
  * 4. Adicionar campos virtuais (Razão Social, Nome, Data Nascimento)
  * 5. Passar dados pré-preenchidos para MainForm
+ * 6. Controlar aba inicial via parâmetro URL (?tab=empregador|webservice)
  */
 const S2501Container = () => {
     const { companyId, employeeId, draftId: fromS2500DraftId } = useParams();
+    const [searchParams] = useSearchParams();
     const navigate = useNavigate();
     
     const [loading, setLoading] = useState(false);
@@ -27,6 +29,12 @@ const S2501Container = () => {
         nomeTrabalhador: '',
         dtNascimento: ''
     });
+    
+    // Ler parâmetro ?tab= da URL (empregador, webservice, calculos, tributos)
+    // Se vem do S-2500, SEMPRE forçar aba 'empregador' (ignorar ?tab= da URL)
+    const initialTab = fromS2500DraftId ? 'empregador' : (searchParams.get('tab') || 'empregador');
+    console.log('📑 S2501Container - Vem do S-2500?', !!fromS2500DraftId);
+    console.log('📑 S2501Container - Aba inicial:', initialTab);
 
     /**
      * Busca dados do S-2500 quando vindo via integração
@@ -128,8 +136,12 @@ const S2501Container = () => {
     /**
      * Busca dados da empresa no backend SQLite
      */
-    const fetchCompanyData = async (companyId) => {
-        try {
+    const fetchCompanyData = async (companyId) => {        // Se não tem companyId, retornar null sem fazer requisição
+        if (!companyId || companyId === 'null' || companyId === 'undefined' || companyId === 'default') {
+            console.log('⚠️ CompanyId inválido, pulando busca da empresa:', companyId);
+            return null;
+        }
+                try {
             const token = localStorage.getItem('access_token');
             const response = await axios.get(
                 `http://localhost:8001/api/companies/${companyId}`,
@@ -469,6 +481,7 @@ const S2501Container = () => {
                     console.log('🎯 Passando initialData para MainForm:', prefillData);
                     console.log('🎯 Virtual Fields:', virtualFields);
                     console.log('🎯 s2500ProcessNumber:', s2500Data?.formData?.infoProcesso?.nrProcTrab);
+                    console.log('🎯 Initial Tab:', initialTab);
                     return prefillData;
                 })()}
                 fromS2500DraftId={fromS2500DraftId}
@@ -476,6 +489,7 @@ const S2501Container = () => {
                 companyId={companyId}
                 employeeId={employeeId}
                 readOnlyFields={fromS2500DraftId ? ['tplnsc', 'nrinsc', 'cpfTrab', 'nrProcTrab', 'nmTrab', 'dtNascto'] : []}
+                initialTab={initialTab}
             />
         </div>
     );

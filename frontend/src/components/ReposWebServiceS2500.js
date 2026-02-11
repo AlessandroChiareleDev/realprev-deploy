@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import AssinanteSelector from './AssinanteSelector';
 import './ReposWebService.css';
 
 // Função para formatar CPF
@@ -89,6 +90,7 @@ const ReposWebServiceS2500 = () => {
     const [availableWorkers, setAvailableWorkers] = useState([]);
     const [allDraftsForGenerate, setAllDraftsForGenerate] = useState([]);
     const [selectedWorkerProcesses, setSelectedWorkerProcesses] = useState([]);
+    const [assinanteData, setAssinanteData] = useState(null);
     
     // Modal S-3500 Exclusão
     const [showS3500Modal, setShowS3500Modal] = useState(false);
@@ -109,6 +111,11 @@ const ReposWebServiceS2500 = () => {
     const [showSchedulerLogsModal, setShowSchedulerLogsModal] = useState(false);
     const [schedulerLogs, setSchedulerLogs] = useState([]);
     const [loadingLogs, setLoadingLogs] = useState(false);
+    
+    // Log Técnico S-2500
+    const [showLogTecnicoModal, setShowLogTecnicoModal] = useState(false);
+    const [logTecnico, setLogTecnico] = useState([]);
+    const [loadingLogTecnico, setLoadingLogTecnico] = useState(false);
 
     // Carregar lista de CPFs disponíveis
     const loadAvailableCpfs = useCallback(async () => {
@@ -214,6 +221,24 @@ const ReposWebServiceS2500 = () => {
             setLoadingLogs(false);
         }
     };
+    
+    // Carregar log técnico do scheduler S-2500
+    const loadLogTecnico = async () => {
+        setLoadingLogTecnico(true);
+        try {
+            const token = localStorage.getItem('access_token');
+            const response = await axios.get('http://localhost:8001/api/esocial/s2500/scheduler/log-tecnico?linhas=500', {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            setLogTecnico(response.data.linhas || []);
+            setShowLogTecnicoModal(true);
+        } catch (err) {
+            console.error('Erro ao carregar log técnico:', err);
+            alert('Erro ao carregar log técnico');
+        } finally {
+            setLoadingLogTecnico(false);
+        }
+    };
 
     // Reconstruir XML de objeto para string
     const reconstructXml = (xml) => {
@@ -313,8 +338,28 @@ const ReposWebServiceS2500 = () => {
             alert(`✅ XML assinado com sucesso!\n\nArquivo: ${response.data.xml_assinado_path || 'Salvo'}`);
             loadDrafts();
         } catch (err) {
-            console.error('Erro ao assinar:', err);
-            alert('❌ Erro ao assinar XML: ' + (err.response?.data?.detail || err.message));
+            console.error('❌ ERRO AO ASSINAR XML S-2500:');
+            console.error('Erro completo:', err);
+            console.error('Response:', err.response);
+            console.error('Response data:', err.response?.data);
+            console.error('Response detail:', err.response?.data?.detail);
+            console.error('Error message:', err.message);
+            
+            // Formatar mensagem de erro corretamente
+            let errorMessage = 'Erro desconhecido';
+            if (err.response?.data?.detail) {
+                if (typeof err.response.data.detail === 'object') {
+                    errorMessage = JSON.stringify(err.response.data.detail, null, 2);
+                } else {
+                    errorMessage = err.response.data.detail;
+                }
+            } else if (err.response?.data?.message) {
+                errorMessage = err.response.data.message;
+            } else if (err.message) {
+                errorMessage = err.message;
+            }
+            
+            alert('❌ Erro ao assinar XML:\n\n' + errorMessage);
         } finally {
             setActionLoading(null);
             setSignDraftId(null);
@@ -372,19 +417,59 @@ const ReposWebServiceS2500 = () => {
             // Mostrar sucesso
             alert(`✅ XML enviado para eSocial!\n\nProtocolo: ${response.data.protocolo || 'N/A'}\nData/Hora: ${response.data.dh_recepcao || 'N/A'}\nStatus: ${response.data.descricao || 'Processando'}${mensagemS5501}\n\n🔄 Redirecionando para S-2501...`);
             
-            // Redirecionar automaticamente para S-2501
+            // Redirecionar automaticamente para S-2501 
             if (draftData) {
-                // Usar o company_id que vem do draft (ID numérico do SQLite)
+                // Usar o company_id que vem do draft MongoDB (ID numérico do SQLite)
+                // O company_id está na raiz do documento MongoDB, não em formData
                 const companyId = draftData.company_id || 'default';
                 const cpfTrab = draftData.formData?.ideTrab?.cpfTrab?.replace(/\D/g, '') || '';
+                const nrProcTrab = draftData.formData?.ideProcTrab?.nrProcTrab?.replace(/\D/g, '') || '';
                 
-                console.log('🔄 Redirecionando para S-2501 com:', { companyId, cpfTrab, draftId: sendDraftId });
+                // Verificar se já preencheu S-2501 anteriormente (veio da correção no Step 8)
+                const s2501JaPreenchido = sessionStorage.getItem(`s2501_preenchido_${cpfTrab}_${nrProcTrab}`);
                 
-                window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${sendDraftId}`;
+                if (s2501JaPreenchido) {
+                    // CASO 2: Veio da correção - já preencheu S-2501 antes
+                    // Redirecionar para aba WebService do S-2501 (pular formulário)
+                    console.log('🔄 Correção concluída! Redirecionando para S-2501 (aba WebService) com:', { companyId, cpfTrab, draftId: sendDraftId });
+                    console.log('✅ S-2501 já foi preenchido anteriormente (flag encontrada)');
+                    
+                    window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${sendDraftId}?tab=webservice`;
+                } else {
+                    // CASO 1: Primeiro envio - vai preencher S-2501 agora
+                    // Salvar flag indicando que S-2501 será preenchido
+                    sessionStorage.setItem(`s2501_preenchido_${cpfTrab}_${nrProcTrab}`, 'true');
+                    
+                    console.log('🔄 Redirecionando para S-2501 (aba Empregador) com:', { companyId, cpfTrab, draftId: sendDraftId });
+                    console.log('✅ Flag sessionStorage salva:', `s2501_preenchido_${cpfTrab}_${nrProcTrab}`);
+                    
+                    // Redirecionar para aba Empregador
+                    window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${sendDraftId}?tab=empregador`;
+                }
             }
         } catch (err) {
-            console.error('Erro ao enviar:', err);
-            alert('❌ Erro ao enviar XML:\n\n' + (err.response?.data?.detail || err.message));
+            console.error('❌ ERRO AO ENVIAR XML S-2500:');
+            console.error('Erro completo:', err);
+            console.error('Response:', err.response);
+            console.error('Response data:', err.response?.data);
+            console.error('Response detail:', err.response?.data?.detail);
+            console.error('Error message:', err.message);
+            
+            // Formatar mensagem de erro corretamente
+            let errorMessage = 'Erro desconhecido';
+            if (err.response?.data?.detail) {
+                if (typeof err.response.data.detail === 'object') {
+                    errorMessage = JSON.stringify(err.response.data.detail, null, 2);
+                } else {
+                    errorMessage = err.response.data.detail;
+                }
+            } else if (err.response?.data?.message) {
+                errorMessage = err.response.data.message;
+            } else if (err.message) {
+                errorMessage = err.message;
+            }
+            
+            alert('❌ Erro ao enviar XML:\n\n' + errorMessage);
         } finally {
             setActionLoading(null);
             setSendDraftId(null);
@@ -406,7 +491,22 @@ const ReposWebServiceS2500 = () => {
             
             const formatOcorrencias = (ocorr) => {
                 if (!ocorr || ocorr.length === 0) return '';
-                if (Array.isArray(ocorr)) return ocorr.join('\n\n');
+                
+                // Se for array de objetos (do backend Python)
+                if (Array.isArray(ocorr)) {
+                    return ocorr.map(oc => {
+                        if (typeof oc === 'object') {
+                            // Formato: "• Tipo 2 - Código 411: Descrição do erro"
+                            const tipo = oc.tipo || '?';
+                            const codigo = oc.codigo || '?';
+                            const descricao = oc.descricao || 'Sem descrição';
+                            return `• Tipo ${tipo} - Código ${codigo}: ${descricao}`;
+                        }
+                        return oc; // String simples
+                    }).join('\n\n');
+                }
+                
+                // Se for string simples
                 return ocorr;
             };
             
@@ -418,13 +518,14 @@ const ReposWebServiceS2500 = () => {
                 
                 const mensagemSucesso = `✅ Evento PROCESSADO pelo eSocial!\n\nRecibo: ${recibo}\nData: ${dtProcessamento}${avisos ? '\n\n⚠️ Avisos:\n' + avisos : ''}`;
                 alert(mensagemSucesso);
-            } 
-            // Evento em processamento (HTTP 201)
-            else if (response.status === 201) {
-                alert(`⏳ Evento ainda em processamento no eSocial.\n\n${data.message || 'Tente novamente em alguns minutos.'}`);
+            }
+            // Evento em processamento (verificar primeiro pelo flag, depois pelo status HTTP)
+            else if (data.processando === true || response.status === 201) {
+                const avisos = formatOcorrencias(data.avisos);
+                alert(`⏳ Evento ainda em processamento no eSocial.\n\n${data.message || 'Tente novamente em alguns minutos.'}${avisos ? '\n\n⚠️ Avisos:\n' + avisos : ''}`);
             }
             // Evento rejeitado
-            else if (data.success === false) {
+            else if (data.success === false && data.rejeitado === true) {
                 const ocorrencias = formatOcorrencias(data.ocorrencias);
                 alert(`❌ Evento REJEITADO pelo eSocial!\n\nMotivo(s):\n${ocorrencias || 'Verifique o portal eSocial'}`);
             }
@@ -435,8 +536,28 @@ const ReposWebServiceS2500 = () => {
             
             loadDrafts();
         } catch (err) {
-            console.error('Erro ao consultar:', err);
-            alert('❌ Erro ao baixar retorno: ' + (err.response?.data?.detail || err.message));
+            console.error('❌ ERRO AO CONSULTAR STATUS S-2500:');
+            console.error('Erro completo:', err);
+            console.error('Response:', err.response);
+            console.error('Response data:', err.response?.data);
+            console.error('Response detail:', err.response?.data?.detail);
+            console.error('Error message:', err.message);
+            
+            // Formatar mensagem de erro corretamente
+            let errorMessage = 'Erro desconhecido';
+            if (err.response?.data?.detail) {
+                if (typeof err.response.data.detail === 'object') {
+                    errorMessage = JSON.stringify(err.response.data.detail, null, 2);
+                } else {
+                    errorMessage = err.response.data.detail;
+                }
+            } else if (err.response?.data?.message) {
+                errorMessage = err.response.data.message;
+            } else if (err.message) {
+                errorMessage = err.message;
+            }
+            
+            alert('❌ Erro ao baixar retorno:\n\n' + errorMessage);
         } finally {
             setActionLoading(null);
         }
@@ -647,8 +768,18 @@ const ReposWebServiceS2500 = () => {
     };
 
     const handleGenerateXml = async () => {
+        console.log('🔵 INICIANDO GERAÇÃO DE XML S-2500...');
+        console.log('CPF selecionado:', generateCpf);
+        console.log('Assinante data:', assinanteData);
+        
         if (!generateCpf) {
             alert('⚠️ Por favor, selecione um CPF para gerar o XML.');
+            return;
+        }
+
+        // Validar seleção do assinante
+        if (!assinanteData) {
+            alert('⚠️ Por favor, selecione quem assinará o evento (Titular ou Procuração).');
             return;
         }
 
@@ -657,33 +788,92 @@ const ReposWebServiceS2500 = () => {
             const token = localStorage.getItem('access_token');
             const cpfClean = generateCpf.replace(/\D/g, '');
 
+            console.log('1️⃣ Buscando drafts do CPF:', cpfClean);
+            
             // Buscar drafts do CPF
             const response = await axios.get('http://localhost:8001/api/s2500/drafts', {
                 headers: { Authorization: `Bearer ${token}` }
             });
 
             const allDrafts = response.data.drafts || response.data || [];
+            console.log('2️⃣ Total de drafts encontrados:', allDrafts.length);
+            
             const draft = allDrafts.find(d => {
                 const draftCpf = d.formData?.ideTrab?.cpfTrab || d.cpfTrab || '';
                 return draftCpf.replace(/\D/g, '') === cpfClean;
             });
 
             if (!draft) {
+                console.error('❌ Nenhum draft encontrado para CPF:', cpfClean);
                 alert('❌ Nenhum rascunho encontrado para este CPF.\n\nCrie um novo evento S-2500 no Wizard primeiro.');
                 return;
             }
 
-            // Gerar XML via endpoint
+            console.log('3️⃣ Draft encontrado:', draft._id || draft.id);
+            console.log('Draft data:', draft);
+
+            // ✅ Adicionar ideResp ao formData se for Procuração Eletrônica
+            if (assinanteData.tipo === 'procuracao') {
+                console.log('📝 Procuração detectada - adicionando ideResp ao draft...');
+                
+                // Atualizar draft com ideResp
+                const updatedDraft = {
+                    ...draft,
+                    formData: {
+                        ...draft.formData,
+                        ideEmpregador: {
+                            ...draft.formData.ideEmpregador,
+                            ideResp: {
+                                tpInsc: assinanteData.tpInsc,
+                                nrInsc: assinanteData.nrInsc
+                            }
+                        }
+                    }
+                };
+                
+                // Salvar draft atualizado no MongoDB
+                await axios.post(
+                    'http://localhost:8001/api/s2500/draft',
+                    {
+                        company_id: draft.company_id,
+                        employee_id: draft.employee_id,
+                        formData: updatedDraft.formData,
+                        status: draft.status
+                    },
+                    { headers: { Authorization: `Bearer ${token}` } }
+                );
+                
+                console.log('✅ ideResp adicionado ao draft');
+            } else {
+                console.log('ℹ️ Titular do certificado - ideResp não necessário');
+            }
+
+            // Gerar XML via endpoint com dados do assinante
+            const requestData = {
+                ideTransmissor: {
+                    tpInsc: assinanteData.tpInsc,
+                    nrInsc: assinanteData.nrInsc
+                }
+            };
+            
+            console.log('4️⃣ Enviando requisição para gerar XML...');
+            console.log('URL:', `http://localhost:8001/api/s2500/generate/${draft._id || draft.id}`);
+            console.log('Request body:', requestData);
+            
             const generateResponse = await axios.post(
                 `http://localhost:8001/api/s2500/generate/${draft._id || draft.id}`,
-                {},
+                requestData,
                 { headers: { Authorization: `Bearer ${token}` } }
             );
+
+            console.log('5️⃣ Resposta da geração:', generateResponse.data);
 
             if (generateResponse.data) {
                 const data = generateResponse.data;
                 const nmTrab = draft.formData?.ideTrab?.nmTrab || '';
                 const nrProcTrab = draft.formData?.infoProcesso?.nrProcTrab || '';
+                
+                console.log('✅ XML gerado com sucesso!');
                 
                 // Recarregar drafts primeiro
                 await loadDrafts();
@@ -691,28 +881,38 @@ const ReposWebServiceS2500 = () => {
                 // Fechar modal
                 setShowGenerateModal(false);
                 
-                // Mostrar mensagem de sucesso e perguntar sobre S-2501
-                const gerarS2501 = window.confirm(
+                // Mostrar mensagem de sucesso (sem perguntar sobre S-2501)
+                alert(
                     `✅ XML S-2500 gerado com sucesso!\n\n` +
                     `Evento ID: ${data.evento_id || 'N/A'}\n` +
                     `Trabalhador: ${nmTrab || cpfClean}\n` +
                     `Processo: ${nrProcTrab || 'N/A'}\n\n` +
-                    `🔄 Deseja gerar o S-2501 (Tributos) agora?`
+                    `Agora você pode assinar e enviar o XML.`
                 );
-                
-                if (gerarS2501) {
-                    // Buscar companyId e employeeId do draft
-                    const companyId = draft.companyId || draft.company_id;
-                    const employeeId = draft.employeeId || draft.employee_id;
-                    const draftId = draft._id || draft.id;
-                    
-                    // Redirecionar para S-2501 com dados do S-2500
-                    window.location.href = `/s2501/company/${companyId}/employee/${employeeId}/from-s2500/${draftId}`;
-                }
             }
         } catch (err) {
-            console.error('Erro ao gerar XML:', err);
-            alert('❌ Erro ao gerar XML: ' + (err.response?.data?.detail || err.message));
+            console.error('❌ ERRO AO GERAR XML S-2500:');
+            console.error('Erro completo:', err);
+            console.error('Response:', err.response);
+            console.error('Response data:', err.response?.data);
+            console.error('Response detail:', err.response?.data?.detail);
+            console.error('Error message:', err.message);
+            
+            // Formatar mensagem de erro corretamente
+            let errorMessage = 'Erro desconhecido';
+            if (err.response?.data?.detail) {
+                if (typeof err.response.data.detail === 'object') {
+                    errorMessage = JSON.stringify(err.response.data.detail, null, 2);
+                } else {
+                    errorMessage = err.response.data.detail;
+                }
+            } else if (err.response?.data?.message) {
+                errorMessage = err.response.data.message;
+            } else if (err.message) {
+                errorMessage = err.message;
+            }
+            
+            alert('❌ Erro ao gerar XML:\n\n' + errorMessage);
         } finally {
             setGenerateLoading(false);
         }
@@ -1651,7 +1851,7 @@ const ReposWebServiceS2500 = () => {
             {/* Modal Gerar XML S-2500 */}
             {showGenerateModal && (
                 <div className="repos-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setShowGenerateModal(false); }}>
-                    <div className="repos-modal">
+                    <div className="repos-modal wide xml-modal">
                         <div className="repos-modal-header">
                             <div className="repos-modal-header-left">
                                 <div className="repos-modal-icon">📄</div>
@@ -1660,6 +1860,12 @@ const ReposWebServiceS2500 = () => {
                             <button className="repos-modal-close" onClick={() => setShowGenerateModal(false)}>✖</button>
                         </div>
                         <div className="repos-modal-body">
+                            {/* Seletor de Assinante */}
+                            <AssinanteSelector 
+                                onChange={setAssinanteData}
+                                value={assinanteData}
+                            />
+                            
                             <p className="repos-modal-description">
                                 {availableWorkers.length === 0 ? (
                                     '⏳ Carregando trabalhadores...'
@@ -1948,13 +2154,23 @@ const ReposWebServiceS2500 = () => {
                             }}>
                                 📋 Logs do Robô Automático S-2500
                             </h3>
-                            <button
-                                onClick={() => setShowSchedulerLogsModal(false)}
-                                className="gradient-button"
-                                style={{ fontSize: '14px', padding: '6px 12px' }}
-                            >
-                                ✖️ Fechar
-                            </button>
+                            <div style={{ display: 'flex', gap: '10px' }}>
+                                <button
+                                    onClick={loadLogTecnico}
+                                    className="gradient-button"
+                                    style={{ fontSize: '14px', padding: '6px 12px' }}
+                                    disabled={loadingLogTecnico}
+                                >
+                                    {loadingLogTecnico ? '⏳' : '🔍'} Log Técnico
+                                </button>
+                                <button
+                                    onClick={() => setShowSchedulerLogsModal(false)}
+                                    className="gradient-button"
+                                    style={{ fontSize: '14px', padding: '6px 12px' }}
+                                >
+                                    ✖️ Fechar
+                                </button>
+                            </div>
                         </div>
 
                         {schedulerLogs.length === 0 ? (
@@ -2061,6 +2277,88 @@ const ReposWebServiceS2500 = () => {
                             >
                                 ✖️ Fechar
                             </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Modal Log Técnico */}
+            {showLogTecnicoModal && (
+                <div style={{
+                    position: 'fixed',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    backgroundColor: 'rgba(0,0,0,0.5)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    zIndex: 1001
+                }}>
+                    <div style={{
+                        backgroundColor: '#1e1e1e',
+                        padding: '20px',
+                        borderRadius: '8px',
+                        width: '95%',
+                        maxWidth: '1200px',
+                        maxHeight: '90vh',
+                        overflowY: 'auto',
+                        boxShadow: '0 4px 20px rgba(0,0,0,0.3)',
+                        fontFamily: 'Consolas, Monaco, monospace'
+                    }}>
+                        <div style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            marginBottom: '15px',
+                            borderBottom: '2px solid #673AB7',
+                            paddingBottom: '10px'
+                        }}>
+                            <h3 style={{ 
+                                margin: 0,
+                                color: '#fff',
+                                fontSize: '18px'
+                            }}>
+                                🔍 Log Técnico do Scheduler S-2500
+                            </h3>
+                            <button
+                                onClick={() => setShowLogTecnicoModal(false)}
+                                className="gradient-button"
+                                style={{ fontSize: '14px', padding: '6px 12px' }}
+                            >
+                                ✖️ Fechar
+                            </button>
+                        </div>
+
+                        <div style={{
+                            backgroundColor: '#0d1117',
+                            padding: '15px',
+                            borderRadius: '6px',
+                            fontSize: '12px',
+                            lineHeight: '1.6',
+                            color: '#c9d1d9',
+                            overflowX: 'auto'
+                        }}>
+                            {logTecnico.length === 0 ? (
+                                <p style={{ color: '#8b949e', textAlign: 'center' }}>
+                                    Nenhum log disponível
+                                </p>
+                            ) : (
+                                logTecnico.map((linha, idx) => (
+                                    <div key={idx} style={{
+                                        marginBottom: '2px',
+                                        color: 
+                                            linha.includes('ERROR') || linha.includes('ERRO') ? '#ff6b6b' :
+                                            linha.includes('WARNING') || linha.includes('AVISO') ? '#ffa500' :
+                                            linha.includes('SUCCESS') || linha.includes('SUCESSO') ? '#51cf66' :
+                                            linha.includes('INFO') ? '#58a6ff' :
+                                            '#c9d1d9'
+                                    }}>
+                                        {linha}
+                                    </div>
+                                ))
+                            )}
                         </div>
                     </div>
                 </div>

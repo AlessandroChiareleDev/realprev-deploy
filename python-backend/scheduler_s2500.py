@@ -3,6 +3,10 @@ Scheduler automático para consultar retornos S-2500 pendentes
 Executa em segundo plano a cada 15 minutos
 Consulta eventos com protocolo mas sem resposta final do eSocial
 """
+
+# CONTROLE DO SCHEDULER - Altere para False para pausar durante testes
+SCHEDULER_ENABLED = True  # ✅ REATIVADO em 03/02/2026
+
 from apscheduler.schedulers.background import BackgroundScheduler
 from datetime import datetime, timedelta
 import logging
@@ -155,12 +159,18 @@ def verificar_e_consultar_s2500_pendentes():
         try:
             senha_cert = cert_manager.decrypt_password(certificado.senha_encrypted)
             
+            # Construir caminho do certificado baseado no diretório do script
+            # O arquivo_path contém o nome do arquivo, não o caminho completo
+            import ntpath
+            cert_filename = ntpath.basename(certificado.arquivo_path)
+            cert_full_path = os.path.join(os.path.dirname(__file__), "certificados", cert_filename)
+            
             # Ler arquivo .pfx do disco
-            with open(certificado.arquivo_path, 'rb') as f:
+            with open(cert_full_path, 'rb') as f:
                 certificado_pfx = f.read()
                 
         except FileNotFoundError:
-            logger.error(f"❌ Arquivo de certificado não encontrado: {certificado.arquivo_path}")
+            logger.error(f"❌ Arquivo de certificado não encontrado: {cert_full_path}")
             return
         except Exception as e:
             logger.error(f"❌ Erro ao processar certificado: {e}")
@@ -287,6 +297,11 @@ def job_wrapper():
 def iniciar_scheduler():
     """Inicia o scheduler em background"""
     global scheduler
+    
+    # Verificar se está habilitado
+    if not SCHEDULER_ENABLED:
+        logger.warning("⚠️  Scheduler S-2500 DESABILITADO (SCHEDULER_ENABLED = False)")
+        return
     
     if scheduler is not None and scheduler.running:
         logger.warning("⚠️  Scheduler S-2500 já está rodando")

@@ -994,3 +994,7 @@ class ParcelamentoPreviewRequest(BaseModel):
         if v not in ['art916', 'judicial']:
             raise ValueError("tipo_parcelamento deve ser 'art916' ou 'judicial'")
         return v
+
+# ============================================================================
+# SCHEMAS DE CORREÇÃO MONETÁRIA (SELIC + MULTA)
+# ============================================================================

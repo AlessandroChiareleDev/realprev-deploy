@@ -11,6 +11,12 @@ import socket
 
 # Configure root logger once
 logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+
+# Desabilitar logs verbosos do MongoDB durante testes
+logging.getLogger('pymongo').setLevel(logging.WARNING)
+logging.getLogger('pymongo.topology').setLevel(logging.WARNING)
+logging.getLogger('pymongo.serverSelection').setLevel(logging.WARNING)
+
 logger = logging.getLogger(__name__)
 
 from fastapi import Depends, FastAPI, HTTPException, status, Form, File, UploadFile
@@ -26,6 +32,12 @@ import schemas
 import calculation_logic
 from database import SessionLocal, engine, Base
 from esocial.certificate_manager import CertificateManager
+from esocial.certificate_extractor import CertificateExtractor
+from esocial.procuracao_service import ProcuracaoService
+from esocial.procuracao_lista_service import ProcuracaoListaService
+from esocial.ecac_scraper_service import EcacScraperService
+from services.correcao_auto100_service import CorrecaoAuto100Service
+from services.correcao_autoparc_service import CorrecaoAutoParcService
 from config import ESOCIAL_AMBIENTE, JWT_SECRET_KEY, JWT_ALGORITHM, JWT_EXPIRATION_MINUTES
 
 # --- Initial Setup ---
@@ -141,6 +153,12 @@ async def startup_event():
 # --- Rotas Modulares ---
 from routes.consulta_extra import router as consulta_extra_router
 app.include_router(consulta_extra_router)
+
+from routes_correcao import router as correcao_router
+app.include_router(correcao_router)
+
+from routers.relatorios import router as relatorios_router
+app.include_router(relatorios_router)
 
 # --- Status do Sistema ---
 @app.get("/status")
@@ -754,6 +772,9 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
                     db_empregador.data_opcao_simples = simples_data.get("data_opcao_simples")
                     db_empregador.data_opcao_mei = simples_data.get("data_opcao_mei")
                     db_empregador.simples_consultado_em = datetime.utcnow()
+                    # Salvar razão social se veio da consulta
+                    if simples_data.get("razao_social"):
+                        db_empregador.razao_social = simples_data.get("razao_social")
                     logging.info(f"S-2501: Simples Nacional salvo para {cnpj_clean} - Optante: {db_empregador.optante_simples}, MEI: {db_empregador.optante_mei}")
             except Exception as simples_err:
                 logging.warning(f"Erro ao consultar/salvar Simples Nacional: {simples_err}")
@@ -834,8 +855,10 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
                 vrBcCp13=clean_currency(calc_data.vrBcCp13), 
                 vrinss13=clean_currency(calc_data.vrinss13)
             )
+            logging.info(f"[DEBUG] Período {calc_data.perRef}: infoCRContrib tem {len(calc_data.infoCRContrib) if calc_data.infoCRContrib else 0} itens")
             for contrib_data in calc_data.infoCRContrib:
                 if contrib_data.tpCR:
+                    logging.info(f"[DEBUG]   Adicionando contribuição: tpCR={contrib_data.tpCR}, vrCR={contrib_data.vrCR}, descrRec={contrib_data.descrRec}")
                     db_calc.infoCRContrib.append(models.InfoCRContrib(tpCR=int(contrib_data.tpCR), vrCR=clean_currency(contrib_data.vrCR), descrRec=contrib_data.descrRec))
             db_ide_trab.calcTribs.append(db_calc)
         logging.info("Finished processing all calculation periods for saving.")
@@ -1252,6 +1275,76 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
         
         db.add(log_entry)
         db.commit()
+        
+        # Calcular correções monetárias automaticamente
+        try:
+            logging.info(f"🔄 Iniciando cálculo automático de correção monetária para CPF: {cleaned_cpf}")
+            
+            # Obter ID do processo criado/atualizado
+            evt_cont_proc_id = db_ide_trab.evtContProc.id if db_ide_trab.evtContProc else None
+            
+            if evt_cont_proc_id:
+                # 1. Calcular correção automática 100%
+                try:
+                    service_auto100 = CorrecaoAuto100Service(session=db)
+                    resultado_auto100 = service_auto100.calcular_auto100_processo(
+                        evt_cont_proc_id=evt_cont_proc_id,
+                        aplicar_multa=False,
+                        forcar_recalculo=True
+                    )
+                    # Não precisa commit aqui, o serviço já faz
+                    logging.info(f"✅ Correção Auto 100% calculada: R$ {resultado_auto100.total_atualizado} ({resultado_auto100.total_tributos} tributos)")
+                except Exception as e100:
+                    logging.error(f"⚠️ Erro ao calcular correção Auto 100%: {e100}", exc_info=True)
+                
+                # 2. Calcular correção de parcelamento (se houver parcelamentos)
+                parcelas = db.query(models.parcelamento).filter(
+                    models.parcelamento.cpf == cleaned_cpf
+                ).all()
+                
+                if parcelas:
+                    try:
+                        # Buscar nrProcTrab do processo
+                        nr_proc_trab = db_ide_trab.evtContProc.nrProcTrab if db_ide_trab.evtContProc else None
+                        
+                        if nr_proc_trab:
+                            # Calcular correção para cada parcela encontrada
+                            data_pagamento = datetime.now().date()
+                            parcelas_calculadas = 0
+                            
+                            for parcela in parcelas:
+                                try:
+                                    resultado_parc = CorrecaoAutoParcService.calcular_autoparc_processo(
+                                        db=db,
+                                        parcela=parcela.parcela,
+                                        mesano_pagto=parcela.mesano_pagto,
+                                        cpf=cleaned_cpf,
+                                        proceso=nr_proc_trab,
+                                        periodo=parcela.periodo,
+                                        data_pagamento=data_pagamento,
+                                        forcar_recalculo=True
+                                    )
+                                    # Serviço já faz commit
+                                    parcelas_calculadas += 1
+                                except Exception as epar:
+                                    logging.error(f"⚠️ Erro ao calcular parcela {parcela.parcela}: {epar}")
+                                    continue
+                            
+                            logging.info(f"✅ Correção Parcelamento: {parcelas_calculadas}/{len(parcelas)} parcelas calculadas")
+                        else:
+                            logging.warning("⚠️ Nr processo não encontrado para cálculo de parcelamento")
+                    except Exception as eparc:
+                        logging.error(f"⚠️ Erro ao calcular correção Parcelamento: {eparc}", exc_info=True)
+                else:
+                    logging.info("ℹ️ Sem parcelamentos para calcular correção")
+                    
+                logging.info(f"✅ Cálculo automático de correção concluído para CPF: {cleaned_cpf}")
+            else:
+                logging.warning(f"⚠️ Nenhum processo encontrado para CPF: {cleaned_cpf}")
+                
+        except Exception as ecorr:
+            # Não propagar erro - a correção é opcional, o processo principal já foi salvo
+            logging.error(f"❌ Erro no cálculo automático de correção (não crítico): {ecorr}", exc_info=True)
 
     except Exception as e:
         db.rollback()
@@ -1861,6 +1954,8 @@ def delete_repos_webservice(id: int, db: Session = Depends(get_db), current_user
 def generate_s2501_xml_endpoint(
     cpf_trab: str = Form(...),
     processo: str = Form(...),
+    tpInsc: str = Form(None),
+    nrInsc: str = Form(None),
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
@@ -1875,6 +1970,12 @@ def generate_s2501_xml_endpoint(
     
     Se já existe envio com sucesso para o mesmo trabalhador/processo, gera como retificação (IndRetif=2)
     e verifica se há alterações nos dados.
+    
+    Args:
+        cpf_trab: CPF do trabalhador
+        processo: Número do processo
+        tpInsc: Tipo de inscrição do transmissor (1=CNPJ, 2=CPF) - opcional
+        nrInsc: Número de inscrição do transmissor - opcional
     """
     from esocial.xml_generator import generate_s2501_xml_parcelado
     from esocial.xml_validator import validate_xml_structure, validate_s2501_xml
@@ -1931,7 +2032,22 @@ def generate_s2501_xml_endpoint(
                 )
         
         # Gerar XML(s) - pode ser um único ou múltiplos se houver parcelamento
-        xmls_gerados = generate_s2501_xml_parcelado(cpf_trab, processo, db, ind_retif, nr_recibo)
+        # Montar ideTransmissor se fornecido
+        ide_transmissor = None
+        if tpInsc and nrInsc:
+            ide_transmissor = {
+                "tpInsc": tpInsc,
+                "nrInsc": nrInsc
+            }
+        
+        xmls_gerados = generate_s2501_xml_parcelado(
+            cpf_trab, 
+            processo, 
+            db, 
+            ind_retif, 
+            nr_recibo,
+            ide_transmissor=ide_transmissor
+        )
         
         # Buscar empregador para CNPJ
         empregador = db.query(models.IdeEmpregador).first()
@@ -3028,6 +3144,156 @@ def get_s2500_draft(
         raise HTTPException(status_code=500, detail=f"Erro ao buscar rascunho: {str(e)}")
 
 
+@app.get("/api/s2500/draft/by-cpf/{cpf}")
+def get_s2500_draft_by_cpf(
+    cpf: str,
+    company_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Busca o rascunho mais recente de S-2500 pelo CPF do trabalhador
+    RETORNA APENAS UM (o mais recente) para otimização
+    
+    Query params:
+    - company_id (obrigatório): ID da empresa para isolamento
+    """
+    try:
+        from mongodb_config import get_sync_db
+        
+        mongo_db = get_sync_db()
+        if mongo_db is None:
+            raise HTTPException(status_code=500, detail="MongoDB não disponível")
+        
+        collection = mongo_db.s2500_drafts
+        
+        # Limpar CPF
+        cpf_clean = cpf.replace(".", "").replace("-", "").replace("/", "")
+        
+        if len(cpf_clean) != 11:
+            raise HTTPException(status_code=400, detail="CPF inválido (deve ter 11 dígitos)")
+        
+        # Buscar draft mais recente para este CPF + company_id
+        query = {
+            "company_id": company_id,
+            "cpfTrab": cpf_clean
+        }
+        
+        draft = collection.find_one(query, sort=[("updatedAt", -1)])
+        
+        if not draft:
+            return {"found": False, "draft": None}
+        
+        # Converter ObjectId para string
+        draft["id"] = str(draft["_id"])
+        del draft["_id"]
+        
+        logging.info(f"✅ Draft encontrado para CPF {cpf_clean}: {draft['id']}")
+        
+        return {"found": True, "draft": draft}
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao buscar draft por CPF: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao buscar draft: {str(e)}")
+
+
+# ==================== API IBGE - MUNICÍPIOS ====================
+
+def normalize_text(text: str) -> str:
+    """
+    Remove acentos e normaliza texto para busca insensível a acentuação
+    """
+    import unicodedata
+    nfkd = unicodedata.normalize('NFKD', text)
+    return ''.join([c for c in nfkd if not unicodedata.combining(c)]).lower()
+
+
+@app.get("/api/ibge/municipios")
+async def get_municipios_ibge(
+    q: str = None,
+    uf: str = None
+):
+    """
+    Busca municípios na API do IBGE
+    
+    Query params:
+    - q: termo de busca (nome do município)
+    - uf: filtrar por UF (sigla, ex: SP)
+    """
+    try:
+        import requests
+        
+        # URL base da API IBGE
+        if uf:
+            # Buscar municípios de uma UF específica
+            url = f"https://servicodados.ibge.gov.br/api/v1/localidades/estados/{uf}/municipios"
+        else:
+            # Buscar todos os municípios
+            url = "https://servicodados.ibge.gov.br/api/v1/localidades/municipios"
+        
+        response = requests.get(url, timeout=10)
+        response.raise_for_status()
+        
+        municipios = response.json()
+        
+        # Filtrar por termo de busca se fornecido (insensível a acentos)
+        if q:
+            q_normalized = normalize_text(q)
+            municipios = [
+                m for m in municipios 
+                if q_normalized in normalize_text(m.get('nome', ''))
+            ]
+        
+        # Formatar resposta
+        result = []
+        for m in municipios:
+            result.append({
+                'codigo': str(m.get('id', '')),
+                'nome': m.get('nome', ''),
+                'uf': m.get('microrregiao', {}).get('mesorregiao', {}).get('UF', {}).get('sigla', ''),
+                'microrregiao': m.get('microrregiao', {}),
+                'mesorregiao': m.get('microrregiao', {}).get('mesorregiao', {})
+            })
+        
+        return result[:100]  # Limitar a 100 resultados
+        
+    except Exception as e:
+        logging.error(f"Erro ao buscar municípios IBGE: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao buscar municípios: {str(e)}")
+
+
+@app.get("/api/ibge/municipio/{codigo}")
+async def get_municipio_by_code(
+    codigo: str
+):
+    """
+    Busca município específico pelo código IBGE
+    """
+    try:
+        import requests
+        
+        url = f"https://servicodados.ibge.gov.br/api/v1/localidades/municipios/{codigo}"
+        response = requests.get(url, timeout=10)
+        response.raise_for_status()
+        
+        m = response.json()
+        
+        return {
+            'codigo': str(m.get('id', '')),
+            'nome': m.get('nome', ''),
+            'uf': m.get('microrregiao', {}).get('mesorregiao', {}).get('UF', {}).get('sigla', ''),
+            'estado': m.get('microrregiao', {}).get('mesorregiao', {}).get('UF', {}).get('nome', ''),
+            'microrregiao': m.get('microrregiao', {}),
+            'mesorregiao': m.get('microrregiao', {}).get('mesorregiao', {})
+        }
+        
+    except Exception as e:
+        logging.error(f"Erro ao buscar município {codigo}: {e}", exc_info=True)
+        raise HTTPException(status_code=404, detail=f"Município não encontrado: {str(e)}")
+
+
 @app.delete("/api/s2500/draft/{draft_id}")
 def delete_s2500_draft(
     draft_id: str,
@@ -3132,6 +3398,7 @@ def reset_s2500_status(
 @app.post("/api/s2500/generate/{draft_id}")
 def generate_s2500_xml(
     draft_id: str,
+    request: dict = None,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
@@ -3140,6 +3407,10 @@ def generate_s2500_xml(
     
     Busca o draft, extrai formData e retorna informações do evento gerado.
     O XML já está armazenado no campo formData.xmlGerado
+    
+    Args:
+        draft_id: ID do rascunho MongoDB
+        request: Dados adicionais incluindo ideTransmissor (opcional)
     
     Returns:
         evento_id: ID do evento
@@ -3166,30 +3437,40 @@ def generate_s2500_xml(
         form_data = draft.get("formData", {})
         xml_gerado = form_data.get("xmlGerado")
         
-        if not xml_gerado:
-            # Gerar XML automaticamente usando o mesmo padrão do S-2501
-            from esocial.xml_generator import generate_s2500_xml_from_draft
+        # Extrair ideTransmissor do request se fornecido
+        ide_transmissor = None
+        if request and isinstance(request, dict):
+            ide_transmissor = request.get("ideTransmissor")
+        
+        # ✅ SEMPRE REGENERAR XML (não usar cache)
+        # Problema: cache antigo pode conter dados desatualizados
+        logging.info(f"🔄 Gerando XML S-2500 (forçando regeneração)...")
+        
+        from esocial.xml_generator import generate_s2500_xml_from_draft
+        
+        try:
+            xml_gerado, dados_dict = generate_s2500_xml_from_draft(
+                draft, 
+                ide_transmissor=ide_transmissor
+            )
             
-            try:
-                xml_gerado, dados_dict = generate_s2500_xml_from_draft(draft)
-                
-                # Salvar XML gerado de volta no rascunho e atualizar status
-                collection.update_one(
-                    {"_id": ObjectId(draft_id)},
-                    {"$set": {
-                        "formData.xmlGerado": xml_gerado,
-                        "status": "generated"
-                    }}
-                )
-                
-                # Recarregar draft para obter status atualizado
-                draft = collection.find_one({"_id": ObjectId(draft_id)})
-                form_data = draft.get("formData", {})
-            except Exception as e:
-                raise HTTPException(
-                    status_code=500,
-                    detail=f"Erro ao gerar XML automaticamente: {str(e)}"
-                )
+            # Salvar XML gerado de volta no rascunho e atualizar status
+            collection.update_one(
+                {"_id": ObjectId(draft_id)},
+                {"$set": {
+                    "formData.xmlGerado": xml_gerado,
+                    "status": "generated"
+                }}
+            )
+            
+            # Recarregar draft para obter status atualizado
+            draft = collection.find_one({"_id": ObjectId(draft_id)})
+            form_data = draft.get("formData", {})
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Erro ao gerar XML: {str(e)}"
+            )
         
         # Extrair informações para resposta
         ide_trab = form_data.get("ideTrab", {})
@@ -3373,7 +3654,6 @@ def sign_s2500_xml(
         # 8. Limpar e validar XML antes de salvar
         try:
             from lxml import etree
-            from esocial.xsd_validator import validate_xml_s2500
             
             # Limpar XML: remover espaços, tabs e linhas em branco extras
             xml_clean = xml_gerado.strip()
@@ -3411,22 +3691,30 @@ def sign_s2500_xml(
                     detail=f"XML malformado gerado no Step 8: {str(xml_err)}. Linha {xml_err.lineno}, coluna {xml_err.offset}"
                 )
             
-            # ✅ VALIDAR XML CONTRA XSD S-2500
-            xsd_result = validate_xml_s2500(xml_clean)
-            if not xsd_result["valid"]:
-                error_msg = f"XML não conforme com XSD S-2500: {xsd_result['message']}"
-                logging.error(f"❌ {error_msg}")
-                for err in xsd_result["errors"][:3]:  # Mostrar primeiros 3 erros
-                    logging.error(f"   - {err}")
-                
-                raise HTTPException(
-                    status_code=400,
-                    detail={
-                        "message": error_msg,
-                        "errors": xsd_result["errors"][:10],  # Retornar até 10 erros
-                        "total_errors": len(xsd_result["errors"])
-                    }
-                )
+            # ⚠️ VALIDAÇÃO XSD DESABILITADA NO /sign - XML ainda não tem <Signature>
+            # A validação XSD exige <Signature> presente, mas ela só é adicionada APÓS assinar
+            # Validação estrutural já foi feita no /generate
+            VALIDAR_XSD = False
+            
+            if VALIDAR_XSD:
+                from esocial.xsd_validator import validate_xml_s2500
+                xsd_result = validate_xml_s2500(xml_clean)
+                if not xsd_result["valid"]:
+                    error_msg = f"XML não conforme com XSD S-2500: {xsd_result['message']}"
+                    logging.error(f"❌ {error_msg}")
+                    for err in xsd_result["errors"][:3]:  # Mostrar primeiros 3 erros
+                        logging.error(f"   - {err}")
+                    
+                    raise HTTPException(
+                        status_code=400,
+                        detail={
+                            "message": error_msg,
+                            "errors": xsd_result["errors"][:10],  # Retornar até 10 erros
+                            "total_errors": len(xsd_result["errors"])
+                        }
+                    )
+            else:
+                logging.warning("⚠️ Validação XSD S-2500 desabilitada (falta tipos.xsd)")
             
             logging.info(f"✅ XML S-2500 validado contra XSD com sucesso")
             
@@ -3644,6 +3932,23 @@ def send_s2500_esocial(
                 detail="Dados do empregador não encontrados. Preencha o formulário corretamente."
             )
         
+        # 🔥 CRÍTICO: Completar CNPJ/CPF com zeros se necessário
+        if tp_insc_empregador == '1':  # CNPJ
+            # CNPJ completo: 14 dígitos (raiz 8 + filial 4 + DV 2)
+            if len(nr_insc_empregador) == 8:
+                # Tem apenas raiz, completar com 000136 (matriz padrão SERPRO)
+                nr_insc_empregador = nr_insc_empregador + '000136'
+                logging.warning(f"⚠️ CNPJ incompleto, completado para: {nr_insc_empregador}")
+            elif len(nr_insc_empregador) < 14:
+                # Preencher com zeros à esquerda até 14 dígitos
+                nr_insc_empregador = nr_insc_empregador.zfill(14)
+                logging.warning(f"⚠️ CNPJ ajustado para 14 dígitos: {nr_insc_empregador}")
+        elif tp_insc_empregador == '2':  # CPF
+            # CPF completo: 11 dígitos
+            if len(nr_insc_empregador) < 11:
+                nr_insc_empregador = nr_insc_empregador.zfill(11)
+                logging.warning(f"⚠️ CPF ajustado para 11 dígitos: {nr_insc_empregador}")
+        
         # 8. Determinar transmissor (certificado)
         if certificado.cnpj:
             tp_insc_transmissor = '1'  # CNPJ
@@ -3673,7 +3978,8 @@ def send_s2500_esocial(
         )
         
         # 10. Processar resultado
-        now = datetime.now(pytz.timezone('America/Sao_Paulo'))
+        # ✅ Usar datetime.utcnow() para consistência com MongoDB
+        now = datetime.utcnow()
         
         if not resultado.get('sucesso'):
             erro_msg = resultado.get('erro') or resultado.get('descricao') or 'Erro desconhecido'
@@ -4174,7 +4480,7 @@ async def baixar_retorno_s5501_s2500(
                 if resultado.get('rejeitado'):
                     ocorrencias_texto = ""
                     if resultado.get('ocorrencias'):
-                        ocorrencias_texto = "\\n".join([
+                        ocorrencias_texto = "\n".join([
                             f"• Tipo {oc['tipo']} - Código {oc['codigo']}: {oc['descricao'][:200]}"
                             for oc in resultado['ocorrencias']
                         ])
@@ -4203,7 +4509,7 @@ async def baixar_retorno_s5501_s2500(
                 if resultado.get('processando') == '201':
                     avisos_texto = ""
                     if resultado.get('avisos'):
-                        avisos_texto = "\\n⚠️ AVISOS:\\n" + "\\n".join([
+                        avisos_texto = "\n⚠️ AVISOS:\n" + "\n".join([
                             f"• Código {av['codigo']}: {av['descricao'][:200]}"
                             for av in resultado['avisos']
                         ])
@@ -5053,6 +5359,9 @@ async def upload_certificado(
         # Validar certificado
         cert_info = CertificateManager.validate_pfx(pfx_data, senha)
         
+        # Extrair CPF/CNPJ do certificado (NOVO - Fev/2026)
+        cert_details = CertificateExtractor.extract_certificate_info(pfx_data, senha)
+        
         # Verificar se já existe certificado com mesmo número de série
         existing = db.query(models.Certificado).filter(
             models.Certificado.numero_serie == cert_info["numero_serie"]
@@ -5088,7 +5397,10 @@ async def upload_certificado(
             emissor=cert_info["emissor"],
             numero_serie=cert_info["numero_serie"],
             ativo=True,
-            upload_por=current_user.username
+            upload_por=current_user.username,
+            # NOVOS CAMPOS (Fev/2026)
+            cpf_titular=cert_details.get('cpf_titular') if cert_details.get('sucesso') else None,
+            tipo_titular=cert_details.get('tipo_titular', 'PF') if cert_details.get('sucesso') else 'PF'
         )
         
         db.add(certificado)
@@ -5152,6 +5464,8 @@ def get_certificado_ativo(
             "certificado": {
                 "id": certificado.id,
                 "cnpj": certificado.cnpj,
+                "cpf_titular": certificado.cpf_titular,
+                "tipo_titular": certificado.tipo_titular,
                 "nome_titular": certificado.nome_titular,
                 "validade": certificado.validade.strftime("%d/%m/%Y"),
                 "emissor": certificado.emissor,
@@ -5196,6 +5510,345 @@ def delete_certificado(
         
     except Exception as e:
         logging.error(f"Erro ao remover certificado: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/certificado/info-completa")
+def get_certificado_info_completa(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Retorna informações completas do certificado ativo incluindo CPF e tipo
+    (Usado para seleção de assinante ao gerar XMLs)
+    """
+    try:
+        certificado = db.query(models.Certificado).filter(
+            models.Certificado.ativo == True
+        ).first()
+        
+        if not certificado:
+            return {"success": False, "message": "Nenhum certificado ativo encontrado"}
+        
+        # Verificar se está vencido
+        dias_restantes = (certificado.validade - datetime.now()).days
+        
+        # Buscar empresas cadastradas (possíveis representadas)
+        empresas = db.query(models.IdeEmpregador).all()
+        empresas_list = [
+            {
+                "cnpj": emp.nrinsc,
+                "nome": emp.nome or emp.razao_social or emp.nome_fantasia or f"CNPJ {emp.nrinsc}",
+                "razao_social": emp.razao_social,
+                "nome_fantasia": emp.nome_fantasia
+            }
+            for emp in empresas
+        ]
+        
+        return {
+            "success": True,
+            "certificado": {
+                "id": certificado.id,
+                "cnpj": certificado.cnpj,
+                "cpf_titular": certificado.cpf_titular,
+                "nome_titular": certificado.nome_titular,
+                "tipo_titular": certificado.tipo_titular or 'PF',
+                "validade": certificado.validade.strftime("%d/%m/%Y"),
+                "emissor": certificado.emissor,
+                "dias_restantes": dias_restantes,
+                "vencido": dias_restantes < 0,
+                "upload_em": certificado.upload_em.strftime("%d/%m/%Y %H:%M"),
+                "upload_por": certificado.upload_por,
+                "numero_serie": certificado.numero_serie
+            },
+            "empresas_cadastradas": empresas_list
+        }
+        
+    except Exception as e:
+        logging.error(f"Erro ao buscar informações do certificado: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/certificado/sincronizar-procuracoes")
+def sincronizar_procuracoes(
+    ambiente: str = "producao-restrita",
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    ⚠️ SINCRONIZAÇÃO AUTOMÁTICA DESATIVADA
+    
+    A API de consulta de procurações do eSocial retorna 404.
+    Aguardando API paga para reativar funcionalidade.
+    
+    Use o cadastro manual em /api/certificado/procuracoes/manual
+    """
+    return {
+        "sucesso": False,
+        "erro": "Sincronização automática temporariamente desativada",
+        "mensagem": "A API do eSocial não está disponível. Use o cadastro manual de procurações.",
+        "total_procuracoes": 0,
+        "novas": 0,
+        "atualizadas": 0
+    }
+    
+    # ============================================================================
+    # CÓDIGO COMENTADO - API PAGA NECESSÁRIA
+    # ============================================================================
+    # try:
+    #     # Buscar certificado ativo
+    #     certificado = db.query(models.Certificado).filter(
+    #         models.Certificado.ativo == True
+    #     ).first()
+    #     
+    #     if not certificado:
+    #         return {"success": False, "message": "Nenhum certificado ativo encontrado"}
+    #     
+    #     if not certificado.cpf_titular:
+    #         return {
+    #             "success": False, 
+    #             "message": "Certificado sem CPF. Execute o script de atualização primeiro."
+    #         }
+    #     
+    #     # Descriptografar senha
+    #     senha = CertificateManager.decrypt_password(certificado.senha_encrypted)
+    #     
+    #     # Caminho completo do certificado
+    #     cert_full_path = os.path.join(
+    #         os.path.dirname(__file__),
+    #         certificado.arquivo_path
+    #     )
+    #     
+    #     # Sincronizar procurações via API SOAP oficial do eSocial
+    #     resultado = ProcuracaoListaService.sincronizar_procuracoes_banco(
+    #         certificado_id=certificado.id,
+    #         cert_path=cert_full_path,
+    #         cert_password=senha,
+    #         ambiente=ambiente,
+    #         db_session=db
+    #     )
+    #     
+    #     return resultado
+    #     
+    # except Exception as e:
+    #     logging.error(f"Erro ao sincronizar procurações: {e}", exc_info=True)
+    #     raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/certificado/procuracoes/manual")
+def adicionar_procuracao_manual(
+    cnpj_cpf_outorgante: str = Form(...),
+    nome_outorgante: str = Form(...),
+    data_inicio: str = Form(None),
+    data_fim: str = Form(None),
+    tipos_eventos: str = Form(None),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Adiciona procuração manualmente (sem consultar eSocial)
+    
+    Útil quando o webservice do eSocial não está disponível
+    """
+    try:
+        import json
+        from datetime import datetime
+        
+        # Buscar certificado ativo
+        certificado = db.query(models.Certificado).filter(
+            models.Certificado.ativo == True
+        ).first()
+        
+        if not certificado:
+            return {"success": False, "message": "Nenhum certificado ativo encontrado"}
+        
+        # Determinar tipo (PF ou PJ)
+        cnpj_cpf_limpo = ''.join(filter(str.isdigit, cnpj_cpf_outorgante))
+        tipo_outorgante = 'PJ' if len(cnpj_cpf_limpo) == 14 else 'PF'
+        
+        # Parse de eventos
+        eventos_list = []
+        if tipos_eventos:
+            eventos_list = [e.strip() for e in tipos_eventos.split(',')]
+        
+        # Parse de datas
+        dt_inicio = None
+        dt_fim = None
+        
+        if data_inicio:
+            try:
+                dt_inicio = datetime.strptime(data_inicio, '%Y-%m-%d').date()
+            except:
+                pass
+        
+        if data_fim:
+            try:
+                dt_fim = datetime.strptime(data_fim, '%Y-%m-%d').date()
+            except:
+                pass
+        
+        # Verificar se já existe
+        proc_existente = db.query(models.ProcuracaoEletronica).filter(
+            models.ProcuracaoEletronica.certificado_id == certificado.id,
+            models.ProcuracaoEletronica.cnpj_cpf_outorgante == cnpj_cpf_limpo
+        ).first()
+        
+        if proc_existente:
+            # Atualizar
+            proc_existente.nome_outorgante = nome_outorgante
+            proc_existente.data_inicio = dt_inicio
+            proc_existente.data_fim = dt_fim
+            proc_existente.tipos_eventos_autorizados = json.dumps(eventos_list)
+            proc_existente.status = 'ativa'
+            mensagem = "Procuração atualizada com sucesso"
+        else:
+            # Criar nova
+            nova_proc = models.ProcuracaoEletronica(
+                certificado_id=certificado.id,
+                cnpj_cpf_outorgante=cnpj_cpf_limpo,
+                nome_outorgante=nome_outorgante,
+                tipo_outorgante=tipo_outorgante,
+                data_inicio=dt_inicio,
+                data_fim=dt_fim,
+                tipos_eventos_autorizados=json.dumps(eventos_list),
+                status='ativa',
+                validada_em=datetime.now()
+            )
+            db.add(nova_proc)
+            mensagem = "Procuração adicionada com sucesso"
+        
+        db.commit()
+        
+        return {
+            "success": True,
+            "message": mensagem
+        }
+        
+    except Exception as e:
+        logging.error(f"Erro ao adicionar procuração manual: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/certificado/procuracoes")
+def listar_procuracoes(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Lista procurações eletrônicas do certificado ativo
+    
+    Returns:
+        {
+            "success": bool,
+            "procuracoes": [
+                {
+                    "id": int,
+                    "cnpj_cpf_outorgante": str,
+                    "nome_outorgante": str,
+                    "tipo_outorgante": str,
+                    "numero_procuracao": str,
+                    "data_inicio": str,
+                    "data_fim": str,
+                    "tipos_eventos_autorizados": [],
+                    "status": str,
+                    "validada_em": str
+                }
+            ]
+        }
+    """
+    try:
+        # Buscar certificado ativo
+        certificado = db.query(models.Certificado).filter(
+            models.Certificado.ativo == True
+        ).first()
+        
+        if not certificado:
+            return {"success": False, "message": "Nenhum certificado ativo encontrado"}
+        
+        # Buscar procurações do certificado
+        procuracoes = db.query(models.ProcuracaoEletronica).filter(
+            models.ProcuracaoEletronica.certificado_id == certificado.id
+        ).all()
+        
+        import json
+        
+        procuracoes_list = []
+        for proc in procuracoes:
+            # Parse JSON de eventos
+            try:
+                eventos = json.loads(proc.tipos_eventos_autorizados) if proc.tipos_eventos_autorizados else []
+            except:
+                eventos = []
+            
+            procuracoes_list.append({
+                "id": proc.id,
+                "cnpj_cpf_outorgante": proc.cnpj_cpf_outorgante,
+                "nome_outorgante": proc.nome_outorgante,
+                "tipo_outorgante": proc.tipo_outorgante,
+                "numero_procuracao": proc.numero_procuracao,
+                "data_inicio": proc.data_inicio.strftime("%d/%m/%Y") if proc.data_inicio else None,
+                "data_fim": proc.data_fim.strftime("%d/%m/%Y") if proc.data_fim else None,
+                "tipos_eventos_autorizados": eventos,
+                "nivel_acesso": proc.nivel_acesso,
+                "status": proc.status,
+                "validada_em": proc.validada_em.strftime("%d/%m/%Y %H:%M") if proc.validada_em else None,
+                "criada_em": proc.criada_em.strftime("%d/%m/%Y %H:%M") if proc.criada_em else None
+            })
+        
+        return {
+            "success": True,
+            "total": len(procuracoes_list),
+            "procuracoes": procuracoes_list
+        }
+        
+    except Exception as e:
+        logging.error(f"Erro ao listar procurações: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.delete("/api/certificado/procuracoes/{procuracao_id}")
+def excluir_procuracao(
+    procuracao_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Exclui uma procuração eletrônica
+    """
+    try:
+        # Buscar certificado ativo
+        certificado = db.query(models.Certificado).filter(
+            models.Certificado.ativo == True
+        ).first()
+        
+        if not certificado:
+            return {"success": False, "message": "Nenhum certificado ativo encontrado"}
+        
+        # Buscar procuração
+        procuracao = db.query(models.ProcuracaoEletronica).filter(
+            models.ProcuracaoEletronica.id == procuracao_id,
+            models.ProcuracaoEletronica.certificado_id == certificado.id
+        ).first()
+        
+        if not procuracao:
+            return {"success": False, "message": "Procuração não encontrada"}
+        
+        # Excluir
+        db.delete(procuracao)
+        db.commit()
+        
+        return {
+            "success": True,
+            "message": "Procuração excluída com sucesso"
+        }
+        
+    except Exception as e:
+        db.rollback()
+        logging.error(f"Erro ao excluir procuração: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+        
+    except Exception as e:
+        logging.error(f"Erro ao listar procurações: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 

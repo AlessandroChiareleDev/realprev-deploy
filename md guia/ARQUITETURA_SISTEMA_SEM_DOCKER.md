@@ -345,11 +345,11 @@ DEBUG=true
 
 ```powershell
 # Terminal 1 - Backend
-cd C:\Users\NITRO\Documents\GitHub\Projeto\python-backend
+cd C:\Dev\Projeto\python-backend
 .\venv\Scripts\python.exe -m uvicorn main:app --host 0.0.0.0 --port 8001 --reload
 
 # Terminal 2 - Frontend
-cd C:\Users\NITRO\Documents\GitHub\Projeto\frontend
+cd C:\Dev\Projeto\frontend
 & "C:\Program Files\nodejs\npm.cmd" start
 ```
 
@@ -392,14 +392,14 @@ Write-Host "✅ MongoDB rodando" -ForegroundColor Green
 # Iniciar Backend
 Write-Host "⏳ Iniciando Backend FastAPI..." -ForegroundColor Yellow
 Start-Process powershell -ArgumentList "-NoExit", "-Command", `
-    "cd 'C:\Users\NITRO\Documents\GitHub\Projeto\python-backend'; .\venv\Scripts\python.exe -m uvicorn main:app --host 0.0.0.0 --port 8001 --reload"
+    "cd 'C:\Dev\Projeto\python-backend'; .\venv\Scripts\python.exe -m uvicorn main:app --host 0.0.0.0 --port 8001 --reload"
 
 Start-Sleep -Seconds 3
 
 # Iniciar Frontend
 Write-Host "⏳ Iniciando Frontend React..." -ForegroundColor Yellow
 Start-Process powershell -ArgumentList "-NoExit", "-Command", `
-    "cd 'C:\Users\NITRO\Documents\GitHub\Projeto\frontend'; & 'C:\Program Files\nodejs\npm.cmd' start"
+    "cd 'C:\Dev\Projeto\frontend'; & 'C:\Program Files\nodejs\npm.cmd' start"
 
 Write-Host ""
 Write-Host "🎉 Sistema eSocial iniciado!" -ForegroundColor Green
@@ -529,7 +529,7 @@ netstat -an | findstr 27017
 
 ```powershell
 # Verificar .env
-Get-Content "C:\Users\NITRO\Documents\GitHub\Projeto\python-backend\.env"
+Get-Content "C:\Dev\Projeto\python-backend\.env"
 
 # Testar conexão
 & "C:\Users\NITRO\AppData\Local\Programs\mongosh\mongosh.exe" --eval "db.adminCommand('ping')"

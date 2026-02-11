@@ -67,7 +67,7 @@ Login → Buscar no MongoDB → Se não encontrar → Buscar no SQLite (fallback
 
 ```powershell
 # Na raiz do projeto
-cd C:\Users\marco\OneDrive\Documentos\GitHub\Projeto
+cd C:\Dev\Projeto
 docker-compose up -d mongodb
 ```
 

@@ -287,16 +287,16 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
             # Código receita INSS
             # Prioridade:
             # 1. Entidade sem fins lucrativos (CNAE 9700-5/00) → 108253
-            # 2. NÃO optante Simples + NÃO MEI → 108201
+            # 2. NÃO optante Simples + NÃO MEI → 108251
             # 3. Optante Simples + CNAE Especial (411-813) → 108251
-            # 4. Optante Simples + CNAE Regular → 108201
-            # 5. Padrão → 108201
+            # 4. Optante Simples + CNAE Regular → 108251
+            # 5. Padrão → 108251
             if is_entidade_sem_fins_lucrativos:
                 cod_receita_inss = '108253'
                 logging.info(f"   📝 Código Receita INSS (Entidade sem fins lucrativos CNAE 9700-5/00): {cod_receita_inss}")
             elif optante_simples is False and optante_mei is False:
-                info_cr_contrib_inss = next((c for c in calc_trib_period.infoCRContrib if c.tpCR == "108201"), None)
-                cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss and info_cr_contrib_inss.descrRec else '108201'
+                info_cr_contrib_inss = next((c for c in calc_trib_period.infoCRContrib if c.tpCR == "108251"), None)
+                cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss and info_cr_contrib_inss.descrRec else '108251'
                 logging.info(f"   📝 Código Receita INSS (NÃO Optante - via SERPRO): {cod_receita_inss}")
             elif optante_simples is True and is_cnae_especial_simples:
                 cod_receita_inss = '108251'
@@ -305,8 +305,8 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
                 logging.info(f"   CNAE {cnae_3_digitos} está na lista de CNAEs especiais para Simples Nacional")
                 logging.info(f"   📝 Código Receita INSS (Optante Simples + CNAE Especial): {cod_receita_inss}")
             else:
-                info_cr_contrib_inss = next((c for c in calc_trib_period.infoCRContrib if c.tpCR == "108201"), None)
-                cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss and info_cr_contrib_inss.descrRec else '108201'
+                info_cr_contrib_inss = next((c for c in calc_trib_period.infoCRContrib if c.tpCR == "108251"), None)
+                cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss and info_cr_contrib_inss.descrRec else '108251'
                 logging.info(f"   📝 Código Receita INSS (padrão): {cod_receita_inss}")
         
             result = {
@@ -901,16 +901,16 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
             elif optante_simples is False and optante_mei_check is False:
                 info_cr_contrib_inss = db.query(models.InfoCRContrib).filter(
                     models.InfoCRContrib.calc_trib_id == calc_trib_period.id,
-                    models.InfoCRContrib.tpCR == 108201
+                    models.InfoCRContrib.tpCR == 108251
                 ).first()
-                cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss and info_cr_contrib_inss.descrRec else '108201'
+                cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss and info_cr_contrib_inss.descrRec else '108251'
                 logging.info(f"[PERIOD-LOOP] >> Código Receita INSS (NÃO Optante - via SERPRO): {cod_receita_inss}")
             else:
                 info_cr_contrib_inss = db.query(models.InfoCRContrib).filter(
                     models.InfoCRContrib.calc_trib_id == calc_trib_period.id,
-                    models.InfoCRContrib.tpCR == 108201
+                    models.InfoCRContrib.tpCR == 108251
                 ).first()
-                cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss and info_cr_contrib_inss.descrRec else '108201'
+                cod_receita_inss = info_cr_contrib_inss.descrRec if info_cr_contrib_inss and info_cr_contrib_inss.descrRec else '108251'
                 logging.info(f"[PERIOD-LOOP] >> Código Receita INSS (padrão): {cod_receita_inss}")
         
             result = models.ResultCalc(

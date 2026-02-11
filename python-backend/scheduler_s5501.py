@@ -2,6 +2,10 @@
 Scheduler automático para baixar retornos S-5501 pendentes
 Executa em segundo plano a cada 15 minutos
 """
+
+# CONTROLE DO SCHEDULER - Altere para False para pausar durante testes
+SCHEDULER_ENABLED = True  # ✅ REATIVADO em 03/02/2026
+
 from apscheduler.schedulers.background import BackgroundScheduler
 from datetime import datetime
 import logging
@@ -175,11 +179,16 @@ def verificar_e_baixar_s5501_pendentes():
                     xml_path = f"Repositorio_XML/{xml_files[-1]}"
                     logger.info(f"📄 XML encontrado: {xml_files[-1]}")
                 
+                # Construir caminho do certificado baseado no diretório do script
+                import ntpath
+                cert_filename = ntpath.basename(certificado.arquivo_path)
+                cert_full_path = os.path.join(os.path.dirname(__file__), "certificados", cert_filename)
+                
                 # Consultar e baixar S-5501
                 resultado = client.consultar_e_baixar_s5501(
                     protocolo=record.protocolo,
                     xml_original_path=xml_path,
-                    cert_path=certificado.arquivo_path,
+                    cert_path=cert_full_path,
                     cert_password=senha_certificado,
                     tp_insc_empregador='1',
                     nr_insc_empregador=empregador.nrinsc
@@ -417,6 +426,11 @@ scheduler = None
 def iniciar_scheduler():
     """Inicia o scheduler em segundo plano"""
     global scheduler
+    
+    # Verificar se está habilitado
+    if not SCHEDULER_ENABLED:
+        logger.warning("⚠️  Scheduler S-5501 DESABILITADO (SCHEDULER_ENABLED = False)")
+        return
     
     if scheduler is not None:
         logger.warning("⚠️  Scheduler já está rodando")

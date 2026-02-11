@@ -96,13 +96,13 @@ mongod --version    # Esperado: db version v7.x.x (após instalar)
 #### 1.1 Backup do MongoDB (dados do Docker)
 ```powershell
 # Criar pasta de backup
-mkdir C:\Users\NITRO\Documents\GitHub\Projeto\backups\mongodb_backup
+mkdir C:\Dev\Projeto\backups\mongodb_backup
 
 # Exportar dados do container MongoDB
 docker exec realizandoprev-mongodb mongodump --out /backup
 
 # Copiar para máquina local
-docker cp realizandoprev-mongodb:/backup C:\Users\NITRO\Documents\GitHub\Projeto\backups\mongodb_backup
+docker cp realizandoprev-mongodb:/backup C:\Dev\Projeto\backups\mongodb_backup
 ```
 
 #### 1.2 Backup do SQLite (já está local, mas fazer cópia)
@@ -160,7 +160,7 @@ Se não quiser instalar localmente:
 
 ```powershell
 # Restaurar backup no MongoDB local
-mongorestore C:\Users\NITRO\Documents\GitHub\Projeto\backups\mongodb_backup\backup
+mongorestore C:\Dev\Projeto\backups\mongodb_backup\backup
 
 # Verificar dados
 mongosh esocial_system --eval "db.s2500_drafts.countDocuments({})"
@@ -216,7 +216,7 @@ O arquivo já usa `os.environ.get('MONGODB_URL', 'mongodb://localhost:27017')`, 
 
 #### 4.4 Testar Backend
 ```powershell
-cd C:\Users\NITRO\Documents\GitHub\Projeto\python-backend
+cd C:\Dev\Projeto\python-backend
 .\venv\Scripts\Activate.ps1
 
 # Rodar backend
@@ -231,7 +231,7 @@ Acessar: http://localhost:8001/docs (Swagger)
 
 #### 5.1 Instalar dependências
 ```powershell
-cd C:\Users\NITRO\Documents\GitHub\Projeto\frontend
+cd C:\Dev\Projeto\frontend
 
 # Limpar cache (opcional)
 Remove-Item -Recurse -Force node_modules -ErrorAction SilentlyContinue
@@ -247,7 +247,7 @@ O frontend já usa `process.env.REACT_APP_API_URL || 'http://localhost:8001'`, e
 
 #### 5.3 Testar Frontend
 ```powershell
-cd C:\Users\NITRO\Documents\GitHub\Projeto\frontend
+cd C:\Dev\Projeto\frontend
 npm start
 ```
 
@@ -331,7 +331,7 @@ Write-Host "✅ Ambiente de desenvolvimento parado!" -ForegroundColor Green
 ### FASE 7: PARAR E LIMPAR DOCKER (3 min)
 
 ```powershell
-cd C:\Users\NITRO\Documents\GitHub\Projeto
+cd C:\Dev\Projeto
 
 # Parar containers
 docker-compose down
@@ -364,7 +364,7 @@ docker ps
 
 #### 8.2 Rodar Testes E2E
 ```powershell
-cd C:\Users\NITRO\Documents\GitHub\Projeto\e2e-tests
+cd C:\Dev\Projeto\e2e-tests
 npx playwright test --reporter=list
 ```
 

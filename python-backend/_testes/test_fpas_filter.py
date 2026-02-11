@@ -1,7 +1,7 @@
 """Teste do filtro FPAS com coop, ccp, agro"""
 import sqlite3
 
-conn = sqlite3.connect('c:/Users/marco/OneDrive/Documentos/GitHub/Projeto/python-backend/s2501.db')
+conn = sqlite3.connect('c:/Dev/Projeto/python-backend/s2501.db')
 cursor = conn.cursor()
 
 # Verificar todos os valores distintos de tipo_contribuicao

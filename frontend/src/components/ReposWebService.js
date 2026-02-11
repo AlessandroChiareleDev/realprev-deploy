@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import '../App.css';
 import logger from '../utils/logger';
+import AssinanteSelector from './AssinanteSelector';
 
 // Função para validar CPF
 const validateCPF = (cpf) => {
@@ -118,6 +119,7 @@ const ReposWebService = () => {
     const [xmlFormData, setXmlFormData] = useState({ cpfTrab: '', processo: '' });
     const [availableWorkers, setAvailableWorkers] = useState([]);
     const [availableProcesses, setAvailableProcesses] = useState([]);
+    const [assinanteDataS2501, setAssinanteDataS2501] = useState(null);
     const [showS3500Modal, setShowS3500Modal] = useState(false);
     const [s3500FormData, setS3500FormData] = useState({
         tp_evento: 'S-2501',
@@ -607,6 +609,13 @@ const ReposWebService = () => {
 
     const handleXmlSubmit = async (e) => {
         e.preventDefault();
+        
+        // Validar seleção do assinante
+        if (!assinanteDataS2501) {
+            alert('⚠️ Por favor, selecione quem assinará o evento (Titular ou Procuração).');
+            return;
+        }
+        
         setLoading(true);
         
         try {
@@ -824,65 +833,92 @@ const ReposWebService = () => {
             logger.log('');
             
             // ❌ STATUS QUE BLOQUEIAM GERAÇÃO DO S-2501:
-            // sent     = Enviado ao eSocial (aguardando retorno)
-            // rejected = Rejeitado pelo eSocial  
-            // error    = Erro no processamento
-            const statusBloqueados = ['sent', 'rejected', 'error'];
-            const isBlocked = statusBloqueados.includes(status);
+            // NÃO É "PS" (Processado com Sucesso) E NÃO É "RS" (Retificado com Sucesso)
+            // Mapeamento de status MongoDB → eSocial:
+            // processed = PS (Processado com Sucesso)
+            // Outros status bloqueiam: sent, rejected, error, draft, generated, signed
             
-            logger.log('❓ Status bloqueado?', isBlocked);
-            logger.log('  - Status === "sent"?', status === 'sent');
-            logger.log('  - Status === "rejected"?', status === 'rejected');
-            logger.log('  - Status === "error"?', status === 'error');
-            logger.log('  - includes() result:', statusBloqueados.includes(status));
+            const statusPermitidos = ['processed']; // Apenas "processed" = PS ou RS no eSocial
+            const isStatusValido = statusPermitidos.includes(status);
+            
+            logger.log('❓ Status válido para gerar S-2501?', isStatusValido);
+            logger.log('  - Status === "processed" (PS/RS)?', status === 'processed');
+            logger.log('  - includes() result:', statusPermitidos.includes(status));
             logger.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
             logger.log('');
             
-            if (isBlocked) {
+            if (!isStatusValido) {
                 logger.log('');
-                logger.log('❌❌❌ STATUS BLOQUEADO! REDIRECIONANDO... ❌❌❌');
+                logger.log('❌❌❌ STATUS DIFERENTE DE PS/RS! REDIRECIONANDO... ❌❌❌');
                 logger.log('');
                 
                 const draftId = latestS2500.id || latestS2500._id;
-                const companyId = latestS2500.companyId || latestS2500.company_id;
+                
+                // Verificar se já preencheu o formulário S-2501 antes
+                // Se sessionStorage tem flag, redireciona para aba WebService
+                // Se não, redireciona para Step 8 do S-2500
+                const s2501JaPreenchido = sessionStorage.getItem(`s2501_preenchido_${cpfLimpo}_${processoLimpo}`);
+                
+                if (s2501JaPreenchido) {
+                    logger.log('✅ S-2501 já foi preenchido anteriormente. Aguardando apenas status PS/RS do S-2500.');
+                    
+                    alert(
+                        '⏳ S-2500 AINDA NÃO PROCESSADO COM SUCESSO\n\n' +
+                        `Status atual: ${status.toUpperCase()}\n` +
+                        'Status necessário: PS (Processado com Sucesso) ou RS (Retificado com Sucesso)\n\n' +
+                        'O formulário S-2501 já foi preenchido anteriormente.\n' +
+                        'Aguarde o processamento do S-2500 ou verifique/corrija o evento.\n\n' +
+                        'Consulte o status no Repositório WebService S-2500.\n\n' +
+                        'Quando o status for PS ou RS, retorne aqui para gerar o XML S-2501.'
+                    );
+                    
+                    setShowXmlModal(false);
+                    setLoading(false);
+                    return;
+                }
+                
+                // Primeira vez: redirecionar para Step 8 do S-2500
+                const companyId = latestS2500.companyId || latestS2500.company_id || 'default';
                 const employeeId = latestS2500.employeeId || latestS2500.employee_id;
                 
-                // Construir URL correta do Wizard
-                const wizardUrl = `/wizard-s2500/company/${companyId}/employee/${employeeId}/draft/${draftId}`;
+                logger.log('🔍 DEBUG - Dados para redirecionamento:');
+                logger.log('  companyId:', companyId);
+                logger.log('  employeeId:', employeeId);
+                logger.log('  draftId:', draftId);
+                logger.log('  latestS2500.company_id:', latestS2500.company_id);
+                logger.log('  latestS2500.employee_id:', latestS2500.employee_id);
                 
-                logger.log(`🔄 Redirecionando para ${wizardUrl} (S-2500 com status bloqueado: ${status})...`);
+                const wizardUrl = `/wizard-s2500/company/${companyId}/employee/${employeeId}/draft/${draftId}#step8`;
                 
-                // Mensagens personalizadas por tipo de status
+                logger.log(`🔄 Redirecionando para ${wizardUrl} (S-2500 status: ${status})...`);
+                
                 let mensagemErro = '';
                 
                 if (status === 'sent') {
                     mensagemErro = 
                         '⏳ S-2500 AGUARDANDO RETORNO DO eSocial\n\n' +
-                        'O evento S-2500 foi enviado mas ainda não foi processado pelo eSocial.\n\n' +
-                        'Aguarde o processamento e retorno do eSocial antes de gerar o S-2501.\n\n' +
-                        '💡 Dica: O sistema consulta automaticamente os retornos. ' +
-                        'Aguarde alguns minutos e tente novamente.\n\n' +
-                        'Você será redirecionado para o Wizard S-2500.';
+                        'O S-2500 foi enviado mas ainda não foi processado.\n\n' +
+                        'Status necessário: PS ou RS\n\n' +
+                        'Aguarde o processamento e verifique o status no Step 8.\n\n' +
+                        'Você será redirecionado para o Step 8 do S-2500.';
                 } else if (status === 'rejected') {
                     mensagemErro = 
                         '❌ S-2500 REJEITADO PELO eSocial\n\n' +
-                        'O evento S-2500 foi rejeitado e contém erros que precisam ser corrigidos.\n\n' +
-                        '📝 Verifique as ocorrências no Repositório WebService do S-2500.\n\n' +
-                        'Corrija os erros e reenvie o S-2500 antes de gerar o S-2501.\n\n' +
-                        'Você será redirecionado para o Wizard S-2500.';
-                } else if (status === 'error') {
-                    mensagemErro = 
-                        '❌ S-2500 COM ERRO DE PROCESSAMENTO\n\n' +
-                        'Ocorreu um erro durante o processamento do S-2500.\n\n' +
-                        '📝 Verifique os detalhes do erro no Repositório WebService.\n\n' +
-                        'Corrija o problema e reenvie o S-2500 antes de gerar o S-2501.\n\n' +
-                        'Você será redirecionado para o Wizard S-2500.';
+                        'O S-2500 foi rejeitado e precisa ser corrigido.\n\n' +
+                        'Você será redirecionado para o Step 8 para:\n' +
+                        '1. Verificar as ocorrências\n' +
+                        '2. Corrigir os dados\n' +
+                        '3. Salvar e reenviar\n\n' +
+                        'Após o reenvio bem-sucedido (status PS/RS),\n' +
+                        'você será redirecionado automaticamente para gerar o S-2501.';
                 } else {
                     mensagemErro = 
-                        `⚠️ S-2500 COM STATUS BLOQUEADO (${status})\n\n` +
-                        'O evento S-2500 não está em condições de gerar o S-2501.\n\n' +
-                        'Verifique o status no Repositório WebService e aguarde o processamento.\n\n' +
-                        'Você será redirecionado para o Wizard S-2500.';
+                        `⚠️ S-2500 NÃO ESTÁ COM STATUS PS OU RS\n\n` +
+                        `Status atual: ${status.toUpperCase()}\n` +
+                        `Status necessário: PS ou RS\n\n` +
+                        'Você será redirecionado para o Step 8 do S-2500.\n\n' +
+                        'Verifique o status, corrija se necessário, e reenvie.\n' +
+                        'Após status PS/RS, volte para gerar o S-2501.';
                 }
                 
                 alert(mensagemErro);
@@ -905,6 +941,8 @@ const ReposWebService = () => {
             const formDataToSend = new FormData();
             formDataToSend.append('cpf_trab', cpfLimpo);
             formDataToSend.append('processo', processoComTipo); // Usar processo COM formatação (sem "Tipo: X")
+            formDataToSend.append('tpInsc', assinanteDataS2501.tpInsc);
+            formDataToSend.append('nrInsc', assinanteDataS2501.nrInsc);
 
             const response = await axios.post('http://localhost:8001/api/esocial/s2501/generate', formDataToSend, {
                 headers: { 
@@ -2294,42 +2332,26 @@ const ReposWebService = () => {
 
             {/* Modal de Gerar XML */}
             {showXmlModal && (
-                <div style={{
-                    position: 'fixed',
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    backgroundColor: 'rgba(0,0,0,0.5)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    zIndex: 1000
-                }}>
-                    <div style={{
-                        backgroundColor: 'white',
-                        padding: '30px',
-                        borderRadius: '12px',
-                        maxWidth: '500px',
-                        width: '90%',
-                        boxShadow: '0 4px 20px rgba(0,0,0,0.15)'
-                    }}
-                    onClick={(e) => e.stopPropagation()}
-                    >
-                        <h3 style={{ 
-                            marginTop: 0,
-                            marginBottom: '10px',
-                            color: '#2196F3',
-                            fontSize: '20px',
-                            borderBottom: '2px solid #2196F3',
-                            paddingBottom: '10px'
-                        }}>
-                            📄 Gerar XML S-2501
-                        </h3>
-                        <p style={{ color: '#666', fontSize: '14px', marginBottom: '20px' }}>
-                            Selecione o trabalhador (CPF) para carregar automaticamente seus processos.
-                        </p>
-                        <form onSubmit={handleXmlSubmit}>
+                <div className="repos-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setShowXmlModal(false); }}>
+                    <div className="repos-modal wide xml-modal">
+                        <div className="repos-modal-header">
+                            <div className="repos-modal-header-left">
+                                <div className="repos-modal-icon">📄</div>
+                                <h2 className="repos-modal-title">Gerar XML S-2501</h2>
+                            </div>
+                            <button className="repos-modal-close" onClick={() => setShowXmlModal(false)}>✖</button>
+                        </div>
+                        <div className="repos-modal-body" style={{ overflowY: 'auto', overflowX: 'auto' }}>
+                            <p className="repos-modal-description">
+                                Selecione o trabalhador (CPF) para carregar automaticamente seus processos.
+                            </p>
+                            <form onSubmit={handleXmlSubmit}>
+                            {/* AssinanteSelector - quem assina o evento */}
+                            <AssinanteSelector 
+                                onChange={setAssinanteDataS2501}
+                                value={assinanteDataS2501}
+                            />
+                            
                             {/* Campo de busca de CPF com autocomplete */}
                             <div style={{ marginBottom: '15px', position: 'relative' }}>
                                 <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
@@ -2448,26 +2470,27 @@ const ReposWebService = () => {
                                     <li>Se houver apenas um processo, será selecionado automaticamente</li>
                                 </ul>
                             </div>
-
-                            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
-                                <button
-                                    type="button"
-                                    onClick={() => setShowXmlModal(false)}
-                                    className="gradient-button delete-button"
-                                    disabled={loading}
-                                >
-                                    Cancelar
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="gradient-button"
-                                    style={{ background: 'linear-gradient(135deg, #2196F3 0%, #1976D2 100%)' }}
-                                    disabled={loading}
-                                >
-                                    {loading ? 'Gerando...' : '📄 Gerar XML'}
-                                </button>
-                            </div>
-                        </form>
+                            
+                                <div className="repos-modal-footer">
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowXmlModal(false)}
+                                        className="gradient-button delete-button"
+                                        disabled={loading}
+                                    >
+                                        Cancelar
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        className="gradient-button"
+                                        style={{ background: 'linear-gradient(135deg, #2196F3 0%, #1976D2 100%)' }}
+                                        disabled={loading}
+                                    >
+                                        {loading ? 'Gerando...' : '📄 Gerar XML'}
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
                     </div>
                 </div>
             )}

@@ -1489,7 +1489,8 @@ function MainForm({
     initialData = null, 
     fromS2500DraftId = null, 
     s2500ProcessNumber = null,
-    readOnlyFields = [] 
+    readOnlyFields = [],
+    initialTab = 'empregador'
 }) {
     const decodeJwtRole = () => {
         try {
@@ -1633,7 +1634,13 @@ function MainForm({
     const [message, setMessage] = useState('');
 
     // Tabs navigation state
-    const [activeTab, setActiveTab] = useState('empregador');
+    // Normalizar tab inicial: aceitar 'webservice' ou 'repos' (ambos mapeiam para 'repos')
+    const normalizedInitialTab = initialTab === 'webservice' ? 'repos' : initialTab;
+    const [activeTab, setActiveTab] = useState(normalizedInitialTab);
+    console.log('📑 MainForm - Aba inicial recebida:', initialTab);
+    console.log('📑 MainForm - Aba normalizada:', normalizedInitialTab);
+    console.log('📑 MainForm - activeTab state:', activeTab);
+    
     const tabs = [
         { key: 'empregador', label: 'Empregador' },
         { key: 'processo', label: 'Processo' },
@@ -1718,10 +1725,8 @@ function MainForm({
                 return merged;
             });
             
-            // Se tem dados de calculoTributos, ir direto para a aba
-            if (initialData.calculoTributos && initialData.calculoTributos.length > 0) {
-                setActiveTab('calculos');
-            }
+            // NÃO trocar de aba automaticamente - respeitar initialTab
+            // (Removido: setActiveTab('calculos') que sobrescrevia o initialTab)
             
             logger.log('✅ S-2501: Dados carregados do S-2500 com sucesso');
         }
@@ -1789,6 +1794,11 @@ function MainForm({
         try { localStorage.setItem('rbac_strict', JSON.stringify(rbacStrict)); } catch {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+
+    // 🔍 DEBUG: Monitor formData.calculoTributos changes
+    useEffect(() => {
+        console.log('🔄 MONITOR: formData.calculoTributos mudou:', JSON.stringify(formData.calculoTributos, null, 2));
+    }, [formData.calculoTributos]);
 
     useEffect(() => {
         // Scroll to top smoothly when switching tabs
@@ -3220,6 +3230,8 @@ function MainForm({
     };
 
     const formatDataForBackend = (data) => {
+        console.log('🔍 DEBUG formatDataForBackend: Recebendo data.calculoTributos:', JSON.stringify(data.calculoTributos, null, 2));
+        
         const unformatCurrency = (val) => {
             if (typeof val !== 'string' || val === '') return '';
             // If a comma is present, assume it's the decimal separator (pt-BR style)
@@ -3342,17 +3354,26 @@ function MainForm({
     };
 
     const handleSave = async () => {
+        console.log('🔴 BOTÃO SALVAR CLICADO!');
+        
         if (!perms.canSave) {
+            console.log('⚠️ Usuário sem permissão para salvar');
             setMessage('Ação não permitida para seu perfil.');
             return;
         }
         
+        console.log('✅ Permissões OK');
+        
         if (isSaving) {
+            console.log('⚠️ Já está salvando...');
             return;
         }
         
+        console.log('✅ Não está salvando ainda');
+        
         // Verificar erros de CPF/CNPJ antes de salvar
         if (hasValidationErrors()) {
+            console.log('⚠️ Tem erros de validação CPF/CNPJ');
             const errorMessages = Object.entries(cpfCnpjErrors)
                 .filter(([key, value]) => value !== '')
                 .map(([key, value]) => value)
@@ -3363,9 +3384,13 @@ function MainForm({
             return;
         }
         
+        console.log('✅ Sem erros de CPF/CNPJ');
+        
         setIsSaving(true);
         
         const isFormValid = validateForm();
+        
+        console.log('📋 Validação do formulário:', isFormValid);
         
         if (!isFormValid) {
             // Construir lista de campos com erro para exibir no alert
@@ -3452,6 +3477,8 @@ function MainForm({
         }
 
         try {
+            console.log('🚀 Iniciando preparação dos dados...');
+            
             // Atualizar formData com os valores dos estados de parcelamento e lançamento manual
             const updatedFormData = {
                 ...formData,
@@ -3463,8 +3490,12 @@ function MainForm({
                     manual_entry_mode: manualEntryMode || null
                 }
             };
+            
+            console.log('✅ FormData atualizado');
+            console.log('🔍 DEBUG: formData.calculoTributos ANTES de formatar:', JSON.stringify(formData.calculoTributos, null, 2));
 
             const unformattedFormData = formatDataForBackend(updatedFormData);
+            console.log('✅ Dados formatados para backend');
             logger.log('Dados formatados:', unformattedFormData);
 
             // transforma gilratAdjustments (obj) em array [{ ano, percentual }]
@@ -3487,6 +3518,10 @@ function MainForm({
             logger.log('Tipo de tpCR:', typeof dataToSend.infoCRIRRF?.tpCR, '- Valor:', dataToSend.infoCRIRRF?.tpCR, '(deve ser string)');
             logger.log('Headers:', getAuthHeaders());
             logger.log('Enviando requisição para: http://localhost:8001/evtcontproc/');
+            
+            console.log('🚀 PRESTES A FAZER axios.post...');
+            console.log('🔍 DEBUG: calculoTributos sendo enviados:', JSON.stringify(dataToSend.calculoTributos, null, 2));
+            console.log('🔍 DEBUG: Primeiro período infoCRContrib:', dataToSend.calculoTributos?.[0]?.infoCRContrib);
 
             const response = await axios.post('http://localhost:8001/evtcontproc/', dataToSend, { 
                 headers: getAuthHeaders(),
@@ -4046,7 +4081,9 @@ function MainForm({
                 setor: fpasOptions.setor,
                 // Adicionar dados do Simples Nacional/MEI consultados via SERPRO
                 optante_simples: simplesNacionalData?.optante_simples || false,
-                optante_mei: simplesNacionalData?.optante_mei || false
+                optante_mei: simplesNacionalData?.optante_mei || false,
+                nmRazao: simplesNacionalData?.razao_social || null,
+                nmEmpresa: simplesNacionalData?.razao_social || null
             };
             
             const payload = {
@@ -4073,7 +4110,78 @@ function MainForm({
                 setCalculationLogs(response.data.calculation_logs || []);
 
                 const formattedData = formatBackendData({ parcelamentos: response.data.parcelamentos });
-                setFormData(prev => ({ ...prev, parcelamentos: formattedData.parcelamentos }));
+                
+                console.log('🔍 DEBUG Preview: response.data.result_calcs:', JSON.stringify(response.data.result_calcs, null, 2));
+                
+                // 🔥 TRANSFORM backend result_calcs to CalcTribCreate schema
+                const calculosWithContrib = (response.data.result_calcs || []).map(calc => {
+                    // Convert periodo (YYYY-MM-DD) to perRef (MM/YYYY)
+                    const periodoDate = new Date(calc.periodo + 'T00:00:00');
+                    const month = String(periodoDate.getMonth() + 1).padStart(2, '0');
+                    const year = periodoDate.getFullYear();
+                    const perRef = `${month}/${year}`;
+                    
+                    // Build infoCRContrib array from individual contribution fields
+                    const infoCRContrib = [];
+                    
+                    // Helper to add contribution (ensures vrCR is string, adds required descrRec)
+                    const addContrib = (tpCRField, vrCRField) => {
+                        if (tpCRField && vrCRField) {
+                            infoCRContrib.push({
+                                tpCR: String(tpCRField),
+                                vrCR: String(vrCRField),
+                                descrRec: ""  // Campo obrigatório no backend (string vazia é aceita)
+                            });
+                        }
+                    };
+                    
+                    // INSS (usar TOTAL: mensal + 13º + décimo)
+                    addContrib(calc.codreceitainss, calc.insstotal);
+                    // GILRAT
+                    addContrib(calc.codreceitagilrat, calc.gilrat);
+                    // Contribuição Patronal
+                    addContrib(calc.contribpatrondecreceita, calc.contribpatronal);
+                    // Salário Educação
+                    addContrib(calc.saleducreceita, calc.saleduc);
+                    // INCRA
+                    addContrib(calc.incrareceita, calc.incra);
+                    // SEBRAE
+                    addContrib(calc.sebraireceita, calc.sebrae);
+                    // SEST
+                    addContrib(calc.sestreceita, calc.sest);
+                    // SENAT
+                    addContrib(calc.senatreceita, calc.senat);
+                    // SENAI (se existir)
+                    addContrib(calc.senaireceita, calc.senai);
+                    // SESI (se existir)
+                    addContrib(calc.sesireceita, calc.sesi);
+                    // SENAC (se existir)
+                    addContrib(calc.senacreceita, calc.senac);
+                    // SESC (se existir)
+                    addContrib(calc.sescreceita, calc.sesc);
+                    
+                    return {
+                        perRef: perRef,
+                        vrBcCpMensal: String(calc.basecal || '0.00'),
+                        vrinss: String(calc.insscal || '0.00'),
+                        vrBcCp13: String(calc.basecaldec || '0.00'),
+                        vrinss13: String(calc.inssdec || '0.00'),
+                        infoCRContrib: infoCRContrib
+                    };
+                });
+                
+                console.log('🔍 DEBUG Preview: calculosWithContrib criado:', JSON.stringify(calculosWithContrib, null, 2));
+                console.log('🔍 DEBUG Preview: ANTES setFormData - formData.calculoTributos:', formData.calculoTributos);
+                
+                setFormData(prev => {
+                    const updated = { 
+                        ...prev, 
+                        parcelamentos: formattedData.parcelamentos,
+                        calculoTributos: calculosWithContrib
+                    };
+                    console.log('🔍 DEBUG Preview: DEPOIS setFormData - calculoTributos:', updated.calculoTributos);
+                    return updated;
+                });
 
                 // Após o cálculo, foco vai para o botão "Próximo"
                 setTimeout(() => {

@@ -12,7 +12,7 @@ Write-Host "  MIGRAÇÃO: OneDrive → Pasta Local" -ForegroundColor Cyan
 Write-Host "═══════════════════════════════════════════════════════" -ForegroundColor Cyan
 Write-Host ""
 
-$ProjetoAtual = "C:\Users\marco\OneDrive\Documentos\GitHub\Projeto"
+$ProjetoAtual = "C:\Dev\Projeto"
 
 # Passo 1: Verificar se projeto existe
 if (-not (Test-Path $ProjetoAtual)) {

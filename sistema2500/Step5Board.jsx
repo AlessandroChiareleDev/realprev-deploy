@@ -529,19 +529,59 @@ const Step5Board = () => {
     return years.sort((a, b) => a - b);
   }, [availableMonths]);
 
-  // Auto-criar períodos quando repercussão é 1 (com tributação) e os meses mudam
+  // Auto-criar/ajustar períodos quando repercussão é 1 e os meses disponíveis mudam
   React.useEffect(() => {
-    if (formData.repercussaoProcesso === '1' && availableMonths.length > 0 && periodos.length === 0) {
-      const newPeriods = availableMonths.map(m => ({
-        perRef: m.perRef,
-        vrBcCp00: '',
-        vrBcCp13: '',
-        grauExp: '1',
-        infoFGTS: null
-      }));
-      setPeriodos(newPeriods);
+    if (formData.repercussaoProcesso === '1' && availableMonths.length > 0) {
+      // Mapear períodos existentes por perRef para preservar dados
+      const existingPeriodsMap = new Map();
+      periodos.forEach(p => {
+        existingPeriodsMap.set(p.perRef, p);
+      });
+
+      // Criar lista de períodos atualizada preservando dados existentes
+      const updatedPeriods = availableMonths.map(m => {
+        const existing = existingPeriodsMap.get(m.perRef);
+        if (existing) {
+          // Período já existe, preserva os dados
+          return existing;
+        } else {
+          // Novo período, cria vazio
+          return {
+            perRef: m.perRef,
+            vrBcCp00: '',
+            vrBcCp13: '',
+            grauExp: '1',
+            infoFGTS: null
+          };
+        }
+      });
+
+      setPeriodos(updatedPeriods);
+      
+      // Ajustar currentPeriodIndex se necessário
+      if (currentPeriodIndex >= updatedPeriods.length && updatedPeriods.length > 0) {
+        setCurrentPeriodIndex(updatedPeriods.length - 1);
+      }
     }
   }, [availableMonths, formData.repercussaoProcesso]);
+
+  // Sincronizar showFgtsMap com períodos que têm infoFGTS preenchido
+  React.useEffect(() => {
+    setShowFgtsMap(prevMap => {
+      const newMap = { ...prevMap };
+      let hasChanges = false;
+      
+      periodos.forEach(periodo => {
+        // Se o período tem infoFGTS mas não está marcado no map, marcar
+        if (periodo.infoFGTS && !newMap[periodo.perRef]) {
+          newMap[periodo.perRef] = true;
+          hasChanges = true;
+        }
+      });
+      
+      return hasChanges ? newMap : prevMap;
+    });
+  }, [periodos]);
 
   // Helpers para períodos
   const isMonthAvailable = (year, month) => {
@@ -639,14 +679,24 @@ const Step5Board = () => {
     const isCurrentlyShowing = showFgtsMap[perRef] || false;
     setShowFgtsMap(prev => ({ ...prev, [perRef]: !isCurrentlyShowing }));
     
-    // Se está ativando o FGTS e o período não tem infoFGTS, inicializa
-    if (!isCurrentlyShowing) {
-      const periodIndex = periodos.findIndex(p => p.perRef === perRef);
-      if (periodIndex >= 0 && !periodos[periodIndex].infoFGTS) {
+    const periodIndex = periodos.findIndex(p => p.perRef === perRef);
+    if (periodIndex >= 0) {
+      if (!isCurrentlyShowing) {
+        // Está ativando o FGTS - inicializa se não existe
+        if (!periodos[periodIndex].infoFGTS) {
+          setPeriodos(prev => prev.map((p, i) => 
+            i === periodIndex ? {
+              ...p,
+              infoFGTS: { vrBcFGTSProcTrab: '', vrBcFGTSSefip: '', vrBcFGTSDecAnt: '' }
+            } : p
+          ));
+        }
+      } else {
+        // Está desativando o FGTS - remove o infoFGTS
         setPeriodos(prev => prev.map((p, i) => 
           i === periodIndex ? {
             ...p,
-            infoFGTS: { vrBcFGTSProcTrab: '', vrBcFGTSSefip: '', vrBcFGTSDecAnt: '' }
+            infoFGTS: null
           } : p
         ));
       }

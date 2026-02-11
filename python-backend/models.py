@@ -13,6 +13,7 @@ from sqlalchemy import (
     PrimaryKeyConstraint, # Adicionado
     UniqueConstraint, # Adicionado
     Index, # Adicionado
+    ForeignKeyConstraint, # Adicionado
     Enum
 )
 from datetime import datetime
@@ -664,7 +665,7 @@ class Certificado(database.Base):
     """Armazena informações do certificado digital A1"""
     __tablename__ = "certificados"
     id = Column(Integer, primary_key=True, index=True)
-    cnpj = Column(String, index=True)  # CNPJ do empregador
+    cnpj = Column(String, index=True)  # CNPJ do empregador (se PJ titular)
     nome_titular = Column(String)  # Nome do titular do certificado
     arquivo_path = Column(String)  # Caminho do arquivo .pfx
     senha_hash = Column(String)  # Hash da senha (DEPRECATED - usar senha_encrypted)
@@ -675,6 +676,44 @@ class Certificado(database.Base):
     ativo = Column(Boolean, default=True)  # Se é o certificado ativo
     upload_em = Column(DateTime, default=datetime.now)
     upload_por = Column(String)  # Username de quem fez upload
+    
+    # NOVOS CAMPOS - Gestão de Procurações (Fev/2026)
+    cpf_titular = Column(String, index=True)  # CPF do titular (extraído do certificado)
+    tipo_titular = Column(String, default='PF')  # 'PF' ou 'PJ' (pessoa física ou jurídica)
+    
+    # Relationship com procurações eletrônicas (1:N)
+    procuracoes = relationship("ProcuracaoEletronica", back_populates="certificado", cascade="all, delete-orphan")
+
+class ProcuracaoEletronica(database.Base):
+    """Armazena procurações eletrônicas do eSocial vinculadas a um certificado"""
+    __tablename__ = "procuracoes_eletronicas"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    certificado_id = Column(Integer, ForeignKey('certificados.id', ondelete='CASCADE'), nullable=False, index=True)
+    
+    # OUTORGANTE (quem dá a procuração - empresa/pessoa)
+    cnpj_cpf_outorgante = Column(String, nullable=False, index=True)  # CNPJ ou CPF
+    nome_outorgante = Column(String)  # Razão Social ou Nome
+    tipo_outorgante = Column(String, default='PJ')  # 'PF' ou 'PJ'
+    
+    # DADOS DA PROCURAÇÃO
+    numero_procuracao = Column(String, unique=True, index=True)  # ID/Número da procuração no eSocial
+    data_inicio = Column(Date)  # Início da validade
+    data_fim = Column(Date)  # Fim da validade
+    tipos_eventos_autorizados = Column(String)  # JSON: ["S-1000", "S-2500", "S-2501", ...]
+    nivel_acesso = Column(String)  # Nível de permissão (se aplicável)
+    status = Column(String, default='ativa')  # ativa, revogada, expirada, pendente
+    
+    # CONTROLE
+    validada_em = Column(DateTime)  # Última validação no eSocial
+    criada_em = Column(DateTime, default=datetime.now)
+    atualizada_em = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+    
+    # Relationship
+    certificado = relationship("Certificado", back_populates="procuracoes")
+    
+    def __repr__(self):
+        return f"<ProcuracaoEletronica(id={self.id}, outorgante={self.cnpj_cpf_outorgante}, status={self.status})>"
 
 class RetornoS5501(database.Base):
     '''Armazena dados do retorno S-5501 (evtTribProcTrab)'''
@@ -812,3 +851,239 @@ class ParcelamentoIR(database.Base):
     ideTrab = relationship("IdeTrab", backref="parcelamentos_ir")
     
     created_at = Column(String, nullable=True)  # Data de criação
+
+
+# ==================== TABELAS DE CORREÇÃO MONETÁRIA (SELIC + MULTA) ====================
+
+class TaxaSelicHistorico(database.Base):
+    """
+    Tabela para armazenar histórico de taxas SELIC mensais
+    Fonte: Banco Central do Brasil (API SGS - Série 11)
+    """
+    __tablename__ = 'taxa_selic_historico'
+    
+    mes_ano = Column(Date, primary_key=True, comment="Primeiro dia do mês (ex: 2023-10-01)")
+    taxa_mensal = Column(DECIMAL(10, 6), nullable=False, comment="Taxa SELIC mensal em % (ex: 1.008300)")
+    taxa_anual = Column(DECIMAL(10, 6), nullable=True, comment="Taxa SELIC anual em % (ex: 12.750000)")
+    fonte = Column(String(50), default="BACEN", comment="Origem: BACEN, Manual")
+    atualizado_em = Column(DateTime, default=datetime.utcnow)
+    observacao = Column(String, nullable=True)
+    
+    def __repr__(self):
+        return f"<TaxaSelic {self.mes_ano.strftime('%m/%Y')}: {self.taxa_mensal}%>"
+
+
+class LancManuCorrec(database.Base):
+    """
+    Correções monetárias para lançamentos manuais (CalcTrib + InfoCRContrib)
+    """
+    __tablename__ = 'lanc_manu_correc'
+    
+    id = Column(Integer, primary_key=True, index=True)
+    
+    # Foreign Keys
+    calc_trib_id = Column(Integer, ForeignKey('calc_tribs.id', ondelete='CASCADE'))
+    info_cr_contrib_id = Column(Integer, ForeignKey('info_cr_contribs.id', ondelete='CASCADE'))
+    evt_cont_proc_id = Column(Integer, ForeignKey('evt_cont_procs.id', ondelete='CASCADE'))
+    
+    # Dados de referência
+    perRef = Column(String, comment="Período de referência (competência)")
+    perApurPgto = Column(String, comment="Período de apuração/pagamento")
+    vrCR_original = Column(DECIMAL(14, 2), comment="Valor original do tributo")
+    
+    # Resultados do cálculo
+    vencimento_original = Column(Date, comment="Data de vencimento (dia 20 do mês seguinte)")
+    percentual_selic = Column(DECIMAL(10, 6), comment="% SELIC acumulado")
+    dias_atraso = Column(Integer, comment="Dias entre vencimento e pagamento")
+    multa_percentual = Column(DECIMAL(10, 6), comment="% de multa de mora (máx 20%)")
+    
+    valor_juros = Column(DECIMAL(14, 2), comment="Valor dos juros SELIC")
+    valor_multa = Column(DECIMAL(14, 2), comment="Valor da multa (calculada, não aplicada)")
+    vrCR_atualizado = Column(DECIMAL(14, 2), comment="Valor atualizado (original + juros)")
+    
+    # Flags
+    multa_aplicada = Column(Boolean, default=False, comment="Se multa foi incluída no total")
+    
+    # Timestamps
+    calculado_em = Column(DateTime, default=datetime.utcnow)
+    recalculado_em = Column(DateTime, nullable=True)
+    
+    # Relationships
+    calcTrib = relationship("CalcTrib", backref="correcoes")
+    infoCRContrib = relationship("InfoCRContrib", backref="correcoes")
+    evtContProc = relationship("EvtContProc", backref="correcoes_manual")
+    
+    def __repr__(self):
+        return f"<LancManuCorrec {self.perRef} - R$ {self.vrCR_atualizado}>"
+
+
+class CalcAuto100Correc(database.Base):
+    """
+    Correções monetárias para cálculo automático 100% (todos CalcTrib de um processo)
+    Header da correção - detalhes em CalcAuto100CorrecDetalhe
+    """
+    __tablename__ = 'calcAuto100_correc'
+    
+    id = Column(Integer, primary_key=True, index=True)
+    
+    # Foreign Key
+    evt_cont_proc_id = Column(Integer, ForeignKey('evt_cont_procs.id', ondelete='CASCADE'), unique=True)
+    
+    # Dados de referência (duplicados para facilitar consultas)
+    cpf = Column(String, comment="CPF do trabalhador")
+    proceso = Column(String, comment="Número do processo")
+    periodo = Column(Date, comment="Período de referência")
+    perApurPgto = Column(String, comment="Período de apuração/pagamento")
+    vencimento_original = Column(Date, comment="Data de vencimento original")
+    
+    # Totalizadores
+    total_tributos = Column(Integer, default=0, comment="Quantidade de tributos processados")
+    total_principal = Column(DECIMAL(14, 2), default=Decimal("0.00"))
+    total_juros = Column(DECIMAL(14, 2), default=Decimal("0.00"))
+    total_multa = Column(DECIMAL(14, 2), default=Decimal("0.00"))
+    total_atualizado = Column(DECIMAL(14, 2), default=Decimal("0.00"))
+    
+    # Flags
+    multa_aplicada = Column(Boolean, default=False, comment="Se multa foi aplicada no cálculo")
+    
+    # Timestamps
+    calculado_em = Column(DateTime, default=datetime.utcnow)
+    recalculado_em = Column(DateTime, nullable=True)
+    
+    # Observações
+    observacoes = Column(String, nullable=True)
+    
+    # Relationships
+    evtContProc = relationship("EvtContProc", backref="correcoes_auto100")
+    detalhes = relationship("CalcAuto100CorrecDetalhe", back_populates="correcao_auto100", cascade="all, delete-orphan", lazy='joined')
+    
+    def __repr__(self):
+        return f"<CalcAuto100Correc Processo {self.evt_cont_proc_id} - R$ {self.total_atualizado}>"
+
+
+class CalcAuto100CorrecDetalhe(database.Base):
+    """
+    Detalhamento de correção para cada CalcTrib do processo
+    """
+    __tablename__ = 'calcAuto100_correc_detalhes'
+    
+    id = Column(Integer, primary_key=True, index=True)
+    
+    # Foreign Keys
+    calc_auto100_correc_id = Column(Integer, ForeignKey('calcAuto100_correc.id', ondelete='CASCADE'))
+    calc_trib_id = Column(Integer, ForeignKey('calc_tribs.id', ondelete='CASCADE'))
+    info_cr_contrib_id = Column(Integer, ForeignKey('info_cr_contribs.id', ondelete='CASCADE'))
+    
+    # Identificação da contribuição
+    tipo_contribuicao = Column(String, comment="Tipo de contribuição (tpCR)")
+    codigo_receita = Column(String, ForeignKey('tabCRPrev.tpCRcod'), comment="Código da receita")
+    valor_base = Column(DECIMAL(14, 2), comment="Valor base do cálculo")
+    
+    # Dados de referência
+    perRef = Column(String, comment="Período de referência (competência)")
+    perApurPgto = Column(String, comment="Período de apuração/pagamento")
+    vrCR_original = Column(DECIMAL(14, 2), comment="Valor original do tributo")
+    
+    # Resultados do cálculo
+    vencimento_original = Column(Date, comment="Data de vencimento")
+    percentual_selic = Column(DECIMAL(10, 6), comment="% SELIC acumulado")
+    dias_atraso = Column(Integer, comment="Dias de atraso")
+    multa_percentual = Column(DECIMAL(10, 6), comment="% de multa de mora")
+    
+    valor_juros = Column(DECIMAL(14, 2), comment="Valor dos juros SELIC")
+    valor_multa = Column(DECIMAL(14, 2), comment="Valor da multa")
+    vrCR_atualizado = Column(DECIMAL(14, 2), comment="Valor atualizado (original + juros)")
+    
+    # Origem do cálculo
+    origem_calculo = Column(String(20), comment="'manual' ou 'automatico'")
+    
+    # Relationships
+    correcao_auto100 = relationship("CalcAuto100Correc", back_populates="detalhes")
+    calcTrib = relationship("CalcTrib", backref="correcoes_auto100_detalhes")
+    infoCRContrib = relationship("InfoCRContrib", backref="correcoes_auto100_detalhes")
+    tabCRPrev = relationship("tabCRPrev", foreign_keys=[codigo_receita], backref="correcoes_auto100_detalhes")
+    
+    def __repr__(self):
+        return f"<Detalhe CalcTrib {self.calc_trib_id}: R$ {self.vrCR_atualizado}>"
+
+
+class CalcAutoParcCorrec(database.Base):
+    """
+    Correções monetárias para parcelamentos (tabela parcelamento)
+    Header da correção - detalhes em CalcAutoParcCorrecDetalhe
+    """
+    __tablename__ = 'calcAutoParc_correc'
+    
+    id = Column(Integer, primary_key=True, index=True)
+    
+    # Foreign Keys (composite key do parcelamento)
+    parcela = Column(Integer)
+    mesano_pagto = Column(Date)
+    cpf = Column(String, ForeignKey('ide_trabs.cpfTrab', ondelete='CASCADE'))
+    proceso = Column(String)
+    periodo = Column(Date)
+    
+    evt_cont_proc_id = Column(Integer, ForeignKey('evt_cont_procs.id', ondelete='CASCADE'))
+    
+    # Dados de referência
+    vencimento_original = Column(Date)
+    
+    # Totalizadores
+    total_principal = Column(DECIMAL(14, 2), default=Decimal("0.00"))
+    total_juros = Column(DECIMAL(14, 2), default=Decimal("0.00"))
+    total_multa = Column(DECIMAL(14, 2), default=Decimal("0.00"))
+    total_atualizado = Column(DECIMAL(14, 2), default=Decimal("0.00"))
+    
+    # Timestamps
+    calculado_em = Column(DateTime, default=datetime.utcnow)
+    recalculado_em = Column(DateTime, nullable=True)
+    
+    # Relationships
+    ideTrab = relationship("IdeTrab", foreign_keys=[cpf], backref="correcoes_parcelamento")
+    evtContProc = relationship("EvtContProc", backref="correcoes_parcelamento")
+    detalhes = relationship("CalcAutoParcCorrecDetalhe", back_populates="correcao", cascade="all, delete-orphan")
+    
+    # Constraints
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ['parcela', 'mesano_pagto', 'cpf', 'proceso', 'periodo'],
+            ['parcelamento.parcela', 'parcelamento.mesano_pagto', 'parcelamento.cpf', 
+             'parcelamento.proceso', 'parcelamento.periodo'],
+            ondelete='CASCADE'
+        ),
+        Index('idx_autoparc_parcela_cpf', 'parcela', 'cpf'),
+    )
+    
+    def __repr__(self):
+        return f"<CalcAutoParcCorrec Parc.{self.parcela}/{self.mesano_pagto} - R$ {self.total_atualizado}>"
+
+
+class CalcAutoParcCorrecDetalhe(database.Base):
+    """
+    Detalhamento de correção de parcelamento por tipo de contribuição
+    """
+    __tablename__ = 'calcAutoParc_correc_detalhes'
+    
+    id = Column(Integer, primary_key=True, index=True)
+    correc_id = Column(Integer, ForeignKey('calcAutoParc_correc.id', ondelete='CASCADE'))
+    
+    # Tipo de contribuição
+    tipo_contribuicao = Column(String(50))
+    codigo_receita = Column(String(6), ForeignKey('tabCRPrev.tpCRcod'))
+    
+    # Valores
+    valor_base = Column(DECIMAL(14, 2))
+    percentual_selic = Column(DECIMAL(10, 6))
+    dias_atraso = Column(Integer)
+    multa_percentual = Column(DECIMAL(10, 6))
+    
+    valor_juros = Column(DECIMAL(14, 2))
+    valor_multa = Column(DECIMAL(14, 2))
+    valor_atualizado = Column(DECIMAL(14, 2))
+    
+    # Relationship
+    correcao = relationship("CalcAutoParcCorrec", back_populates="detalhes")
+    tabCRPrev = relationship("tabCRPrev", foreign_keys=[codigo_receita], backref="correcoes_parc_detalhes")
+    
+    def __repr__(self):
+        return f"<DetalheParcela {self.tipo_contribuicao}: R$ {self.valor_atualizado}>"

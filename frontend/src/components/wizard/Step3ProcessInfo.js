@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useWizard } from './WizardContext';
+import MunicipioAutocomplete from '../MunicipioAutocomplete';
 
 // Helper: formata digitação como dd/mm/aaaa
 const formatDateInput = (value) => {
@@ -310,16 +311,12 @@ export default function Step3ProcessInfo() {
               <label style={styles.label}>
                 Código do Município <span style={styles.required}>*</span>
               </label>
-              <input
-                type="text"
-                style={styles.input}
+              <MunicipioAutocomplete
                 value={dadosCompl.infoProcJud?.codMunic || ''}
-                onChange={(e) => handleDadosComplChange('codMunic', e.target.value.replace(/\D/g, '').slice(0, 7))}
-                placeholder="7 dígitos IBGE"
-                maxLength={7}
+                onChange={(code) => handleDadosComplChange('codMunic', code)}
+                uf={dadosCompl.infoProcJud?.ufVara}
                 required
               />
-              <span style={styles.hint}>Código IBGE do município</span>
             </div>
 
             <div style={styles.formGroup}>
@@ -330,11 +327,24 @@ export default function Step3ProcessInfo() {
                 type="text"
                 style={styles.input}
                 value={dadosCompl.infoProcJud?.idVara || ''}
-                onChange={(e) => handleDadosComplChange('idVara', e.target.value.replace(/\D/g, '').slice(0, 4))}
-                placeholder="1-9999"
+                onChange={(e) => {
+                  // Durante digitação: apenas remove não-dígitos e limita a 4 caracteres
+                  const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
+                  handleDadosComplChange('idVara', digits);
+                }}
+                onBlur={(e) => {
+                  // Ao sair do campo: aplica padding com zeros à esquerda
+                  const digits = e.target.value.replace(/\D/g, '');
+                  if (digits) {
+                    const formatted = digits.padStart(4, '0');
+                    handleDadosComplChange('idVara', formatted);
+                  }
+                }}
+                placeholder="Digite 1-9999 (auto formata ao sair)"
                 maxLength={4}
                 required
               />
+              <span style={styles.hint}>Ex: digite "46" e saia do campo → será formatado para "0046"</span>
             </div>
           </div>
         </div>

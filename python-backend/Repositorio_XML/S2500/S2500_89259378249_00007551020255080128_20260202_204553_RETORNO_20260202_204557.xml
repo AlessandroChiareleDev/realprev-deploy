@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">
+  <s:Body>
+    <EnviarLoteEventosResponse xmlns="http://www.esocial.gov.br/servicos/empregador/lote/eventos/envio/v1_1_0"> <EnviarLoteEventosResult><eSocial xmlns="http://www.esocial.gov.br/schema/lote/eventos/envio/retornoEnvio/v1_1_0" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><retornoEnvioLoteEventos><status><cdResposta>402</cdResposta><descResposta>Lote Incorreto - Schema Inválido.</descResposta><ocorrencias><ocorrencia><codigo>402</codigo><descricao>The element 'evento' in namespace 'http://www.esocial.gov.br/schema/lote/eventos/envio/v1_1_1' has invalid child element 'Signature' in namespace 'http://www.w3.org/2000/09/xmldsig#'.</descricao><tipo>1</tipo></ocorrencia></ocorrencias></status></retornoEnvioLoteEventos></eSocial></EnviarLoteEventosResult></EnviarLoteEventosResponse>
+  </s:Body>
+</s:Envelope>

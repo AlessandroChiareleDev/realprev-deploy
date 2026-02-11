@@ -22,6 +22,8 @@ import WizardS2500 from './components/wizard/WizardS2500';
 import S2501Container from './components/S2501Container';
 import CertificadoManager from './components/CertificadoManager';
 import Ajustes from './components/Ajustes';
+import CorrecaoMonetariaReport from './pages/Relatorios/CorrecaoMonetariaReport';
+import MonitoringDashboard from './pages/Monitoring/MonitoringDashboard';
 
 // ReposWebService usado apenas como aba integrada nos formulários S-2500 e S-2501
 
@@ -282,6 +284,30 @@ function App() {
                 <PolicyRoute permissionKey="canSettings">
                   <DashboardLayout>
                     <CertificadoManager />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/relatorios" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canConsult">
+                  <DashboardLayout>
+                    <CorrecaoMonetariaReport />
+                  </DashboardLayout>
+                </PolicyRoute>
+              </PrivateRoute>
+            }
+          />
+          <Route 
+            path="/monitoramento" 
+            element={
+              <PrivateRoute>
+                <PolicyRoute permissionKey="canAdmin">
+                  <DashboardLayout>
+                    <MonitoringDashboard />
                   </DashboardLayout>
                 </PolicyRoute>
               </PrivateRoute>

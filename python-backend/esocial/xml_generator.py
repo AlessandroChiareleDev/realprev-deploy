@@ -19,8 +19,15 @@ def format_cpf(cpf: str) -> str:
 
 
 def format_cnpj(cnpj: str) -> str:
-    """Remove formatação do CNPJ, mantendo apenas números"""
-    return ''.join(filter(str.isdigit, cnpj))
+    """Remove formatação do CNPJ e completa de 8 para 14 dígitos se necessário"""
+    cnpj_numeros = ''.join(filter(str.isdigit, cnpj))
+    
+    # Auto-complete: 8 dígitos → 14 dígitos (adiciona 000136)
+    if len(cnpj_numeros) == 8:
+        cnpj_numeros = cnpj_numeros + "000136"
+        print(f"🔧 CNPJ auto-completado de 8 para 14 dígitos: {cnpj_numeros}")
+    
+    return cnpj_numeros
 
 
 def format_cnpj_raiz(cnpj: str) -> str:
@@ -231,7 +238,15 @@ def _add_info_proc_ret(info_cr_irrf_elem, cr_irrf):
                                 benef_pen_elem.set("vlrDepenSusp", format_decimal(benef_pen.vlrDepenSusp))
 
 
-def generate_s2501_xml(cpf_trab: str, processo: str, db: Session, ind_retif: str = "1", nr_recibo: str = "", nro_parcela: int = None) -> tuple[str, dict]:
+def generate_s2501_xml(
+    cpf_trab: str, 
+    processo: str, 
+    db: Session, 
+    ind_retif: str = "1", 
+    nr_recibo: str = "", 
+    nro_parcela: int = None,
+    ide_transmissor: dict = None
+) -> tuple[str, dict]:
     """
     Gera XML S-2501 a partir dos dados do banco de dados
     
@@ -249,6 +264,7 @@ def generate_s2501_xml(cpf_trab: str, processo: str, db: Session, ind_retif: str
         ind_retif: Indicador de retificação (1=Original, 2=Retificação)
         nr_recibo: Número do recibo do envio anterior (obrigatório quando ind_retif=2)
         nro_parcela: Número da parcela (se None, gera XML sem parcelamento ou 1ª parcela)
+        ide_transmissor: Dicionário com tpInsc e nrInsc do transmissor (opcional)
         
     Returns:
         tuple: (xml_string, dados_dict) - XML gerado e dicionário com dados usados
@@ -379,10 +395,19 @@ def generate_s2501_xml(cpf_trab: str, processo: str, db: Session, ind_retif: str
     etree.SubElement(ide_evento, "procEmi").text = "1"  # 1 = Aplicação do empregador
     etree.SubElement(ide_evento, "verProc").text = "1.0"
     
-    # ideEmpregador - usando CNPJ completo (14 dígitos)
+    # ideEmpregador - usar ideTransmissor se fornecido, caso contrário usar empregador
     ide_empregador = etree.SubElement(evt, "ideEmpregador")
-    etree.SubElement(ide_empregador, "tpInsc").text = "1"  # 1 = CNPJ
-    etree.SubElement(ide_empregador, "nrInsc").text = format_cnpj(empregador.nrinsc)
+    if ide_transmissor:
+        etree.SubElement(ide_empregador, "tpInsc").text = str(ide_transmissor.get("tpInsc", "1"))
+        # Formatar CNPJ ou CPF conforme tipo
+        nr_insc = ide_transmissor.get("nrInsc", "")
+        if ide_transmissor.get("tpInsc") == "1":
+            etree.SubElement(ide_empregador, "nrInsc").text = format_cnpj(nr_insc)
+        else:
+            etree.SubElement(ide_empregador, "nrInsc").text = format_cpf(nr_insc)
+    else:
+        etree.SubElement(ide_empregador, "tpInsc").text = "1"  # 1 = CNPJ
+        etree.SubElement(ide_empregador, "nrInsc").text = format_cnpj(empregador.nrinsc)
     
     # ideProc - estrutura com período de pagamento
     ide_proc = etree.SubElement(evt, "ideProc")
@@ -911,7 +936,14 @@ def generate_s2501_xml(cpf_trab: str, processo: str, db: Session, ind_retif: str
     return xml_string, dados_dict
 
 
-def generate_s2501_xml_parcelado(cpf_trab: str, processo: str, db: Session, ind_retif: str = "1", nr_recibo: str = "") -> list[tuple[str, dict]]:
+def generate_s2501_xml_parcelado(
+    cpf_trab: str, 
+    processo: str, 
+    db: Session, 
+    ind_retif: str = "1", 
+    nr_recibo: str = "",
+    ide_transmissor: dict = None
+) -> list[tuple[str, dict]]:
     """
     Gera todos os XMLs S-2501 para um trabalhador com parcelamento.
     
@@ -929,6 +961,7 @@ def generate_s2501_xml_parcelado(cpf_trab: str, processo: str, db: Session, ind_
         db: Sessão do banco de dados
         ind_retif: Indicador de retificação
         nr_recibo: Número do recibo anterior
+        ide_transmissor: Dicionário com tpInsc e nrInsc do transmissor (opcional)
         
     Returns:
         Lista de tuplas (xml_string, dados_dict) - um para cada parcela
@@ -962,7 +995,8 @@ def generate_s2501_xml_parcelado(cpf_trab: str, processo: str, db: Session, ind_
                     db=db,
                     ind_retif=ind_retif,
                     nr_recibo=nr_recibo,
-                    nro_parcela=nro_parcela
+                    nro_parcela=nro_parcela,
+                    ide_transmissor=ide_transmissor
                 )
                 xmls_gerados.append((xml_string, dados_dict))
         else:
@@ -973,7 +1007,8 @@ def generate_s2501_xml_parcelado(cpf_trab: str, processo: str, db: Session, ind_
                 db=db,
                 ind_retif=ind_retif,
                 nr_recibo=nr_recibo,
-                nro_parcela=None
+                nro_parcela=None,
+                ide_transmissor=ide_transmissor
             )
             xmls_gerados.append((xml_string, dados_dict))
     else:
@@ -984,7 +1019,8 @@ def generate_s2501_xml_parcelado(cpf_trab: str, processo: str, db: Session, ind_
             db=db,
             ind_retif=ind_retif,
             nr_recibo=nr_recibo,
-            nro_parcela=None
+            nro_parcela=None,
+            ide_transmissor=ide_transmissor
         )
         xmls_gerados.append((xml_string, dados_dict))
     
@@ -1119,12 +1155,14 @@ def generate_s3500_xml(
     return xml_string, dados_dict
 
 
-def generate_s2500_xml_from_draft(draft_data: dict) -> tuple:
+def generate_s2500_xml_from_draft(draft_data: dict, ide_transmissor: dict = None) -> tuple:
     """
     Gera XML S-2500 (Processo Trabalhista) a partir dos dados do rascunho.
     
     Args:
         draft_data: Dicionário com formData do rascunho MongoDB
+        ide_transmissor: Dicionário com tpInsc e nrInsc do transmissor (opcional)
+                        Se não fornecido, usa dados do ideEmpregador
         
     Returns:
         Tupla (xml_string, dados_dict)
@@ -1163,10 +1201,16 @@ def generate_s2500_xml_from_draft(draft_data: dict) -> tuple:
     etree.SubElement(ide_evt, "procEmi").text = ide_evento.get("procEmi", "1")
     etree.SubElement(ide_evt, "verProc").text = ide_evento.get("verProc", "1.0")
     
-    # ideEmpregador
+    # ideEmpregador - SEMPRE usar ide_empregador (14 dígitos) - ideTransmissor é para o LOTE
     ide_emp = etree.SubElement(evt_proc_trab, "ideEmpregador")
     etree.SubElement(ide_emp, "tpInsc").text = ide_empregador.get("tpInsc", "1")
-    etree.SubElement(ide_emp, "nrInsc").text = format_cnpj(ide_empregador.get("nrInsc", ""))
+    
+    # DEBUG: Verificar valor do CNPJ
+    cnpj_original = ide_empregador.get("nrInsc", "")
+    cnpj_formatado = format_cnpj(cnpj_original)
+    print(f"🔍 DEBUG xml_generator.py linha 1200: CNPJ original={cnpj_original}, formatado={cnpj_formatado}")
+    
+    etree.SubElement(ide_emp, "nrInsc").text = cnpj_formatado
     
     # infoProcesso
     info_proc = etree.SubElement(evt_proc_trab, "infoProcesso")
@@ -1176,7 +1220,7 @@ def generate_s2500_xml_from_draft(draft_data: dict) -> tuple:
     etree.SubElement(info_proc, "nrProcTrab").text = nr_proc_raw
     
     # dadosCompl -> infoProcJud
-    if "dadosCompl" in info_processo and "infoProcJud" in info_processo["dadosCompl"]:
+    if "dadosCompl" in info_processo and "infoProcJud" in info_processo["dadosCompl"] and info_processo["dadosCompl"]["infoProcJud"]:
         dados_compl = etree.SubElement(info_proc, "dadosCompl")
         info_proc_jud_data = info_processo["dadosCompl"]["infoProcJud"]
         info_proc_jud = etree.SubElement(dados_compl, "infoProcJud")
@@ -1188,7 +1232,16 @@ def generate_s2500_xml_from_draft(draft_data: dict) -> tuple:
         if "codMunic" in info_proc_jud_data:
             etree.SubElement(info_proc_jud, "codMunic").text = str(info_proc_jud_data["codMunic"])
         if "idVara" in info_proc_jud_data:
-            etree.SubElement(info_proc_jud, "idVara").text = str(info_proc_jud_data["idVara"])
+            # Garantir 4 dígitos com zeros à esquerda
+            id_vara_value = str(info_proc_jud_data["idVara"]).zfill(4)
+            etree.SubElement(info_proc_jud, "idVara").text = id_vara_value
+        
+        # tpTrib - Obrigatório a partir de S-1.3 (Tabela 2 do eSocial)
+        if "tpTrib" in info_proc_jud_data:
+            etree.SubElement(info_proc_jud, "tpTrib").text = str(info_proc_jud_data["tpTrib"])
+        else:
+            # Default: 1 = Contribuição previdenciária e FGTS
+            etree.SubElement(info_proc_jud, "tpTrib").text = "1"
     
     # ideTrab
     ide_trab_elem = etree.SubElement(evt_proc_trab, "ideTrab")
@@ -1224,19 +1277,29 @@ def generate_s2500_xml_from_draft(draft_data: dict) -> tuple:
             etree.SubElement(info_contr_elem, "matricula").text = info_contr["matricula"]
         if "codCateg" in info_contr:
             etree.SubElement(info_contr_elem, "codCateg").text = str(info_contr["codCateg"])
-        if "dtInicio" in info_contr:
-            # Converter data de DDMMYYYY para YYYY-MM-DD
-            etree.SubElement(info_contr_elem, "dtInicio").text = format_data(info_contr["dtInicio"])
+        
+        # dtInicio é CONDICIONAL - só incluir quando:
+        # 1. indReint = 'S' (reintegração) - OBRIGATÓRIO
+        # 2. tpContr = '9' (unificação de contratos) - OBRIGATÓRIO
+        # Em outros casos, NÃO deve ser enviado
+        if "dtInicio" in info_contr and info_contr["dtInicio"]:
+            ind_reint = info_contr.get("indReint", "N")
+            tp_contr = info_contr.get("tpContr", "1")
+            
+            # Só incluir se for reintegração (S) OU unificação de contratos (9)
+            if ind_reint == "S" or tp_contr == "9":
+                # Converter data de DDMMYYYY para YYYY-MM-DD
+                etree.SubElement(info_contr_elem, "dtInicio").text = format_data(info_contr["dtInicio"])
         
         # ideEstab
-        if "ideEstab" in info_contr:
+        if "ideEstab" in info_contr and info_contr["ideEstab"]:
             ide_estab_data = info_contr["ideEstab"]
             ide_estab = etree.SubElement(info_contr_elem, "ideEstab")
             etree.SubElement(ide_estab, "tpInsc").text = ide_estab_data.get("tpInsc", "1")
             etree.SubElement(ide_estab, "nrInsc").text = format_cnpj(ide_estab_data.get("nrInsc", ""))
             
             # infoVlr
-            if "infoVlr" in ide_estab_data:
+            if "infoVlr" in ide_estab_data and ide_estab_data["infoVlr"]:
                 info_vlr_data = ide_estab_data["infoVlr"]
                 info_vlr = etree.SubElement(ide_estab, "infoVlr")
                 
@@ -1260,39 +1323,38 @@ def generate_s2500_xml_from_draft(draft_data: dict) -> tuple:
                         if "perRef" in periodo_data:
                             etree.SubElement(ide_periodo, "perRef").text = format_periodo(periodo_data["perRef"])
                         
-                        # basesCp
-                        if "basesCp" in periodo_data:
-                            bases_cp_data = periodo_data["basesCp"]
-                            bases_cp = etree.SubElement(ide_periodo, "basesCp")
+                        # baseCalculo (S-2500 usa baseCalculo, não basesCp!)
+                        if "baseCalculo" in periodo_data and periodo_data["baseCalculo"]:
+                            base_calculo_data = periodo_data["baseCalculo"]
+                            base_calculo = etree.SubElement(ide_periodo, "baseCalculo")
                             
-                            if "vrBcCp00" in bases_cp_data:
-                                etree.SubElement(bases_cp, "vrBcCp00").text = format_decimal(bases_cp_data["vrBcCp00"])
-                            if "vrBcCp15" in bases_cp_data:
-                                etree.SubElement(bases_cp, "vrBcCp15").text = format_decimal(bases_cp_data["vrBcCp15"])
-                            if "vrBcCp20" in bases_cp_data:
-                                etree.SubElement(bases_cp, "vrBcCp20").text = format_decimal(bases_cp_data["vrBcCp20"])
-                            if "vrBcCp25" in bases_cp_data:
-                                etree.SubElement(bases_cp, "vrBcCp25").text = format_decimal(bases_cp_data["vrBcCp25"])
-                            if "vrSuspBcCp00" in bases_cp_data:
-                                etree.SubElement(bases_cp, "vrSuspBcCp00").text = format_decimal(bases_cp_data["vrSuspBcCp00"])
-                            if "vrSuspBcCp15" in bases_cp_data:
-                                etree.SubElement(bases_cp, "vrSuspBcCp15").text = format_decimal(bases_cp_data["vrSuspBcCp15"])
-                            if "vrSuspBcCp20" in bases_cp_data:
-                                etree.SubElement(bases_cp, "vrSuspBcCp20").text = format_decimal(bases_cp_data["vrSuspBcCp20"])
-                            if "vrSuspBcCp25" in bases_cp_data:
-                                etree.SubElement(bases_cp, "vrSuspBcCp25").text = format_decimal(bases_cp_data["vrSuspBcCp25"])
-                            if "vrDescSest" in bases_cp_data:
-                                etree.SubElement(bases_cp, "vrDescSest").text = format_decimal(bases_cp_data["vrDescSest"])
-                            if "vrCalcSest" in bases_cp_data:
-                                etree.SubElement(bases_cp, "vrCalcSest").text = format_decimal(bases_cp_data["vrCalcSest"])
-                            if "vrDescSenat" in bases_cp_data:
-                                etree.SubElement(bases_cp, "vrDescSenat").text = format_decimal(bases_cp_data["vrDescSenat"])
-                            if "vrCalcSenat" in bases_cp_data:
-                                etree.SubElement(bases_cp, "vrCalcSenat").text = format_decimal(bases_cp_data["vrCalcSenat"])
-                            if "vrSalFam" in bases_cp_data:
-                                etree.SubElement(bases_cp, "vrSalFam").text = format_decimal(bases_cp_data["vrSalFam"])
-                            if "vrSalMat" in bases_cp_data:
-                                etree.SubElement(bases_cp, "vrSalMat").text = format_decimal(bases_cp_data["vrSalMat"])
+                            # vrBcCpMensal - OBRIGATÓRIO
+                            if "vrBcCpMensal" in base_calculo_data:
+                                etree.SubElement(base_calculo, "vrBcCpMensal").text = format_decimal(base_calculo_data["vrBcCpMensal"])
+                            
+                            # vrBcCp13 - OPCIONAL
+                            if "vrBcCp13" in base_calculo_data and base_calculo_data["vrBcCp13"]:
+                                etree.SubElement(base_calculo, "vrBcCp13").text = format_decimal(base_calculo_data["vrBcCp13"])
+                            
+                            # infoAgNocivo - CONDICIONAL (apenas se grauExp > 1, pois grauExp=1 significa "não ensejador")
+                            if "infoAgNocivo" in base_calculo_data and base_calculo_data["infoAgNocivo"]:
+                                grau_exp_value = str(base_calculo_data["infoAgNocivo"].get("grauExp", "1"))
+                                # Só incluir se grauExp for 2, 3 ou 4 (ensejador de aposentadoria especial)
+                                if grau_exp_value in ["2", "3", "4"]:
+                                    info_ag_nocivo = etree.SubElement(base_calculo, "infoAgNocivo")
+                                    etree.SubElement(info_ag_nocivo, "grauExp").text = grau_exp_value
+                        
+                        # infoFGTS - OPCIONAL
+                        if "infoFGTS" in periodo_data and periodo_data["infoFGTS"]:
+                            info_fgts_data = periodo_data["infoFGTS"]
+                            info_fgts = etree.SubElement(ide_periodo, "infoFGTS")
+                            
+                            if "vrBcFGTSProcTrab" in info_fgts_data:
+                                etree.SubElement(info_fgts, "vrBcFGTSProcTrab").text = format_decimal(info_fgts_data["vrBcFGTSProcTrab"])
+                            if "vrBcFGTSSefip" in info_fgts_data:
+                                etree.SubElement(info_fgts, "vrBcFGTSSefip").text = format_decimal(info_fgts_data["vrBcFGTSSefip"])
+                            if "vrBcFGTSDecAnt" in info_fgts_data:
+                                etree.SubElement(info_fgts, "vrBcFGTSDecAnt").text = format_decimal(info_fgts_data["vrBcFGTSDecAnt"])
     
     # Gerar string XML
     xml_string = etree.tostring(

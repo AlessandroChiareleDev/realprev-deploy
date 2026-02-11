@@ -39,7 +39,7 @@ function Login() {
       const data = await response.json();
       localStorage.setItem('access_token', data.access_token);
       localStorage.removeItem('force_password_change');
-      setMessage('Login realizado com sucesso!');
+      setMessage('Login realizado com sucesso! Redirecionando para S-2500...');
       setMessageType('success');
       
       // Tentar ativar modo fullscreen
@@ -55,7 +55,8 @@ function Login() {
         console.log('Fullscreen não disponível ou bloqueado:', err);
       }
       
-      setTimeout(() => navigate('/'), 500);
+      // ✅ Redirecionar direto para formulário S-2500 (Wizard) após login
+      setTimeout(() => navigate('/wizard-s2500'), 500);
 
     } catch (error) {
       setMessage(error.message);

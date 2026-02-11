@@ -130,6 +130,7 @@ class XMLSignatureManager:
             
             if is_s2500:
                 # Para S-2500: assinar todo o documento (sem reference_uri)
+                # Signature fica como IRMÃO de evtProcTrab dentro de eSocial (conforme XSD linha 974)
                 signed_root = signer.sign(
                     root,
                     key=private_key,

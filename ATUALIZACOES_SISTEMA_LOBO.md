@@ -46,7 +46,7 @@ Se você tem código local que usa `localhost:8000`, mude para `localhost:8001`.
 
 ### Opção 1: Script Automático (RECOMENDADO)
 ```powershell
-cd c:\Users\NITRO\Documents\GitHub\Projeto
+cd c:\Dev\Projeto
 .\start-local.ps1
 ```
 
@@ -54,7 +54,7 @@ cd c:\Users\NITRO\Documents\GitHub\Projeto
 
 **Terminal 1 - Backend (Python)**:
 ```powershell
-cd c:\Users\NITRO\Documents\GitHub\Projeto\python-backend
+cd c:\Dev\Projeto\python-backend
 .\venv\Scripts\Activate.ps1
 python main.py
 ```
@@ -62,7 +62,7 @@ python main.py
 
 **Terminal 2 - Frontend (React)**:
 ```powershell
-cd c:\Users\NITRO\Documents\GitHub\Projeto\frontend
+cd c:\Dev\Projeto\frontend
 npm start
 ```
 > Frontend roda em: http://localhost:3000
