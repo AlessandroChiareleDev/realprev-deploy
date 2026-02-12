@@ -1829,13 +1829,215 @@ Se a migração falhar, o sistema original continua funcionando na `main`.
 | Inline: IDs | **Integer novo + coluna mongo_id backup** |
 | Inline: Async | **Converter para sync** |
 
-## 🎯 PRÓXIMO PASSO
+## ✅ STATUS: MIGRAÇÃO CONCLUÍDA (12/02/2026)
 
-Use `docs/PROMPT_MIGRACAO_MONGODB_SQLITE.md` para abrir uma nova janela e começar.
-Ou arraste `docs/CONTEXTO_MIGRACAO_NOVA_JANELA.md` como attachment no novo chat.
+**Branch:** `feature/mongodb-to-sqlite` | **Commit:** `c79a64e`  
+**51 arquivos alterados** | 3.557 inserções | 4.170 remoções
+
+Todas as 10 ETAPAs foram executadas com sucesso:
+- ✅ ETAPA 1: Branch + Backup
+- ✅ ETAPA 2: 8 novos modelos SQLAlchemy
+- ✅ ETAPA 3: Startup/Status sem MongoDB
+- ✅ ETAPA 4: 11 endpoints S-2500 draft
+- ✅ ETAPA 5: 3 endpoints worker cache
+- ✅ ETAPA 6: 4 endpoints SERPRO cache
+- ✅ ETAPA 7: Cache Simples Nacional inline
+- ✅ ETAPA 8: Todos os services (6 relatórios + caepf_simples + consulta_extra)
+- ✅ ETAPA 9: scheduler_s2500.py
+- ✅ ETAPA 10: Cleanup (23 scripts deletados, pymongo/motor removidos)
 
 ---
 
-*Documento gerado por Copilot (Opus 4.6) — 11/02/2026*
-*Respostas consolidadas em 12/02/2026*
-*Baseado em análise completa do branch `main` do repositório*
+---
+
+---
+
+# 🚀 PLANO PÓS-MIGRAÇÃO (ETAPAs 11-17)
+
+> **Data:** 12 de Fevereiro de 2026  
+> **Objetivo:** Finalizar a limpeza, testar, e preparar para merge na `main`
+
+---
+
+## RESUMO DAS ETAPAS RESTANTES
+
+| # | Etapa | Prioridade | Esforço | Descrição |
+|---|-------|-----------|---------|-----------|
+| 11 | Docker Compose | 🔴 CRÍTICO | Médio | Remover serviços MongoDB dos docker-compose |
+| 12 | Env Files + Legacy | 🔴 CRÍTICO | Pequeno | Limpar .env files e decidir sobre pasta `sistema2500/` |
+| 13 | Frontend | 🟡 MÉDIO | Pequeno | Renomear `saveToMongoDB`, corrigir textos no Step7 |
+| 14 | Testes Backend | 🟡 MÉDIO | Pequeno | Atualizar tests_fase7.py, remover fallback MongoDB |
+| 15 | Comentários Backend | 🟡 MÉDIO | Pequeno | Limpar ~15 comentários/docstrings MongoDB no main.py e models |
+| 16 | Scripts PowerShell | 🟢 BAIXO | Pequeno | Deletar start-mongodb.ps1, atualizar start-local.ps1/start.ps1 |
+| 17 | Merge + Teste Final | 🔴 CRÍTICO | Médio | Merge na main, rodar servidor, testar endpoints |
+
+---
+
+## ETAPA 11: Docker Compose (🔴 CRÍTICO)
+
+### Problema
+Ambos os `docker-compose.yml` definem serviços MongoDB e o backend depende deles.
+
+### Ações
+- [ ] `docker-compose.yml` → Remover serviço `mongodb`, remover `depends_on: mongodb`, remover env vars `MONGODB_URL`/`DATABASE_NAME`, remover volumes `mongodb_data`/`mongodb_config`
+- [ ] `docker-compose.s2501.yml` → Remover serviço `mongodb-s2501`, remover `depends_on`, remover env vars MongoDB
+- [ ] Adicionar volume mount para `s2501.db` no container do backend
+
+### Arquivos
+```
+docker-compose.yml
+docker-compose.s2501.yml
+```
+
+---
+
+## ETAPA 12: Env Files + Legacy Code (🔴 CRÍTICO)
+
+### Problema
+Arquivos `.env` ainda contêm `MONGODB_URL` e a pasta `sistema2500/` inteira depende de MongoDB.
+
+### Ações
+- [ ] `.env.s2501` → Remover linhas `MONGODB_URL` e `MONGODB_DATABASE`
+- [ ] `.env.s2500.example` → Remover variáveis MongoDB, atualizar para SQLite-only
+- [ ] `sistema2500/.env` → Remover variáveis MongoDB
+- [ ] `sistema2500/` → **Decisão:** deletar ou mover para `_legacy/` (pasta totalmente MongoDB, imports motor/pymongo no `database.py`)
+
+### Arquivos
+```
+.env.s2501
+.env.s2500.example
+sistema2500/.env
+sistema2500/           (pasta inteira - legacy)
+```
+
+---
+
+## ETAPA 13: Frontend - Limpeza de Referências MongoDB (🟡 MÉDIO)
+
+### Problema
+Funções e textos visuais ainda mencionam MongoDB.
+
+### Ações
+| Arquivo | O Que Fazer |
+|---------|-------------|
+| `Step8XMLGeneration.js` | Renomear função `saveToMongoDB` → `saveDraft` |
+| `Step7Validation.js` | Trocar comentário `// SALVAR NO MONGODB` → `// SALVAR DRAFT` |
+| `Step7Validation.js` | Trocar texto UI "dados serão salvos no MongoDB" → "dados serão salvos" |
+| `WizardS2500.js` | Limpar comentário "Aceitar ObjectIds do MongoDB" e console.log |
+| `ReposWebServiceS2500.js` | Limpar comentários "draft MongoDB" |
+| `ReposWebService.js` | Limpar comentários "coleção MongoDB" |
+
+### Arquivos
+```
+frontend/src/components/wizard/Step8XMLGeneration.js
+frontend/src/components/wizard/Step7Validation.js
+frontend/src/components/wizard/WizardS2500.js
+frontend/src/components/ReposWebServiceS2500.js
+frontend/src/components/ReposWebService.js
+```
+
+---
+
+## ETAPA 14: Testes Backend (🟡 MÉDIO)
+
+### Problema
+`tests_fase7.py` tem lógica de fallback que aceita falhas como "MongoDB não disponível" quando na verdade agora deveria funcionar 100% sem MongoDB.
+
+### Ações
+- [ ] Remover bloco de fallback MongoDB (linhas 256-258)
+- [ ] Atualizar assertions para esperar sucesso direto (SQLite sempre disponível)
+- [ ] Verificar se existe mais algum teste que precisa atualizar
+
+### Arquivos
+```
+python-backend/tests_fase7.py
+```
+
+---
+
+## ETAPA 15: Limpeza de Comentários Backend (🟡 MÉDIO)
+
+### Problema
+~15 comentários/docstrings no `main.py` e `models_extra/` ainda mencionam MongoDB.
+
+### Ações no main.py
+| Linha | De | Para |
+|-------|-----|------|
+| 143 | `MongoDB removido para evitar timeouts` | `Sistema usa apenas SQLite` |
+| 175 | `MongoDB desabilitado` | Remover comentário |
+| 282 | `MongoDB desabilitado para evitar timeouts` | `Sistema SQLite-only` |
+| 2769 | `compatível com formato MongoDB antigo` | `compatível com formato dict` |
+| 3272 | `formato MongoDB para xml_generator` | `formato dict para xml_generator` |
+| 3546, 3879, 4024 | `ID do draft S-2500 no MongoDB` | `ID do draft S-2500` |
+| 4449 | `cache MongoDB (síncrono)` | `cache SQLite` |
+| 4548 | `cache MongoDB` | `cache SQLite` |
+
+### Ações no models_extra/
+| Arquivo | De | Para |
+|---------|-----|------|
+| `cpf_consulta_extra.py:82` | `DOCUMENTO COMPLETO NO MONGODB` | `DOCUMENTO COMPLETO` |
+| `cpf_consulta_extra.py:86` | `Documento completo salvo no MongoDB` | `Documento completo` |
+
+### Arquivos
+```
+python-backend/main.py (~10 linhas)
+python-backend/models_extra/cpf_consulta_extra.py (~2 linhas)
+```
+
+---
+
+## ETAPA 16: Scripts PowerShell (🟢 BAIXO)
+
+### Problema
+Scripts de inicialização ainda tentam iniciar MongoDB.
+
+### Ações
+- [ ] **DELETAR** `start-mongodb.ps1` (inteiramente dedicado a MongoDB)
+- [ ] `start-local.ps1` → Remover Step [1/3] que tenta `Start-Service MongoDB`
+- [ ] `start.ps1` → Remover linha que imprime `MongoDB: mongodb://localhost:27017`, remover dependência docker-compose MongoDB
+
+### Arquivos
+```
+start-mongodb.ps1     (deletar)
+start-local.ps1       (editar)
+start.ps1             (editar)
+```
+
+---
+
+## ETAPA 17: Merge na Main + Teste Final (🔴 CRÍTICO)
+
+### Ações
+- [ ] Rodar servidor `python main.py` e testar:
+  - [ ] `GET /status` → deve retornar `sqlite`
+  - [ ] `POST /api/s2500/draft` → criar draft
+  - [ ] `GET /api/s2500/drafts` → listar drafts
+  - [ ] `GET /api/s2500/draft/{id}` → buscar draft específico
+  - [ ] `DELETE /api/s2500/draft/{id}` → deletar draft
+  - [ ] Cache SERPRO endpoints funcional
+  - [ ] Worker cache endpoints funcional
+- [ ] Rodar frontend `npm run dev` e verificar wizard S-2500 funciona
+- [ ] `git checkout main`
+- [ ] `git merge feature/mongodb-to-sqlite`
+- [ ] `git push origin main`
+- [ ] Tag de release opcional: `git tag v2.0.0-sqlite-only`
+
+---
+
+## ORDEM DE EXECUÇÃO RECOMENDADA
+
+```
+ETAPA 15 (Comentários) ─────► Rápido, sem risco
+ETAPA 14 (Testes) ──────────► Rápido, sem risco  
+ETAPA 13 (Frontend) ───────► Rápido, sem risco
+ETAPA 16 (Scripts PS1) ────► Rápido, sem risco
+ETAPA 11 (Docker) ─────────► Médio, precisa testar
+ETAPA 12 (Env + Legacy) ──► Médio, decisão sobre sistema2500/
+ETAPA 17 (Merge + Teste) ─► Final, integração completa
+```
+
+---
+
+*Documento atualizado por Copilot (Opus 4.6) — 12/02/2026*  
+*Migração ETAPAs 1-10 concluída | ETAPAs 11-17 pendentes*  
+*Branch: `feature/mongodb-to-sqlite` | Commit: `c79a64e`*
