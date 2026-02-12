@@ -79,11 +79,11 @@ class SimplesNacionalInfo(BaseModel):
 
 
 # ============================================
-# DOCUMENTO COMPLETO NO MONGODB
+# DOCUMENTO COMPLETO
 # ============================================
 
 class CPFConsultaExtra(BaseModel):
-    """Documento completo salvo no MongoDB"""
+    """Documento completo da consulta extra"""
     cpf: str = Field(..., description="CPF consultado (apenas números)")
     
     # Dados das consultas

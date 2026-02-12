@@ -140,7 +140,6 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
     return encoded_jwt
 
 # --- Database User Helpers ---
-# ⚠️ APENAS SQLite - MongoDB removido para evitar timeouts
 
 def get_user(db: Session, username: str):
     logging.info(f"get_user: Searching for username='{username}'")
@@ -172,7 +171,6 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: Session = De
         logging.exception(f"get_current_user: JWTError during token decoding: {e}")
         raise credentials_exception
     
-    # ⚠️ APENAS SQLite - MongoDB desabilitado
     user = get_user(db, username=token_data.username)
     if user is None:
         logging.warning(f"User '{token_data.username}' not found in database for token, raising credentials exception.")
@@ -279,7 +277,6 @@ async def obter_configuracao_ambiente(current_user: models.User = Depends(get_cu
 async def login_for_access_token(db: Session = Depends(get_db), form_data: OAuth2PasswordRequestForm = Depends()):
     logging.info(f"Login attempt - Username: '{form_data.username}'")
     
-    # ⚠️ APENAS SQLite - MongoDB desabilitado para evitar timeouts
     user = get_user(db, form_data.username)
     if not user:
         logging.warning(f"Login failed - User not found: '{form_data.username}'")
@@ -2766,7 +2763,7 @@ def get_company_by_id(
 # ==================== RASCUNHOS S-2500 (SQLite) ====================
 
 def _draft_to_dict(d):
-    """Converte S2500Draft ORM para dict compatível com formato MongoDB antigo"""
+    """Converte S2500Draft ORM para dict"""
     import json as json_lib
     form_data = json_lib.loads(d.form_data) if d.form_data else {}
     return {
@@ -3269,7 +3266,7 @@ def generate_s2500_xml(
         from esocial.xml_generator import generate_s2500_xml_from_draft
         
         try:
-            # Passar dict compatível com formato MongoDB para xml_generator
+            # Passar dict para xml_generator
             draft_dict = _draft_to_dict(draft)
             xml_gerado, dados_dict = generate_s2500_xml_from_draft(
                 draft_dict, 
@@ -3543,7 +3540,7 @@ def send_s2500_esocial(
     Segue o mesmo padrão do S-2501 (POST /api/esocial/enviar/{record_id})
     
     Args:
-        draft_id: ID do draft S-2500 no MongoDB
+        draft_id: ID do draft S-2500
         ambiente: 'homologacao', 'producao_restrita' ou 'producao'
         
     Returns:
@@ -3876,7 +3873,7 @@ def consultar_s2500_esocial(
     Segue o mesmo padrão do S-2501 (GET /api/esocial/consultar/{record_id})
     
     Args:
-        draft_id: ID do draft S-2500 no MongoDB
+        draft_id: ID do draft S-2500
         ambiente: 'homologacao', 'producao_restrita' ou 'producao'
         
     Returns:
@@ -4021,7 +4018,7 @@ async def baixar_retorno_s5501_s2500(
     Equivalente ao /api/esocial/s5501/baixar-automatico/{record_id} do S-2501
     
     Args:
-        draft_id: ID do draft S-2500 no MongoDB
+        draft_id: ID do draft S-2500
         ambiente: 'homologacao', 'producao_restrita' ou 'producao'
     """
     logging.info(f"[S2500 BAIXAR RETORNO] Iniciando - draft_id={draft_id}, ambiente={ambiente}, user={current_user.username}")
@@ -4446,7 +4443,7 @@ async def consultar_cnpj_serpro(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Consulta CNPJ no SERPRO com cache MongoDB (síncrono)
+    Consulta CNPJ no SERPRO com cache SQLite
     """
     try:
         from services.serpro_service import SerpoCNPJService
@@ -4545,7 +4542,7 @@ async def consultar_simples_nacional(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Consulta Simples Nacional por CNPJ no SERPRO com cache MongoDB
+    Consulta Simples Nacional por CNPJ no SERPRO com cache SQLite
     
     Retorna:
     - optante_simples: se é optante do Simples Nacional

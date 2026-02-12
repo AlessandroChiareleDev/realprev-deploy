@@ -1,6 +1,5 @@
 """
-Script para criar usuário admin no SQLite (FALLBACK)
-Use este script se MongoDB não estiver disponível
+Script para criar usuário admin no SQLite
 
 Uso: python create_admin_sqlite.py
 """

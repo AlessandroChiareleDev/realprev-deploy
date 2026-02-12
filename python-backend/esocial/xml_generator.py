@@ -1160,7 +1160,7 @@ def generate_s2500_xml_from_draft(draft_data: dict, ide_transmissor: dict = None
     Gera XML S-2500 (Processo Trabalhista) a partir dos dados do rascunho.
     
     Args:
-        draft_data: Dicionário com formData do rascunho MongoDB
+        draft_data: Dicionário com formData do rascunho
         ide_transmissor: Dicionário com tpInsc e nrInsc do transmissor (opcional)
                         Se não fornecido, usa dados do ideEmpregador
         

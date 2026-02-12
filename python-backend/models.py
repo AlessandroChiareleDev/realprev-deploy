@@ -1091,11 +1091,11 @@ class CalcAutoParcCorrecDetalhe(database.Base):
 
 
 # ===================================================================
-# MODELOS MIGRADOS DO MONGODB (Migração MongoDB → SQLite)
+# MODELOS S-2500 E CACHE SERPRO
 # ===================================================================
 
 class S2500Draft(database.Base):
-    """Rascunhos/Eventos S-2500 (migrado do MongoDB s2500_drafts)"""
+    """Rascunhos/Eventos S-2500"""
     __tablename__ = "s2500_drafts"
     
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -1152,7 +1152,7 @@ class S2500Draft(database.Base):
 
 
 class SerproCacheCNPJ(database.Base):
-    """Cache SERPRO CNPJ (migrado do MongoDB serpro_cache)"""
+    """Cache SERPRO CNPJ"""
     __tablename__ = "serpro_cache_cnpj"
     
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -1165,7 +1165,7 @@ class SerproCacheCNPJ(database.Base):
 
 
 class SerproCacheCPF(database.Base):
-    """Cache SERPRO CPF (migrado do MongoDB serpro_cpf_cache)"""
+    """Cache SERPRO CPF"""
     __tablename__ = "serpro_cache_cpf"
     
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -1177,7 +1177,7 @@ class SerproCacheCPF(database.Base):
 
 
 class SerproCacheSimples(database.Base):
-    """Cache SERPRO Simples Nacional (migrado do MongoDB serpro_simples_cache)"""
+    """Cache SERPRO Simples Nacional"""
     __tablename__ = "serpro_cache_simples"
     
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -1189,7 +1189,7 @@ class SerproCacheSimples(database.Base):
 
 
 class SerproCacheCAEPF(database.Base):
-    """Cache SERPRO CAEPF (migrado do MongoDB serpro_caepf_cache)"""
+    """Cache SERPRO CAEPF"""
     __tablename__ = "serpro_cache_caepf"
     
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -1201,7 +1201,7 @@ class SerproCacheCAEPF(database.Base):
 
 
 class S2500WorkerCache(database.Base):
-    """Cache workers S-2500 → S-2501 (migrado do MongoDB s2500_worker_cache)"""
+    """Cache workers S-2500 → S-2501"""
     __tablename__ = "s2500_worker_cache"
     
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -1229,7 +1229,7 @@ class S2500WorkerCache(database.Base):
 
 
 class CPFConsultaExtra(database.Base):
-    """Cache consultas extras CAEPF+Simples (migrado do MongoDB cpf_consultas_extras)"""
+    """Cache consultas extras CAEPF+Simples"""
     __tablename__ = "cpf_consultas_extras"
     
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -1243,7 +1243,7 @@ class CPFConsultaExtra(database.Base):
 
 
 class EsocialEvent(database.Base):
-    """Eventos S-2500 enviados ao eSocial (migrado do MongoDB esocial_events)"""
+    """Eventos S-2500 enviados ao eSocial"""
     __tablename__ = "esocial_events"
     
     id = Column(Integer, primary_key=True, autoincrement=True)
