@@ -1099,7 +1099,6 @@ class S2500Draft(database.Base):
     __tablename__ = "s2500_drafts"
     
     id = Column(Integer, primary_key=True, autoincrement=True)
-    mongo_id = Column(String(50), nullable=True, unique=True)
     form_data = Column(Text, nullable=False)  # JSON completo do wizard
     cpf_trab = Column(String(11), index=True)
     nm_trab = Column(String(200))

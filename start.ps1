@@ -42,12 +42,12 @@ if ($port8001) {
 
 # [2/2] Frontend
 Write-Host "[2/2] Frontend (React)..." -ForegroundColor Yellow
-$port5173 = Get-NetTCPConnection -LocalPort 5173 -ErrorAction SilentlyContinue
-if ($port5173) {
-    Write-Host "  OK Frontend ja rodando (5173)" -ForegroundColor Green
+$port3000 = Get-NetTCPConnection -LocalPort 3000 -ErrorAction SilentlyContinue
+if ($port3000) {
+    Write-Host "  OK Frontend ja rodando (3000)" -ForegroundColor Green
 } else {
-    Start-Process powershell -ArgumentList '-NoExit', '-Command', "cd '$rootDir\frontend'; npm run dev"
-    Write-Host "  OK Frontend iniciado (5173)" -ForegroundColor Green
+    Start-Process powershell -ArgumentList '-NoExit', '-Command', "cd '$rootDir\frontend'; npm start"
+    Write-Host "  OK Frontend iniciado (3000)" -ForegroundColor Green
 }
 
 # Resumo
@@ -57,7 +57,7 @@ Write-Host " Sistema iniciado!" -ForegroundColor Green
 Write-Host "============================================" -ForegroundColor Green
 Write-Host ""
 Write-Host " URLs:" -ForegroundColor Cyan
-Write-Host "   Frontend:  http://localhost:5173" -ForegroundColor White
+Write-Host "   Frontend:  http://localhost:3000" -ForegroundColor White
 Write-Host "   Backend:   http://localhost:8001" -ForegroundColor White
 Write-Host "   API Docs:  http://localhost:8001/docs" -ForegroundColor White
 Write-Host "   Banco:     SQLite (python-backend/s2501.db)" -ForegroundColor White
