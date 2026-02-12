@@ -16,5 +16,3 @@ APScheduler
 python-dateutil
 python-dotenv
 httpx
-motor
-pymongo

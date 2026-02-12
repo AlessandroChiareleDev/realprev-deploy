@@ -16,9 +16,11 @@ import logging
 from datetime import datetime, timedelta
 from typing import Optional, Dict, Any
 
+import json as _json
 import httpx
 from dotenv import load_dotenv
 
+import models
 from models_extra.cpf_consulta_extra import (
     CAEPFInfo,
     SimplesNacionalInfo,
@@ -55,14 +57,13 @@ class CAEPFSimplesService:
     
     def __init__(self, db, environment: str = "production"):
         """
-        Inicializa o serviço
+        Inicializa o servico
         
         Args:
-            db: Database MongoDB (motor async)
+            db: SQLAlchemy Session
             environment: "production" ou "trial"
         """
         self.db = db
-        self.collection = db[self.COLLECTION_NAME]
         self.environment = environment
         
         # Verificar se tem credenciais SERPRO
@@ -108,7 +109,7 @@ class CAEPFSimplesService:
         
         # 1. Verificar cache
         if not force_refresh:
-            cache = await self._buscar_cache(cpf_limpo)
+            cache = self._buscar_cache(cpf_limpo)
             if cache and not self._cache_expirado(cache):
                 logger.info(f"Retornando dados do cache para CPF {cpf_limpo[:3]}***")
                 return ConsultaExtraResponse(
@@ -143,7 +144,7 @@ class CAEPFSimplesService:
         )
         
         # 4. Salvar no cache
-        await self._salvar_cache(cpf_limpo, {
+        self._salvar_cache(cpf_limpo, {
             "cpf": cpf_limpo,
             "caepf": caepf_info.dict() if caepf_info else None,
             "simples_nacional": simples_info.dict() if simples_info else None,
@@ -383,35 +384,65 @@ class CAEPFSimplesService:
         return datetime.utcnow() > cache_valido_ate
     
     # =========================================================================
-    # CACHE MONGODB
+    # CACHE SQLITE
     # =========================================================================
     
-    async def _buscar_cache(self, cpf: str) -> Optional[Dict]:
-        """Busca dados no cache do MongoDB"""
+    def _buscar_cache(self, cpf: str) -> Optional[Dict]:
+        """Busca dados no cache SQLite"""
         try:
-            return await self.collection.find_one({"cpf": cpf})
+            row = self.db.query(models.CPFConsultaExtra).filter(
+                models.CPFConsultaExtra.cpf == cpf
+            ).first()
+            if not row:
+                return None
+            result = {"cpf": row.cpf}
+            if row.caepf:
+                result["caepf"] = _json.loads(row.caepf)
+            if row.simples_nacional:
+                result["simples_nacional"] = _json.loads(row.simples_nacional)
+            if row.cache_valido_ate:
+                result["cache_valido_ate"] = row.cache_valido_ate
+            return result
         except Exception as e:
             logger.error(f"Erro ao buscar cache: {e}")
             return None
     
-    async def _salvar_cache(self, cpf: str, dados: Dict):
-        """Salva dados no cache do MongoDB"""
+    def _salvar_cache(self, cpf: str, dados: Dict):
+        """Salva dados no cache SQLite"""
         try:
-            await self.collection.update_one(
-                {"cpf": cpf},
-                {"$set": dados},
-                upsert=True
-            )
+            existing = self.db.query(models.CPFConsultaExtra).filter(
+                models.CPFConsultaExtra.cpf == cpf
+            ).first()
+            if existing:
+                if dados.get("caepf"):
+                    existing.caepf = _json.dumps(dados["caepf"])
+                if dados.get("simples_nacional"):
+                    existing.simples_nacional = _json.dumps(dados["simples_nacional"])
+                existing.consultado_em = dados.get("updated_at", datetime.utcnow())
+                existing.cache_valido_ate = dados.get("cache_valido_ate")
+            else:
+                new_row = models.CPFConsultaExtra(
+                    cpf=cpf,
+                    caepf=_json.dumps(dados["caepf"]) if dados.get("caepf") else None,
+                    simples_nacional=_json.dumps(dados["simples_nacional"]) if dados.get("simples_nacional") else None,
+                    consultado_em=dados.get("created_at", datetime.utcnow()),
+                    cache_valido_ate=dados.get("cache_valido_ate")
+                )
+                self.db.add(new_row)
+            self.db.commit()
             logger.info(f"Cache salvo para CPF {cpf[:3]}***")
         except Exception as e:
             logger.error(f"Erro ao salvar cache: {e}")
     
     async def limpar_cache_cpf(self, cpf: str) -> bool:
-        """Remove cache de um CPF específico"""
+        """Remove cache de um CPF especifico"""
         try:
             cpf_limpo = self._limpar_cpf(cpf)
-            result = await self.collection.delete_one({"cpf": cpf_limpo})
-            return result.deleted_count > 0
+            deleted = self.db.query(models.CPFConsultaExtra).filter(
+                models.CPFConsultaExtra.cpf == cpf_limpo
+            ).delete()
+            self.db.commit()
+            return deleted > 0
         except Exception as e:
             logger.error(f"Erro ao limpar cache: {e}")
             return False

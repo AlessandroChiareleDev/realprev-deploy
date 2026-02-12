@@ -7,12 +7,12 @@ Exporta dados de correção monetária em CSV para importação em sistemas fina
 from sqlalchemy.orm import Session, joinedload
 from models import (
     EvtContProc, CalcAuto100Correc, CalcAuto100CorrecDetalhe,
-    CalcAutoParcCorrec, CalcAutoParcCorrecDetalhe, IdeTrab
+    CalcAutoParcCorrec, CalcAutoParcCorrecDetalhe, IdeTrab, S2500Draft
 )
 import csv
+import json as _json
 from io import StringIO
 from decimal import Decimal
-from mongodb_config import get_sync_db
 import logging
 
 logger = logging.getLogger(__name__)
@@ -72,17 +72,16 @@ def gerar_relatorio_csv(db: Session, evt_cont_proc_id: int) -> str:
             razao_social = empresa.nome
         else:
             try:
-                db_mongo = get_sync_db()
-                s2500_collection = db_mongo['s2500_drafts']
-                draft = s2500_collection.find_one({'nrProcTrab': processo.nrProcTrab})
-                
-                if draft and 'formData' in draft:
-                    form_data = draft['formData']
-                    if 'ideEmpregador' in form_data:
-                        ide_emp = form_data['ideEmpregador']
+                draft = db.query(S2500Draft).filter(S2500Draft.nr_proc_trab == processo.nrProcTrab).first()
+                if draft and draft.form_data:
+                    form_data = _json.loads(draft.form_data)
+                    ide_emp = form_data.get('ideEmpregador')
+                    if isinstance(ide_emp, list) and len(ide_emp) > 0:
+                        ide_emp = ide_emp[0]
+                    if ide_emp and isinstance(ide_emp, dict):
                         razao_social = ide_emp.get('nmRazao', ide_emp.get('nmEmpresa', 'N/A'))
             except Exception as e:
-                logger.error(f"Erro ao buscar empresa no MongoDB: {e}")
+                logger.error(f"Erro ao buscar empresa no S2500Draft: {e}")
     
     # Formatar CPF
     cpf_formatado = formatar_cpf(calc_auto100.cpf) if calc_auto100.cpf else 'N/A'
@@ -90,21 +89,19 @@ def gerar_relatorio_csv(db: Session, evt_cont_proc_id: int) -> str:
     # Buscar nome do trabalhador
     nome_trabalhador = 'N/A'
     try:
-        db_mongo = get_sync_db()
-        s2500_collection = db_mongo['s2500_drafts']
-        draft = s2500_collection.find_one({'nrProcTrab': processo.nrProcTrab})
-        
-        if draft and 'formData' in draft:
-            form_data = draft['formData']
-            if 'ideTrab' in form_data:
-                ide_trab = form_data['ideTrab']
-                # Suporta dict ou list
+        draft = db.query(S2500Draft).filter(S2500Draft.nr_proc_trab == processo.nrProcTrab).first()
+        if draft:
+            if draft.nm_trab:
+                nome_trabalhador = draft.nm_trab
+            elif draft.form_data:
+                form_data = _json.loads(draft.form_data)
+                ide_trab = form_data.get('ideTrab')
                 if isinstance(ide_trab, dict):
                     nome_trabalhador = ide_trab.get('nmTrab', 'N/A')
                 elif isinstance(ide_trab, list) and len(ide_trab) > 0:
                     nome_trabalhador = ide_trab[0].get('nmTrab', 'N/A')
     except Exception as e:
-        logger.error(f"Erro ao buscar trabalhador no MongoDB: {e}")
+        logger.error(f"Erro ao buscar trabalhador: {e}")
     
     # Buscar detalhes ordenados CRONOLOGICAMENTE
     from sqlalchemy import func

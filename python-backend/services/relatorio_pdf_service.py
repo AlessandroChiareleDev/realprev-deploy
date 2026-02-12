@@ -6,9 +6,11 @@ Exporta dados de correção monetária em PDF formatado profissionalmente
 
 import logging
 from sqlalchemy.orm import Session, joinedload
+import json as _json
 from models import (
     EvtContProc, CalcAuto100Correc, CalcAuto100CorrecDetalhe,
-    CalcAutoParcCorrec, CalcAutoParcCorrecDetalhe, IdeTrab
+    CalcAutoParcCorrec, CalcAutoParcCorrecDetalhe, IdeTrab,
+    S2500Draft
 )
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib import colors
@@ -19,7 +21,6 @@ from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from io import BytesIO
 from decimal import Decimal
 from datetime import datetime, timedelta
-from mongodb_config import get_sync_db
 
 logger = logging.getLogger(__name__)
 
@@ -118,123 +119,50 @@ def gerar_relatorio_pdf(db: Session, evt_cont_proc_id: int) -> bytes:
             if valor:
                 razao_social = valor
                 break
-        # Se não tem no SQLite, tentar buscar no MongoDB
+        # Se nao tem no SQLite, tentar buscar no S2500Draft
         if razao_social == 'N/A':
-            logger.info("Tentando buscar razão social no MongoDB...")
+            logger.info("Tentando buscar razao social no S2500Draft...")
             try:
-                db_mongo = get_sync_db()
-                s2500_collection = db_mongo['s2500_drafts']
-                draft = s2500_collection.find_one({'nrProcTrab': processo.nrProcTrab})
-                if draft:
-                    logger.info(f"Draft MongoDB encontrado. Campos: {list(draft.keys())}")
-                    logger.info(f"Draft MongoDB conteúdo: {draft}")
-                    # Dados podem estar em formData.ideEmpregador
-                    ide_emp = None
-                    if 'formData' in draft and isinstance(draft['formData'], dict):
-                        form_data = draft['formData']
-                        logger.info(f"formData keys: {list(form_data.keys())}")
-                        for k, v in form_data.items():
-                            logger.info(f"formData[{k!r}] = {v!r}")
-                        if 'ideEmpregador' not in form_data:
-                            logger.warning("ideEmpregador NÃO EXISTE em formData! formData keys: %s", list(form_data.keys()))
-                        else:
-                            ide_emp = form_data.get('ideEmpregador')
-                            try:
-                                logger.info(f"Conteúdo bruto de ideEmpregador (repr): {repr(ide_emp)}")
-                                logger.info(f"Conteúdo bruto de ideEmpregador (str): {str(ide_emp)}")
-                            except Exception as e:
-                                logger.error(f"Erro ao serializar ideEmpregador para log: {e}")
-                            if ide_emp is None:
-                                logger.warning("ideEmpregador em formData está None! formData completo: %s", form_data)
-                            else:
-                                if isinstance(ide_emp, list):
-                                    logger.info(f"ideEmpregador é lista, tamanho={len(ide_emp)}")
-                                    if len(ide_emp) > 0:
-                                        logger.info(f"Primeiro elemento de ideEmpregador: {ide_emp[0]}")
-                                        ide_emp = ide_emp[0]
-                    if not ide_emp and 'ideEmpregador' in draft:
-                        ide_emp = draft['ideEmpregador']
-                        logger.info(f"ideEmpregador direto no draft: {ide_emp}")
-                        if isinstance(ide_emp, list) and len(ide_emp) > 0:
-                            logger.info(f"ideEmpregador é lista, usando primeiro elemento: {ide_emp[0]}")
-                            ide_emp = ide_emp[0]
-                    if ide_emp:
+                draft = db.query(S2500Draft).filter(S2500Draft.nr_proc_trab == processo.nrProcTrab).first()
+                if draft and draft.form_data:
+                    form_data = _json.loads(draft.form_data)
+                    ide_emp = form_data.get('ideEmpregador')
+                    if isinstance(ide_emp, list) and len(ide_emp) > 0:
+                        ide_emp = ide_emp[0]
+                    if ide_emp and isinstance(ide_emp, dict):
                         for campo in ['nmRazao', 'nmEmpresa', 'nome', 'razao_social', 'nome_fantasia']:
-                            valor = None
-                            if isinstance(ide_emp, dict):
-                                valor = ide_emp.get(campo)
-                            logger.info(f"Tentando campo '{campo}' em ideEmpregador: {valor}")
+                            valor = ide_emp.get(campo)
                             if valor:
                                 razao_social = valor
-                                logger.info(f"Razão social do MongoDB: {razao_social}")
+                                logger.info(f"Razao social do S2500Draft: {razao_social}")
                                 break
-                        if razao_social == 'N/A':
-                            logger.warning(f"Nenhum campo de razão social encontrado em ideEmpregador: {ide_emp}")
-                    else:
-                        logger.warning("ideEmpregador não encontrado no draft do MongoDB.")
                 else:
-                    logger.warning(f"Draft não encontrado no MongoDB para processo {processo.nrProcTrab}")
+                    logger.warning(f"Draft nao encontrado para processo {processo.nrProcTrab}")
             except Exception as e:
-                logger.error(f"Erro ao buscar empresa no MongoDB: {e}", exc_info=True)
+                logger.error(f"Erro ao buscar empresa no S2500Draft: {e}", exc_info=True)
     else:
         logger.warning("Empresa não encontrada no relacionamento do processo")
     
     # Formatar CPF
     cpf_formatado = formatar_cpf(calc_auto100.cpf) if calc_auto100.cpf else 'N/A'
     
-    # Buscar nome do trabalhador do MongoDB (S-2500)
+    # Buscar nome do trabalhador do S2500Draft
     nome_trabalhador = 'N/A'
     try:
-        db_mongo = get_sync_db()
-        s2500_collection = db_mongo['s2500_drafts']
-        
-        logger.info(f"Buscando trabalhador no MongoDB para processo: {processo.nrProcTrab}")
-        
-        # Estratégia 1: Buscar pelo nrProcTrab
-        draft = s2500_collection.find_one({'nrProcTrab': processo.nrProcTrab})
-        
-        # Estratégia 2: Se não encontrou, buscar pelo CPF
-        if not draft and calc_auto100.cpf:
-            logger.info(f"Tentando buscar por CPF: {calc_auto100.cpf}")
-            draft = s2500_collection.find_one({'ideTrab.cpfTrab': calc_auto100.cpf})
-        
+        draft = db.query(S2500Draft).filter(S2500Draft.nr_proc_trab == processo.nrProcTrab).first()
         if draft:
-            logger.info(f"Draft encontrado no MongoDB. Campos: {list(draft.keys())}")
-            
-            # Dados podem estar em formData.ideTrab
-            if 'formData' in draft and isinstance(draft['formData'], dict):
-                form_data = draft['formData']
-                logger.info(f"formData encontrado. Campos: {list(form_data.keys())}")
-                
-                if 'ideTrab' in form_data:
-                    ide_trab = form_data['ideTrab']
-                    if isinstance(ide_trab, list) and len(ide_trab) > 0:
-                        nome_trabalhador = ide_trab[0].get('nmTrab', 'N/A')
-                        logger.info(f"Nome do trabalhador (formData lista): {nome_trabalhador}")
-                    elif isinstance(ide_trab, dict):
-                        nome_trabalhador = ide_trab.get('nmTrab', 'N/A')
-                        logger.info(f"Nome do trabalhador (formData dict): {nome_trabalhador}")
-            
-            # Ou diretamente em ideTrab (estrutura antiga)
-            if nome_trabalhador == 'N/A' and 'ideTrab' in draft:
-                ide_trab = draft['ideTrab']
-                if isinstance(ide_trab, list) and len(ide_trab) > 0:
-                    nome_trabalhador = ide_trab[0].get('nmTrab', 'N/A')
-                    logger.info(f"Nome do trabalhador (direto lista): {nome_trabalhador}")
-                elif isinstance(ide_trab, dict):
+            # Try direct column first
+            if draft.nm_trab:
+                nome_trabalhador = draft.nm_trab
+            elif draft.form_data:
+                form_data = _json.loads(draft.form_data)
+                ide_trab = form_data.get('ideTrab')
+                if isinstance(ide_trab, dict):
                     nome_trabalhador = ide_trab.get('nmTrab', 'N/A')
-                    logger.info(f"Nome do trabalhador (direto dict): {nome_trabalhador}")
-            
-            # Campo direto nmTrab
-            if nome_trabalhador == 'N/A' and 'nmTrab' in draft:
-                nome_trabalhador = draft['nmTrab']
-                logger.info(f"Nome do trabalhador (campo direto): {nome_trabalhador}")
-        else:
-            logger.warning(f"Draft não encontrado no MongoDB para processo {processo.nrProcTrab}")
+                elif isinstance(ide_trab, list) and len(ide_trab) > 0:
+                    nome_trabalhador = ide_trab[0].get('nmTrab', 'N/A')
     except Exception as e:
-        # Se falhar, continua com N/A
-        logger.error(f"Erro ao buscar nome do trabalhador: {e}")
-        pass
+        logger.error(f"Erro ao buscar trabalhador: {e}")
     
     # Buscar detalhes ordenados CRONOLOGICAMENTE
     from sqlalchemy import func

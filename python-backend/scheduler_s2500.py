@@ -13,7 +13,6 @@ import logging
 from logging.handlers import RotatingFileHandler
 import json
 import os
-from mongodb_config import get_database
 from esocial.esocial_client import ESocialClient
 from esocial.certificate_manager import CertificateManager
 from config import ESOCIAL_AMBIENTE, SCHEDULER_INTERVAL_MINUTES
@@ -138,11 +137,7 @@ def verificar_e_consultar_s2500_pendentes():
     timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     logger.info(f"🔄 [{timestamp}] Iniciando verificação de S-2500 pendentes...")
     
-    # Conectar ao MongoDB
-    db = get_database()
-    collection = db['esocial_events']
-    
-    # Buscar certificado ativo no SQLite
+    # Usar SQLite via SQLAlchemy
     sql_db = SessionLocal()
     try:
         certificado = sql_db.query(models.Certificado).filter(
@@ -175,117 +170,105 @@ def verificar_e_consultar_s2500_pendentes():
         except Exception as e:
             logger.error(f"❌ Erro ao processar certificado: {e}")
             return
+        
+        # Buscar eventos S-2500 pendentes no SQLite
+        cinco_minutos_atras = datetime.now() - timedelta(minutes=5)
+        
+        pendentes = sql_db.query(models.EsocialEvent).filter(
+            models.EsocialEvent.protocolo != None,
+            models.EsocialEvent.protocolo != '',
+            models.EsocialEvent.status.in_(['sent', 'PENDENTE/ENVIADO', 'S']),
+            models.EsocialEvent.created_at < cinco_minutos_atras
+        ).all()
+    
+        if not pendentes:
+            logger.info(f"✅ [{timestamp}] Nenhum S-2500 pendente encontrado")
+            salvar_resumo_log(timestamp, 0, [])
+            return
+    
+        logger.info(f"📋 [{timestamp}] Encontrados {len(pendentes)} evento(s) S-2500 pendente(s)")
+    
+        # Processar cada evento pendente
+        sucessos = 0
+        erros = 0
+        ainda_processando = 0
+        processos_detalhes = []
+    
+        for event in pendentes:
+            draft_id = str(event.id)
+            protocolo = event.protocolo or ''
+            cpf_trab = event.cpf_trab or 'N/A'
+            nr_proc = event.nr_proc_trab or 'N/A'
             
+            logger.info(f"Consultando evento {draft_id} - CPF: {cpf_trab} - Processo: {nr_proc} - Protocolo: {protocolo}")
+            
+            try:
+                # Consultar retorno
+                resultado = consultar_retorno_s2500(
+                    draft_id=draft_id,
+                    protocolo=protocolo,
+                    ambiente=ESOCIAL_AMBIENTE,
+                    certificado_pfx=certificado_pfx,
+                    senha_cert=senha_cert
+                )
+                
+                # Atualizar SQLite conforme resultado
+                if resultado['status'] == 'processed':
+                    event.status = 'processed'
+                    event.recibo = resultado.get('recibo')
+                    event.data_processamento = resultado.get('data_processamento')
+                    event.updated_at = datetime.now()
+                    sql_db.commit()
+                    sucessos += 1
+                    processos_detalhes.append({
+                        'draft_id': draft_id,
+                        'cpf': cpf_trab,
+                        'processo': nr_proc,
+                        'resultado': 'PROCESSADO',
+                        'recibo': resultado.get('recibo', 'N/A')
+                    })
+                    logger.info(f"Draft {draft_id} processado com sucesso! Recibo: {resultado.get('recibo')}")
+                    
+                elif resultado['status'] == 'rejected':
+                    ocorrencias = resultado.get('ocorrencias', [])
+                    event.status = 'REJEITADO'
+                    event.ocorrencias = json.dumps(ocorrencias, ensure_ascii=False) if ocorrencias else None
+                    event.data_processamento = resultado.get('data_processamento')
+                    event.updated_at = datetime.now()
+                    sql_db.commit()
+                    erros += 1
+                    processos_detalhes.append({
+                        'draft_id': draft_id,
+                        'cpf': cpf_trab,
+                        'processo': nr_proc,
+                        'resultado': 'REJEITADO',
+                        'erros': len(ocorrencias)
+                    })
+                    logger.warning(f"Draft {draft_id} REJEITADO! {len(ocorrencias)} erro(s)")
+                    
+                elif resultado['status'] == 'pending':
+                    ainda_processando += 1
+                    processos_detalhes.append({
+                        'draft_id': draft_id,
+                        'cpf': cpf_trab,
+                        'processo': nr_proc,
+                        'resultado': 'AGUARDANDO'
+                    })
+                    logger.info(f"Draft {draft_id} ainda processando...")
+                    
+                else:  # error
+                    erros += 1
+                    logger.error(f"Erro ao consultar draft {draft_id}: {resultado.get('erro')}")
+                    
+            except Exception as e:
+                erros += 1
+                logger.error(f"Excecao ao processar draft {draft_id}: {e}")
+        
+        # Resumo final
+        logger.info(f"[{timestamp}] Resumo: {sucessos} processados, {erros} erros, {ainda_processando} aguardando")
+        salvar_resumo_log(timestamp, len(pendentes), processos_detalhes)
     finally:
         sql_db.close()
-    
-    # Buscar eventos S-2500 pendentes
-    cinco_minutos_atras = datetime.now() - timedelta(minutes=5)
-    
-    pendentes = list(collection.find({
-        'protocolo': {'$exists': True, '$ne': None, '$ne': ''},
-        'status': {'$in': ['sent', 'PENDENTE/ENVIADO', 'S']},
-        'created_at': {'$lt': cinco_minutos_atras}
-    }))
-    
-    if not pendentes:
-        logger.info(f"✅ [{timestamp}] Nenhum S-2500 pendente encontrado")
-        salvar_resumo_log(timestamp, 0, [])
-        return
-    
-    logger.info(f"📋 [{timestamp}] Encontrados {len(pendentes)} evento(s) S-2500 pendente(s)")
-    
-    # Processar cada evento pendente
-    sucessos = 0
-    erros = 0
-    ainda_processando = 0
-    processos_detalhes = []
-    
-    for draft in pendentes:
-        draft_id = str(draft['_id'])
-        protocolo = draft.get('protocolo', '')
-        cpf_trab = draft.get('formData', {}).get('ideTrab', {}).get('cpfTrab', 'N/A')
-        nr_proc = draft.get('formData', {}).get('infoProcesso', {}).get('nrProcTrab', 'N/A')
-        
-        logger.info(f"📄 Consultando draft {draft_id} - CPF: {cpf_trab} - Processo: {nr_proc} - Protocolo: {protocolo}")
-        
-        try:
-            # Consultar retorno
-            resultado = consultar_retorno_s2500(
-                draft_id=draft_id,
-                protocolo=protocolo,
-                ambiente=ESOCIAL_AMBIENTE,
-                certificado_pfx=certificado_pfx,
-                senha_cert=senha_cert
-            )
-            
-            # Atualizar MongoDB conforme resultado
-            if resultado['status'] == 'processed':
-                collection.update_one(
-                    {'_id': draft['_id']},
-                    {
-                        '$set': {
-                            'status': 'processed',
-                            'recibo': resultado.get('recibo'),
-                            'data_processamento': resultado.get('data_processamento'),
-                            'updated_at': datetime.now()
-                        }
-                    }
-                )
-                sucessos += 1
-                processos_detalhes.append({
-                    'draft_id': draft_id,
-                    'cpf': cpf_trab,
-                    'processo': nr_proc,
-                    'resultado': 'PROCESSADO ✅',
-                    'recibo': resultado.get('recibo', 'N/A')
-                })
-                logger.info(f"✅ Draft {draft_id} processado com sucesso! Recibo: {resultado.get('recibo')}")
-                
-            elif resultado['status'] == 'rejected':
-                ocorrencias = resultado.get('ocorrencias', [])
-                collection.update_one(
-                    {'_id': draft['_id']},
-                    {
-                        '$set': {
-                            'status': 'REJEITADO',
-                            'ocorrencias': ocorrencias,
-                            'data_processamento': resultado.get('data_processamento'),
-                            'updated_at': datetime.now()
-                        }
-                    }
-                )
-                erros += 1
-                processos_detalhes.append({
-                    'draft_id': draft_id,
-                    'cpf': cpf_trab,
-                    'processo': nr_proc,
-                    'resultado': 'REJEITADO ❌',
-                    'erros': len(ocorrencias)
-                })
-                logger.warning(f"❌ Draft {draft_id} REJEITADO! {len(ocorrencias)} erro(s)")
-                
-            elif resultado['status'] == 'pending':
-                ainda_processando += 1
-                processos_detalhes.append({
-                    'draft_id': draft_id,
-                    'cpf': cpf_trab,
-                    'processo': nr_proc,
-                    'resultado': 'AGUARDANDO ⏳'
-                })
-                logger.info(f"⏳ Draft {draft_id} ainda processando...")
-                
-            else:  # error
-                erros += 1
-                logger.error(f"❌ Erro ao consultar draft {draft_id}: {resultado.get('erro')}")
-                
-        except Exception as e:
-            erros += 1
-            logger.error(f"❌ Exceção ao processar draft {draft_id}: {e}")
-    
-    # Resumo final
-    logger.info(f"📊 [{timestamp}] Resumo: {sucessos} processados, {erros} erros, {ainda_processando} aguardando")
-    salvar_resumo_log(timestamp, len(pendentes), processos_detalhes)
 
 def job_wrapper():
     """Wrapper para executar verificação síncrona"""
