@@ -3090,6 +3090,13 @@ async def get_municipios_ibge(
     - q: termo de busca (nome do município)
     - uf: filtrar por UF (sigla, ex: SP)
     """
+    # Exigir ao menos um filtro para evitar timeout ao buscar todos os 5570+ municípios
+    if not uf and not q:
+        raise HTTPException(
+            status_code=400,
+            detail="Informe ao menos 'uf' ou 'q' para buscar municípios"
+        )
+    
     try:
         import requests
         
@@ -3098,10 +3105,10 @@ async def get_municipios_ibge(
             # Buscar municípios de uma UF específica
             url = f"https://servicodados.ibge.gov.br/api/v1/localidades/estados/{uf}/municipios"
         else:
-            # Buscar todos os municípios
+            # Buscar todos os municípios (filtro q obrigatório neste caso)
             url = "https://servicodados.ibge.gov.br/api/v1/localidades/municipios"
         
-        response = requests.get(url, timeout=10)
+        response = requests.get(url, timeout=15)
         response.raise_for_status()
         
         municipios = response.json()
@@ -3114,15 +3121,18 @@ async def get_municipios_ibge(
                 if q_normalized in normalize_text(m.get('nome', ''))
             ]
         
-        # Formatar resposta
+        # Formatar resposta (com proteção contra valores None)
         result = []
         for m in municipios:
+            microrregiao = m.get('microrregiao') or {}
+            mesorregiao = microrregiao.get('mesorregiao') or {}
+            uf_data = mesorregiao.get('UF') or {}
             result.append({
                 'codigo': str(m.get('id', '')),
                 'nome': m.get('nome', ''),
-                'uf': m.get('microrregiao', {}).get('mesorregiao', {}).get('UF', {}).get('sigla', ''),
-                'microrregiao': m.get('microrregiao', {}),
-                'mesorregiao': m.get('microrregiao', {}).get('mesorregiao', {})
+                'uf': uf_data.get('sigla', ''),
+                'microrregiao': microrregiao,
+                'mesorregiao': mesorregiao
             })
         
         return result[:100]  # Limitar a 100 resultados
