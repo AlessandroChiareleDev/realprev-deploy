@@ -419,8 +419,8 @@ const ReposWebServiceS2500 = () => {
             
             // Redirecionar automaticamente para S-2501 
             if (draftData) {
-                // Usar o company_id que vem do draft MongoDB (ID numérico do SQLite)
-                // O company_id está na raiz do documento MongoDB, não em formData
+                // Usar o company_id que vem do draft (ID numérico do SQLite)
+                // O company_id está na raiz do draft, não em formData
                 const companyId = draftData.company_id || 'default';
                 const cpfTrab = draftData.formData?.ideTrab?.cpfTrab?.replace(/\D/g, '') || '';
                 const nrProcTrab = draftData.formData?.ideProcTrab?.nrProcTrab?.replace(/\D/g, '') || '';
@@ -831,7 +831,7 @@ const ReposWebServiceS2500 = () => {
                     }
                 };
                 
-                // Salvar draft atualizado no MongoDB
+                // Salvar draft atualizado
                 await axios.post(
                     'http://localhost:8001/api/s2500/draft',
                     {

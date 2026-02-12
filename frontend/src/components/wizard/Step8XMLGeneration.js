@@ -477,7 +477,7 @@ ${interm.hrsTrab ? `                <hrsTrab>${interm.hrsTrab}</hrsTrab>\n` : ''
     alert('XML copiado para a área de transferência!');
   };
 
-  const saveToMongoDB = async () => {
+  const saveDraft = async () => {
     setIsSaving(true);
     setSaveResult(null);
     
@@ -716,7 +716,7 @@ ${interm.hrsTrab ? `                <hrsTrab>${interm.hrsTrab}</hrsTrab>\n` : ''
           </button>
 
           <button 
-            onClick={saveToMongoDB} 
+            onClick={saveDraft} 
             style={{
               ...styles.secondaryButton,
               ...((!xmlContent || isSaving) ? styles.disabledButton : {})

@@ -314,7 +314,7 @@ export default function WizardS2500() {
           return true;
         }
         
-        // Aceitar ObjectIds do MongoDB (24 caracteres hexadecimais)
+        // Aceitar IDs hexadecimais legados (24 caracteres)
         if (/^[0-9a-fA-F]{24}$/.test(id)) {
           return true;
         }
@@ -366,7 +366,7 @@ export default function WizardS2500() {
         });
         
         if (draftId && responses[2]) {
-          console.log('📥 Draft recebido do MongoDB:', responses[2].data);
+          console.log('📥 Draft recebido:', responses[2].data);
           console.log('  - ID:', responses[2].data.id);
           console.log('  - formData exists?', !!responses[2].data.formData);
           console.log('  - formData keys:', responses[2].data.formData ? Object.keys(responses[2].data.formData) : 'N/A');
