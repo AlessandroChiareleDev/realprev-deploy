@@ -124,6 +124,21 @@ git push origin feature/mongodb-to-sqlite
 O Xande (na outra máquina) só consegue ver o que você fez se estiver no repositório remoto.  
 Se não fizer push, é como se você não existisse.
 
+### ⚠️ REGRA #2 — NUNCA COMMITE .pyc
+
+**ANTES de fazer `git add .`, SEMPRE execute:**
+
+```powershell
+git rm --cached -r python-backend/esocial/__pycache__/ python-backend/services/__pycache__/ python-backend/__pycache__/ 2>$null
+```
+
+Ou use `git add` seletivo em vez de `git add .`:
+```powershell
+git add tech/ python-backend/*.py python-backend/requirements.txt frontend/src/
+```
+
+O `.gitignore` já ignora `*.pyc` e `__pycache__/`, mas se a pasta já foi tracked antes, o `git add .` vai incluir de novo. **Isso já aconteceu 3 vezes. Não repita.**
+
 ### ⚠️ Demais Regras
 
 1. **NUNCA** commite arquivos `.pyc`, `__pycache__/`, `node_modules/`, `*.db`

@@ -16,3 +16,6 @@ APScheduler
 python-dateutil
 python-dotenv
 httpx
+beautifulsoup4
+reportlab
+openpyxl
