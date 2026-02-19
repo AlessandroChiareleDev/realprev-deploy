@@ -1,0 +1,150 @@
+{
+  "serpro_cache_cnpj": [
+    {
+      "id": 1,
+      "cnpj": "33396139000155",
+      "data": "{\"ni\": \"33396139000155\", \"tipoEstabelecimento\": \"1\", \"nomeEmpresarial\": \"AVANTE AGROPECUARIA LTDA\", \"nomeFantasia\": \"\", \"situacaoCadastral\": {\"codigo\": \"2\", \"data\": \"2019-04-17\", \"motivo\": \"\"}, \"naturezaJuridica\": {\"codigo\": \"2062\", \"descricao\": \"Sociedade Empres\\u00e1ria Limitada\"}, \"dataAbertura\": \"2019-04-17\", \"cnaePrincipal\": {\"codigo\": \"4771704\", \"descricao\": \"Com\\u00e9rcio varejista de medicamentos veterin\\u00e1rios\"}, \"cnaeSecundarias\": [{\"codigo\": \"4619200\", \"descricao\": \"Representantes comerciais e agentes do com\\u00e9rcio de mercadorias em geral n\\u00e3o especializado\"}, {\"codigo\": \"4683400\", \"descricao\": \"Com\\u00e9rcio atacadista de defensivos agr\\u00edcolas, adubos, fertilizantes e corretivos do solo\"}, {\"codigo\": \"4744001\", \"descricao\": \"Com\\u00e9rcio varejista de ferragens e ferramentas\"}, {\"codigo\": \"4763604\", \"descricao\": \"Com\\u00e9rcio varejista de artigos de ca\\u00e7a, pesca e camping\"}, {\"codigo\": \"4781400\", \"descricao\": \"Com\\u00e9rcio varejista de artigos do vestu\\u00e1rio e acess\\u00f3rios\"}, {\"codigo\": \"4782201\", \"descricao\": \"Com\\u00e9rcio varejista de cal\\u00e7ados\"}, {\"codigo\": \"4789002\", \"descricao\": \"Com\\u00e9rcio varejista de plantas e flores naturais\"}, {\"codigo\": \"4789004\", \"descricao\": \"Com\\u00e9rcio varejista de animais vivos e de artigos e alimentos para animais de estima\\u00e7\\u00e3o\"}, {\"codigo\": \"4789005\", \"descricao\": \"Com\\u00e9rcio varejista de produtos saneantes domissanit\\u00e1rios\"}], \"endereco\": {\"tipoLogradouro\": \"AVENIDA\", \"logradouro\": \"PREFEITO SAMUEL BATISTA CRUZ\", \"numero\": \"1390\", \"complemento\": \"\", \"cep\": \"29901420\", \"bairro\": \"ARACA\", \"municipio\": {\"codigo\": \"5663\", \"descricao\": \"LINHARES\"}, \"uf\": \"ES\", \"pais\": {\"codigo\": \"105\", \"descricao\": \"BRASIL\"}}, \"municipioJurisdicao\": {\"codigo\": \"0720103\", \"descricao\": \"LINHARES\"}, \"telefones\": [{\"ddd\": \"27\", \"numero\": \"99844055\"}], \"correioEletronico\": \"ALESSANDRO.CHIARELE@YAHOO.COM.BR\", \"capitalSocial\": 120000000, \"porte\": \"05\", \"situacaoEspecial\": \"\", \"dataSituacaoEspecial\": \"\"}",
+      "cached_at": "2026-02-12 18:00:42.732627",
+      "expires_at": "2026-05-13 18:00:42.732627",
+      "cached_by": "Xande",
+      "source": "SERPRO_API"
+    },
+    {
+      "id": 2,
+      "cnpj": "01306024000136",
+      "data": "{\"ni\": \"01306024000136\", \"tipoEstabelecimento\": \"1\", \"nomeEmpresarial\": \"PORSCHE BRASIL IMPORTADORA DE VEICULOS LTDA.\", \"nomeFantasia\": \"\", \"situacaoCadastral\": {\"codigo\": \"2\", \"data\": \"2005-08-27\", \"motivo\": \"\"}, \"naturezaJuridica\": {\"codigo\": \"2062\", \"descricao\": \"Sociedade Empres\\u00e1ria Limitada\"}, \"dataAbertura\": \"1996-06-14\", \"cnaePrincipal\": {\"codigo\": \"4511103\", \"descricao\": \"Com\\u00e9rcio por atacado de autom\\u00f3veis, camionetas e utilit\\u00e1rios novos e usados\"}, \"cnaeSecundarias\": [{\"codigo\": \"4789001\", \"descricao\": \"Com\\u00e9rcio varejista de suvenires, bijuterias e artesanatos\"}, {\"codigo\": \"5813100\", \"descricao\": \"Edi\\u00e7\\u00e3o de revistas\"}, {\"codigo\": \"6462000\", \"descricao\": \"Holdings de institui\\u00e7\\u00f5es n\\u00e3o-financeiras\"}, {\"codigo\": \"7020400\", \"descricao\": \"Atividades de consultoria em gest\\u00e3o empresarial, exceto consultoria t\\u00e9cnica espec\\u00edfica\"}, {\"codigo\": \"7490104\", \"descricao\": \"Atividades de intermedia\\u00e7\\u00e3o e agenciamento de servi\\u00e7os e neg\\u00f3cios em geral, exceto imobili\\u00e1rios\"}, {\"codigo\": \"8599604\", \"descricao\": \"Treinamento em desenvolvimento profissional e gerencial\"}, {\"codigo\": \"9319101\", \"descricao\": \"Produ\\u00e7\\u00e3o e promo\\u00e7\\u00e3o de eventos esportivos\"}], \"endereco\": {\"tipoLogradouro\": \"AVENIDA\", \"logradouro\": \"DOUTOR CHUCRI ZAIDAN\", \"numero\": \"1240\", \"complemento\": \"ANDAR 25 PARTE EDIF MORUMBI GOLDEN TOWER TORRE A\", \"cep\": \"04711130\", \"bairro\": \"VILA SAO FRANCISCO (ZONA SUL)\", \"municipio\": {\"codigo\": \"7107\", \"descricao\": \"SAO PAULO\"}, \"uf\": \"SP\", \"pais\": {\"codigo\": \"105\", \"descricao\": \"BRASIL\"}}, \"municipioJurisdicao\": {\"codigo\": \"0818000\", \"descricao\": \"S\\u00c3O PAULO\"}, \"telefones\": [{\"ddd\": \"11\", \"numero\": \"44109962\"}], \"correioEletronico\": \"PAULO.MACIEL@PORSCHE.COM.BR\", \"capitalSocial\": 1000000000, \"porte\": \"05\", \"situacaoEspecial\": \"\", \"dataSituacaoEspecial\": \"\"}",
+      "cached_at": "2026-02-12 18:31:11.146122",
+      "expires_at": "2026-05-13 18:31:11.146122",
+      "cached_by": "Xande",
+      "source": "SERPRO_API"
+    },
+    {
+      "id": 3,
+      "cnpj": "52714432000168",
+      "data": "{\"ni\": \"52714432000168\", \"tipoEstabelecimento\": \"1\", \"nomeEmpresarial\": \"VANTS TECNOLOGIA AGRICOLA LTDA\", \"nomeFantasia\": \"VANTS AGRO DRONE\", \"situacaoCadastral\": {\"codigo\": \"2\", \"data\": \"2023-10-30\", \"motivo\": \"\"}, \"naturezaJuridica\": {\"codigo\": \"2062\", \"descricao\": \"Sociedade Empres\\u00e1ria Limitada\"}, \"dataAbertura\": \"2023-10-30\", \"cnaePrincipal\": {\"codigo\": \"0161001\", \"descricao\": \"Servi\\u00e7o de pulveriza\\u00e7\\u00e3o e controle de pragas agr\\u00edcolas\"}, \"endereco\": {\"tipoLogradouro\": \"PRACA\", \"logradouro\": \"DOM EDUARDO\", \"numero\": \"55\", \"complemento\": \"\", \"cep\": \"38700124\", \"bairro\": \"CENTRO\", \"municipio\": {\"codigo\": \"4959\", \"descricao\": \"PATOS DE MINAS\"}, \"uf\": \"MG\", \"pais\": {\"codigo\": \"105\", \"descricao\": \"BRASIL\"}}, \"municipioJurisdicao\": {\"codigo\": \"0610903\", \"descricao\": \"PATOS DE MINAS\"}, \"telefones\": [{\"ddd\": \"34\", \"numero\": \"92968097\"}], \"correioEletronico\": \"JOSESERGIOCALAZANS@GMAIL.COM\", \"capitalSocial\": 3000000, \"porte\": \"01\", \"situacaoEspecial\": \"\", \"dataSituacaoEspecial\": \"\"}",
+      "cached_at": "2026-02-19 00:06:55.697302",
+      "expires_at": "2026-05-20 00:06:55.697302",
+      "cached_by": "Xande",
+      "source": "SERPRO_API"
+    },
+    {
+      "id": 4,
+      "cnpj": "33890542000136",
+      "data": "{\"ni\": \"33890542000136\", \"tipoEstabelecimento\": \"1\", \"nomeEmpresarial\": \"TRANSVICON TRANSPORTES VITORIA DA CONQUISTA LTDA\", \"nomeFantasia\": \"VITORIA TRANSPORTES\", \"situacaoCadastral\": {\"codigo\": \"2\", \"data\": \"2005-11-03\", \"motivo\": \"\"}, \"naturezaJuridica\": {\"codigo\": \"2062\", \"descricao\": \"Sociedade Empres\\u00e1ria Limitada\"}, \"dataAbertura\": \"1990-02-01\", \"cnaePrincipal\": {\"codigo\": \"4930202\", \"descricao\": \"Transporte rodovi\\u00e1rio de carga, exceto produtos perigosos e mudan\\u00e7as, intermunicipal, interestadual e internacional\"}, \"cnaeSecundarias\": [{\"codigo\": \"4930203\", \"descricao\": \"Transporte rodovi\\u00e1rio de produtos perigosos\"}, {\"codigo\": \"5211799\", \"descricao\": \"Dep\\u00f3sitos de mercadorias para terceiros, exceto armaz\\u00e9ns gerais e guarda-m\\u00f3veis\"}, {\"codigo\": \"5212500\", \"descricao\": \"Carga e descarga\"}, {\"codigo\": \"7719599\", \"descricao\": \"Loca\\u00e7\\u00e3o de outros meios de transporte n\\u00e3o especificados anteriormente, sem condutor\"}, {\"codigo\": \"7731400\", \"descricao\": \"Aluguel de m\\u00e1quinas e equipamentos agr\\u00edcolas sem operador\"}], \"endereco\": {\"tipoLogradouro\": \"AVENIDA\", \"logradouro\": \"PRESIDENTE DUTRA\", \"numero\": \"2787\", \"complemento\": \"LETRA A\", \"cep\": \"45000010\", \"bairro\": \"CENTRO\", \"municipio\": {\"codigo\": \"3965\", \"descricao\": \"VITORIA DA CONQUISTA\"}, \"uf\": \"BA\", \"pais\": {\"codigo\": \"105\", \"descricao\": \"BRASIL\"}}, \"municipioJurisdicao\": {\"codigo\": \"0510300\", \"descricao\": \"VIT\\u00d3RIA DA CONQUISTA\"}, \"telefones\": [{\"ddd\": \"77\", \"numero\": \"34242168\"}, {\"ddd\": \"77\", \"numero\": \"34242168\"}], \"correioEletronico\": \"merca@merca.com.br\", \"capitalSocial\": 322600000, \"porte\": \"05\", \"situacaoEspecial\": \"\", \"dataSituacaoEspecial\": \"\"}",
+      "cached_at": "2026-02-19 12:00:38.085180",
+      "expires_at": "2026-05-20 12:00:38.085180",
+      "cached_by": "Xande",
+      "source": "SERPRO_API"
+    }
+  ],
+  "serpro_cache_cpf": [
+    {
+      "id": 1,
+      "cpf": "45317828791",
+      "data": "{\"ni\": \"45317828791\", \"nome\": \"JAIR MESSIAS BOLSONARO\", \"situacao\": {\"codigo\": \"0\", \"descricao\": \"REGULAR\"}, \"nascimento\": \"21031955\"}",
+      "cached_at": "2026-02-12 18:01:07.094767",
+      "expires_at": "2026-05-13 18:01:07.095882",
+      "cached_by": "Xande"
+    },
+    {
+      "id": 2,
+      "cpf": "17453596726",
+      "data": "{\"ni\": \"17453596726\", \"nome\": \"ALESSANDRO CHIARELE FILHO\", \"situacao\": {\"codigo\": \"0\", \"descricao\": \"REGULAR\"}, \"nascimento\": \"11082000\", \"dataInscricao\": \"15072013\"}",
+      "cached_at": "2026-02-12 18:34:05.756252",
+      "expires_at": "2026-05-13 18:34:05.756252",
+      "cached_by": "Xande"
+    },
+    {
+      "id": 3,
+      "cpf": "20597998809",
+      "data": "{\"ni\": \"20597998809\", \"nome\": \"CASSIANO ROSA FERNANDES\", \"situacao\": {\"codigo\": \"0\", \"descricao\": \"REGULAR\"}, \"nascimento\": \"01091975\", \"dataInscricao\": \"19101992\"}",
+      "cached_at": "2026-02-19 11:27:34.571533",
+      "expires_at": "2026-05-20 11:27:34.571533",
+      "cached_by": "Xande"
+    },
+    {
+      "id": 4,
+      "cpf": "02016645261",
+      "data": "{\"ni\": \"02016645261\", \"nome\": \"DENILSON PEREIRA DE ARAUJO\", \"situacao\": {\"codigo\": \"0\", \"descricao\": \"REGULAR\"}, \"nascimento\": \"24061993\", \"dataInscricao\": \"12052010\"}",
+      "cached_at": "2026-02-19 12:05:56.019372",
+      "expires_at": "2026-05-20 12:05:56.019372",
+      "cached_by": "Xande"
+    }
+  ],
+  "serpro_cache_simples": [
+    {
+      "id": 1,
+      "cnpj": "33396139000155",
+      "data": "{\"ni\": \"33396139000155\", \"optante_simples\": false, \"optante_mei\": false, \"situacao_simples\": \"NAO_OPTANTE\", \"situacao_mei\": \"NAO_ENQUADRADO\", \"data_opcao_simples\": null, \"data_opcao_mei\": null, \"data_consulta\": \"2026-02-12T18:00:44.425104\", \"from_cnpja\": true}",
+      "cached_at": "2026-02-12 18:00:44.428097",
+      "expires_at": "2026-05-13 18:00:44.428097",
+      "cached_by": "Xande"
+    },
+    {
+      "id": 2,
+      "cnpj": "01306024000136",
+      "data": "{\"ni\": \"01306024000136\", \"optante_simples\": false, \"optante_mei\": false, \"situacao_simples\": \"NAO_OPTANTE\", \"situacao_mei\": \"NAO_ENQUADRADO\", \"data_opcao_simples\": null, \"data_opcao_mei\": null, \"data_consulta\": \"2026-02-12T18:31:12.964513\", \"from_cnpja\": true}",
+      "cached_at": "2026-02-12 18:31:12.971208",
+      "expires_at": "2026-05-13 18:31:12.971208",
+      "cached_by": "Xande"
+    },
+    {
+      "id": 3,
+      "cnpj": "52714432000168",
+      "data": "{\"ni\": \"52714432000168\", \"optante_simples\": true, \"optante_mei\": false, \"situacao_simples\": \"OPTANTE\", \"situacao_mei\": \"NAO_ENQUADRADO\", \"data_opcao_simples\": \"2023-10-30\", \"data_opcao_mei\": null, \"data_consulta\": \"2026-02-19T00:06:57.558683\", \"from_cnpja\": true}",
+      "cached_at": "2026-02-19 00:06:57.583970",
+      "expires_at": "2026-05-20 00:06:57.583970",
+      "cached_by": "Xande"
+    },
+    {
+      "id": 4,
+      "cnpj": "59546515000134",
+      "data": "{\"ni\": \"59546515000134\", \"optante_simples\": false, \"optante_mei\": false, \"situacao_simples\": \"NAO_OPTANTE\", \"situacao_mei\": \"NAO_ENQUADRADO\", \"data_opcao_simples\": null, \"data_opcao_mei\": null, \"data_consulta\": \"2026-02-19T00:15:13.725607\", \"from_cnpja\": true}",
+      "cached_at": "2026-02-19 00:15:13.728234",
+      "expires_at": "2026-05-20 00:15:13.728234",
+      "cached_by": "Xande"
+    },
+    {
+      "id": 5,
+      "cnpj": "33890542000136",
+      "data": "{\"ni\": \"33890542000136\", \"optante_simples\": false, \"optante_mei\": false, \"situacao_simples\": \"NAO_OPTANTE\", \"situacao_mei\": \"NAO_ENQUADRADO\", \"data_opcao_simples\": null, \"data_opcao_mei\": null, \"data_consulta\": \"2026-02-19T12:00:42.112834\", \"from_cnpja\": true}",
+      "cached_at": "2026-02-19 12:00:42.369782",
+      "expires_at": "2026-05-20 12:00:42.369782",
+      "cached_by": "Xande"
+    }
+  ],
+  "serpro_cache_caepf": [
+    {
+      "id": 1,
+      "cpf": "45317828791",
+      "data": "{\"cpf\": \"45317828791\", \"tem_inscricao\": false, \"inscricoes\": [], \"data_consulta\": \"2026-02-12T18:01:08.072795\", \"from_serpro\": true}",
+      "cached_at": "2026-02-12 18:01:08.075342",
+      "expires_at": "2026-05-13 18:01:08.075342",
+      "cached_by": "Xande"
+    },
+    {
+      "id": 2,
+      "cpf": "17453596726",
+      "data": "{\"cpf\": \"17453596726\", \"tem_inscricao\": false, \"inscricoes\": [], \"data_consulta\": \"2026-02-12T18:34:06.521086\", \"from_serpro\": true}",
+      "cached_at": "2026-02-12 18:34:06.522085",
+      "expires_at": "2026-05-13 18:34:06.522085",
+      "cached_by": "Xande"
+    },
+    {
+      "id": 3,
+      "cpf": "20597998809",
+      "data": "{\"cpf\": \"20597998809\", \"tem_inscricao\": false, \"inscricoes\": [], \"data_consulta\": \"2026-02-19T11:27:37.134280\", \"from_serpro\": true}",
+      "cached_at": "2026-02-19 11:27:37.137267",
+      "expires_at": "2026-05-20 11:27:37.137267",
+      "cached_by": "Xande"
+    },
+    {
+      "id": 4,
+      "cpf": "02016645261",
+      "data": "{\"cpf\": \"02016645261\", \"tem_inscricao\": false, \"inscricoes\": [], \"data_consulta\": \"2026-02-19T12:05:58.069257\", \"from_serpro\": true}",
+      "cached_at": "2026-02-19 12:05:58.072251",
+      "expires_at": "2026-05-20 12:05:58.072251",
+      "cached_by": "Xande"
+    }
+  ]
+}
