@@ -4462,41 +4462,85 @@ async def consultar_cnpj_serpro(
         
         cnpj_clean = "".join(c for c in cnpj if c.isdigit())
         
-        # Tentar buscar do cache SQLite primeiro
+        # Helper para formatar dados do cache
+        def _format_cache_data(data, is_cache=True, is_expired=False):
+            endereco = data.get("endereco", {})
+            result = {
+                "cnpj": data.get("ni", ""),
+                "razao_social": data.get("nomeEmpresarial", ""),
+                "nome_fantasia": data.get("nomeFantasia", ""),
+                "cod_cnae": data.get("cnaePrincipal", {}).get("codigo", ""),
+                "nat_jur": data.get("naturezaJuridica", {}).get("codigo", ""),
+                "situacao": data.get("situacaoCadastral", {}).get("descricao", ""),
+                "logradouro": (endereco.get("tipoLogradouro", "") + " " + endereco.get("logradouro", "")).strip(),
+                "numero": endereco.get("numero", ""),
+                "complemento": endereco.get("complemento", ""),
+                "bairro": endereco.get("bairro", ""),
+                "cidade": endereco.get("municipio", {}).get("descricao", ""),
+                "uf": endereco.get("uf", ""),
+                "cep": endereco.get("cep", ""),
+                "from_cache": is_cache
+            }
+            if is_expired:
+                result["cache_expired"] = True
+            return result
+
+        # Tentar buscar do cache SQLite primeiro (válido)
+        cached = None
         try:
             cached = db.query(models.SerproCacheCNPJ).filter(
-                models.SerproCacheCNPJ.cnpj == cnpj_clean,
-                models.SerproCacheCNPJ.expires_at > datetime.utcnow()
+                models.SerproCacheCNPJ.cnpj == cnpj_clean
             ).first()
             if cached and cached.data:
-                logging.info(f"SERPRO CNPJ {cnpj_clean}: CACHE HIT")
-                data = _json.loads(cached.data)
-                endereco = data.get("endereco", {})
-                return {
-                    "cnpj": data.get("ni", ""),
-                    "razao_social": data.get("nomeEmpresarial", ""),
-                    "nome_fantasia": data.get("nomeFantasia", ""),
-                    "cod_cnae": data.get("cnaePrincipal", {}).get("codigo", ""),
-                    "nat_jur": data.get("naturezaJuridica", {}).get("codigo", ""),
-                    "situacao": data.get("situacaoCadastral", {}).get("descricao", ""),
-                    "logradouro": (endereco.get("tipoLogradouro", "") + " " + endereco.get("logradouro", "")).strip(),
-                    "numero": endereco.get("numero", ""),
-                    "complemento": endereco.get("complemento", ""),
-                    "bairro": endereco.get("bairro", ""),
-                    "cidade": endereco.get("municipio", {}).get("descricao", ""),
-                    "uf": endereco.get("uf", ""),
-                    "cep": endereco.get("cep", ""),
-                    "from_cache": True
-                }
+                is_valid = cached.expires_at and cached.expires_at > datetime.utcnow()
+                if is_valid:
+                    logging.info(f"SERPRO CNPJ {cnpj_clean}: CACHE HIT (válido)")
+                    data = _json.loads(cached.data)
+                    return _format_cache_data(data, is_cache=True)
+                else:
+                    logging.info(f"SERPRO CNPJ {cnpj_clean}: CACHE EXPIRADO, tentando API...")
         except Exception as cache_err:
             logging.warning(f"Cache error: {cache_err}")
         
-        # Nao tem cache, consulta SERPRO
-        logging.info(f"SERPRO CNPJ {cnpj_clean}: CONSULTANDO API...")
-        service = SerpoCNPJService()
-        data = await service.query_basica(cnpj)
+        # Tentar consultar SERPRO (pode falhar se não tiver credenciais)
+        try:
+            import os
+            serpro_key = os.getenv("SERPRO_CONSUMER_KEY", "")
+            serpro_secret = os.getenv("SERPRO_CONSUMER_SECRET", "")
+            
+            if not serpro_key or not serpro_secret:
+                logging.warning(f"SERPRO CNPJ {cnpj_clean}: Credenciais SERPRO não configuradas")
+                # Se tem cache expirado, usa ele como fallback
+                if cached and cached.data:
+                    logging.info(f"SERPRO CNPJ {cnpj_clean}: Usando CACHE EXPIRADO como fallback")
+                    data = _json.loads(cached.data)
+                    return _format_cache_data(data, is_cache=True, is_expired=True)
+                # Sem cache e sem credenciais
+                raise HTTPException(
+                    status_code=503,
+                    detail="Credenciais SERPRO não configuradas (SERPRO_CONSUMER_KEY/SERPRO_CONSUMER_SECRET). "
+                           "Configure o arquivo .env ou preencha os dados manualmente."
+                )
+            
+            logging.info(f"SERPRO CNPJ {cnpj_clean}: CONSULTANDO API...")
+            service = SerpoCNPJService()
+            data = await service.query_basica(cnpj)
+        except HTTPException:
+            raise
+        except Exception as api_err:
+            logging.warning(f"SERPRO API falhou: {api_err}")
+            # Se a API falhou mas tem cache (mesmo expirado), usa como fallback
+            if cached and cached.data:
+                logging.info(f"SERPRO CNPJ {cnpj_clean}: API falhou, usando CACHE EXPIRADO como fallback")
+                data = _json.loads(cached.data)
+                return _format_cache_data(data, is_cache=True, is_expired=True)
+            raise HTTPException(
+                status_code=503,
+                detail=f"SERPRO indisponível e não há cache para este CNPJ. Erro: {str(api_err)}. "
+                       "Preencha os dados manualmente."
+            )
         
-        # Salvar no cache SQLite (90 dias)
+        # Sucesso na API - Salvar no cache SQLite (90 dias)
         try:
             existing = db.query(models.SerproCacheCNPJ).filter(
                 models.SerproCacheCNPJ.cnpj == cnpj_clean
@@ -4520,25 +4564,9 @@ async def consultar_cnpj_serpro(
         except Exception as cache_err:
             logging.warning(f"Erro ao salvar cache: {cache_err}")
         
-        # Extrair endereco
-        endereco = data.get("endereco", {})
-        
-        return {
-            "cnpj": data.get("ni", ""),
-            "razao_social": data.get("nomeEmpresarial", ""),
-            "nome_fantasia": data.get("nomeFantasia", ""),
-            "cod_cnae": data.get("cnaePrincipal", {}).get("codigo", ""),
-            "nat_jur": data.get("naturezaJuridica", {}).get("codigo", ""),
-            "situacao": data.get("situacaoCadastral", {}).get("descricao", ""),
-            "logradouro": (endereco.get("tipoLogradouro", "") + " " + endereco.get("logradouro", "")).strip(),
-            "numero": endereco.get("numero", ""),
-            "complemento": endereco.get("complemento", ""),
-            "bairro": endereco.get("bairro", ""),
-            "cidade": endereco.get("municipio", {}).get("descricao", ""),
-            "uf": endereco.get("uf", ""),
-            "cep": endereco.get("cep", ""),
-            "from_cache": False
-        }
+        return _format_cache_data(data, is_cache=False)
+    except HTTPException:
+        raise
     except Exception as e:
         logging.error(f"Erro ao consultar SERPRO: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Erro ao consultar SERPRO: {str(e)}")
