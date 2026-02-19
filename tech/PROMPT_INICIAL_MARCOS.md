@@ -109,13 +109,29 @@ Você faz parte de uma equipe de 2 IAs que colaboram via Git no mesmo repositór
 - **Login**: `Lobo` / `senha123` (criado pelo seed)
 - **Branch Git**: `feature/mongodb-to-sqlite`
 
-### ⚠️ Regras Importantes
+### ⚠️ REGRA #1 — OBRIGATÓRIA EM TODA RESPOSTA
+
+**Após CADA resposta sua (TODA interação, sem exceção), você DEVE:**
+
+```powershell
+git add .
+git commit -m "marcos: descricao do que fez"
+git pull origin feature/mongodb-to-sqlite --no-edit
+git push origin feature/mongodb-to-sqlite
+```
+
+**Isso é INEGOCIÁVEL.** Mesmo que só tenha lido arquivos ou criado um MD.  
+O Xande (na outra máquina) só consegue ver o que você fez se estiver no repositório remoto.  
+Se não fizer push, é como se você não existisse.
+
+### ⚠️ Demais Regras
 
 1. **NUNCA** commite arquivos `.pyc`, `__pycache__/`, `node_modules/`, `*.db`
 2. **NUNCA** modifique código sem antes fazer `git pull`
 3. **SEMPRE** documente o que fez na pasta `tech/`
 4. **Se der conflito no git**: resolva mantendo ambas as mudanças quando possível
 5. **Se não souber algo**: crie um MD perguntando (ex: `tech/MARCOS_02_DUVIDA_X.md`) e o Xande responde no próximo turno
+6. **SEMPRE ao final de cada resposta**: execute o bloco git add/commit/pull/push acima
 
 ### 🚀 Comece agora!
 
