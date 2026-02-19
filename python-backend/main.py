@@ -5031,18 +5031,20 @@ def get_certificado_ativo(
     Retorna informações do certificado ativo
     """
     try:
-        # Buscar empregador do usuário
+        # Buscar empregador do usuário (pode não existir em DB nova)
         empregador = db.query(models.IdeEmpregador).first()
-        if not empregador:
-            return {"success": False, "message": "Empregador não encontrado"}
         
-        # Buscar certificado ativo (primeiro por CNPJ, se não encontrar busca qualquer ativo)
-        certificado = db.query(models.Certificado).filter(
-            models.Certificado.cnpj == empregador.nrinsc,
-            models.Certificado.ativo == True
-        ).first()
+        certificado = None
         
-        # Se não encontrou por CNPJ, busca qualquer certificado ativo
+        # Se tem empregador, tentar match por CNPJ primeiro
+        if empregador and empregador.nrinsc:
+            nrinsc_limpo = empregador.nrinsc.replace('.', '').replace('/', '').replace('-', '')
+            certificado = db.query(models.Certificado).filter(
+                models.Certificado.cnpj == nrinsc_limpo,
+                models.Certificado.ativo == True
+            ).first()
+        
+        # Fallback: buscar qualquer certificado ativo (essencial para DB nova)
         if not certificado:
             certificado = db.query(models.Certificado).filter(
                 models.Certificado.ativo == True
