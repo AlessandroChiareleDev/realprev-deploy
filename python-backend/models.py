@@ -10,6 +10,7 @@ from sqlalchemy import (
     DECIMAL,
     func,
     Date,
+    Text,
     PrimaryKeyConstraint, # Adicionado
     UniqueConstraint, # Adicionado
     Index, # Adicionado
@@ -1087,3 +1088,178 @@ class CalcAutoParcCorrecDetalhe(database.Base):
     
     def __repr__(self):
         return f"<DetalheParcela {self.tipo_contribuicao}: R$ {self.valor_atualizado}>"
+
+
+# ===================================================================
+# MODELOS S-2500 E CACHE SERPRO
+# ===================================================================
+
+class S2500Draft(database.Base):
+    """Rascunhos/Eventos S-2500"""
+    __tablename__ = "s2500_drafts"
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    form_data = Column(Text, nullable=False)  # JSON completo do wizard
+    cpf_trab = Column(String(11), index=True)
+    nm_trab = Column(String(200))
+    nr_proc_trab = Column(String(50), index=True)
+    nr_insc = Column(String(14), index=True)
+    status = Column(String(20), default="draft", index=True)
+    xml_gerado = Column(Text, nullable=True)
+    xml_assinado = Column(Text, nullable=True)
+    xml_retorno = Column(Text, nullable=True)
+    protocolo = Column(String(200), nullable=True)
+    nr_recibo = Column(String(200), nullable=True)
+    ocorrencias = Column(Text, nullable=True)
+    retorno_completo = Column(Text, nullable=True)
+    username = Column(String(100), index=True)
+    company_id = Column(String(100), nullable=True, index=True)
+    employee_id = Column(String(100), nullable=True)
+    
+    # Campos extras do workflow
+    xml_path = Column(String(500), nullable=True)
+    xml_raw_path = Column(String(500), nullable=True)
+    signed_at = Column(DateTime, nullable=True)
+    signed_by = Column(String(100), nullable=True)
+    certificado_usado = Column(String(200), nullable=True)
+    sent_at = Column(DateTime, nullable=True)
+    sent_by = Column(String(100), nullable=True)
+    ambiente = Column(String(50), nullable=True)
+    dh_recepcao = Column(String(100), nullable=True)
+    descricao_resposta = Column(String(500), nullable=True)
+    send_error = Column(Text, nullable=True)
+    send_attempted_at = Column(DateTime, nullable=True)
+    error_message = Column(Text, nullable=True)
+    error_at = Column(DateTime, nullable=True)
+    retorno_path = Column(String(500), nullable=True)
+    s5501_xml = Column(Text, nullable=True)
+    s5501_path = Column(String(500), nullable=True)
+    s5501_baixado_em = Column(DateTime, nullable=True)
+    recibos = Column(Text, nullable=True)  # JSON array
+    nr_rec_arq_base = Column(String(200), nullable=True)
+    consulta_status = Column(String(50), nullable=True)
+    consulta_codigo = Column(String(50), nullable=True)
+    consulta_descricao = Column(Text, nullable=True)
+    consulta_at = Column(DateTime, nullable=True)
+    consulta_erro = Column(Text, nullable=True)
+    esocial_response = Column(Text, nullable=True)
+    esocial_protocol = Column(String(200), nullable=True)
+    periodos = Column(Integer, nullable=True)
+    
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class SerproCacheCNPJ(database.Base):
+    """Cache SERPRO CNPJ"""
+    __tablename__ = "serpro_cache_cnpj"
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    cnpj = Column(String(14), unique=True, nullable=False, index=True)
+    data = Column(Text, nullable=False)  # JSON
+    cached_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime, nullable=True)
+    cached_by = Column(String(100), nullable=True)
+    source = Column(String(50), default="SERPRO_API")
+
+
+class SerproCacheCPF(database.Base):
+    """Cache SERPRO CPF"""
+    __tablename__ = "serpro_cache_cpf"
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    cpf = Column(String(11), unique=True, nullable=False, index=True)
+    data = Column(Text, nullable=False)  # JSON
+    cached_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime, nullable=True)
+    cached_by = Column(String(100), nullable=True)
+
+
+class SerproCacheSimples(database.Base):
+    """Cache SERPRO Simples Nacional"""
+    __tablename__ = "serpro_cache_simples"
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    cnpj = Column(String(14), unique=True, nullable=False, index=True)
+    data = Column(Text, nullable=False)  # JSON
+    cached_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime, nullable=True)
+    cached_by = Column(String(100), nullable=True)
+
+
+class SerproCacheCAEPF(database.Base):
+    """Cache SERPRO CAEPF"""
+    __tablename__ = "serpro_cache_caepf"
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    cpf = Column(String(11), unique=True, nullable=False, index=True)
+    data = Column(Text, nullable=False)  # JSON
+    cached_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime, nullable=True)
+    cached_by = Column(String(100), nullable=True)
+
+
+class S2500WorkerCache(database.Base):
+    """Cache workers S-2500 → S-2501"""
+    __tablename__ = "s2500_worker_cache"
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    cpf = Column(String(11), nullable=False, index=True)
+    company_id = Column(String(100), nullable=True, index=True)
+    nr_proc_trab = Column(String(50), nullable=True, index=True)
+    nm_trab = Column(String(200), nullable=True)
+    dt_nascto = Column(String(10), nullable=True)
+    nr_insc = Column(String(14), nullable=True)
+    worker_data = Column(Text, nullable=True)  # JSON
+    cod_categ = Column(String(10), nullable=True)
+    tp_contr = Column(String(10), nullable=True)
+    ind_contr = Column(String(10), nullable=True)
+    matricula = Column(String(50), nullable=True)
+    dt_inicio = Column(String(10), nullable=True)
+    tp_trib = Column(String(10), nullable=True)
+    origem = Column(String(10), nullable=True)
+    nr_insc_empregador = Column(String(14), nullable=True)
+    source = Column(String(50), nullable=True)
+    draft_id = Column(String(50), nullable=True)
+    cached_at = Column(DateTime, nullable=False)
+    cached_by = Column(String(100), nullable=True)
+    expires_at = Column(DateTime, nullable=True)
+    __table_args__ = (UniqueConstraint('cpf', 'company_id', name='uq_cpf_company'),)
+
+
+class CPFConsultaExtra(database.Base):
+    """Cache consultas extras CAEPF+Simples"""
+    __tablename__ = "cpf_consultas_extras"
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    cpf = Column(String(11), unique=True, nullable=False, index=True)
+    caepf = Column(Text, nullable=True)  # JSON
+    simples_nacional = Column(Text, nullable=True)  # JSON
+    consultado_em = Column(DateTime, nullable=True)
+    cache_valido_ate = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class EsocialEvent(database.Base):
+    """Eventos S-2500 enviados ao eSocial"""
+    __tablename__ = "esocial_events"
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    event_id = Column(String(100), unique=True, nullable=True)
+    draft_id = Column(String(50), nullable=True, index=True)
+    cpf_trab = Column(String(11), nullable=True, index=True)
+    nr_insc = Column(String(14), nullable=True, index=True)
+    nr_proc_trab = Column(String(50), nullable=True, index=True)
+    status = Column(String(20), nullable=True, index=True)
+    protocolo = Column(String(200), nullable=True)
+    nr_recibo = Column(String(200), nullable=True)
+    xml_enviado = Column(Text, nullable=True)
+    xml_retorno = Column(Text, nullable=True)
+    ocorrencias = Column(Text, nullable=True)  # JSON
+    retorno_completo = Column(Text, nullable=True)  # JSON
+    form_data = Column(Text, nullable=True)  # JSON
+    recibo = Column(String(200), nullable=True)
+    data_processamento = Column(String(100), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

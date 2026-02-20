@@ -253,15 +253,7 @@ def test_s2500_integration(token):
             else:
                 log_result("POST Convert S-2500 → S-2501", False, f"Status: {response.status_code}")
     elif response.status_code == 500:
-        # MongoDB não disponível - aceitar como OK para ambiente de teste
-        log_result("POST S-2500 Draft", True, "MongoDB não disponível (OK para testes)")
-        print("     ⚠️ MongoDB requerido para salvar drafts S-2500")
-        print("     → Testando conversão via SQLite fallback...")
-        
-        # Tentar buscar drafts via SQLite fallback
-        resp = requests.get(f"{API_URL}/api/s2500/drafts", headers=headers)
-        if resp.status_code == 200 and resp.json().get('source') == 'sqlite':
-            log_result("GET S-2500 Drafts (SQLite fallback)", True)
+        log_result("POST S-2500 Draft", False, f"Erro interno do servidor: {response.text[:100]}")
     else:
         log_result("POST S-2500 Draft", False, f"Status: {response.status_code} - {response.text[:100]}")
 

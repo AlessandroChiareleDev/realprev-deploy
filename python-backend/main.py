@@ -5,17 +5,10 @@ from decimal import Decimal, InvalidOperation
 import os
 import ntpath  # Para parsear caminhos Windows em containers Linux
 import pytz
-import subprocess
 import time
-import socket
 
 # Configure root logger once
 logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-
-# Desabilitar logs verbosos do MongoDB durante testes
-logging.getLogger('pymongo').setLevel(logging.WARNING)
-logging.getLogger('pymongo.topology').setLevel(logging.WARNING)
-logging.getLogger('pymongo.serverSelection').setLevel(logging.WARNING)
 
 logger = logging.getLogger(__name__)
 
@@ -46,110 +39,6 @@ Base.metadata.create_all(bind=engine)
 
 app = FastAPI()
 
-# ============================================================================
-# AUTO-START MONGODB (SEM DOCKER)
-# ============================================================================
-def is_port_open(port: int, host: str = "localhost") -> bool:
-    """Verifica se uma porta está aberta"""
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.settimeout(1)
-    try:
-        result = sock.connect_ex((host, port))
-        sock.close()
-        return result == 0
-    except:
-        return False
-
-def start_mongodb():
-    """Inicia MongoDB automaticamente se não estiver rodando"""
-    MONGO_PORT = 27017
-    
-    # Verifica se já está rodando
-    if is_port_open(MONGO_PORT):
-        logger.info("✅ MongoDB já está rodando na porta 27017")
-        return True
-    
-    logger.warning("⚠️ MongoDB não está rodando. Tentando iniciar...")
-    
-    # Tenta iniciar MongoDB via comando mongod
-    try:
-        # Caminho padrão do MongoDB no Windows
-        mongo_paths = [
-            r"C:\Program Files\MongoDB\Server\7.0\bin\mongod.exe",
-            r"C:\Program Files\MongoDB\Server\6.0\bin\mongod.exe",
-            r"C:\Program Files\MongoDB\Server\5.0\bin\mongod.exe",
-            "mongod"  # Se estiver no PATH
-        ]
-        
-        mongo_cmd = None
-        for path in mongo_paths:
-            if os.path.exists(path) or path == "mongod":
-                mongo_cmd = path
-                break
-        
-        if not mongo_cmd:
-            logger.error("❌ Executável mongod.exe não encontrado")
-            logger.error("📍 Instale MongoDB ou verifique o caminho de instalação")
-            return False
-        
-        # Cria diretório de dados se não existir
-        db_path = r"C:\data\db" if os.name == 'nt' else "/data/db"
-        if not os.path.exists(db_path):
-            logger.info(f"📁 Criando diretório de dados: {db_path}")
-            try:
-                os.makedirs(db_path, exist_ok=True)
-            except Exception as e:
-                logger.error(f"❌ Erro ao criar diretório: {e}")
-                return False
-        
-        # Inicia MongoDB em background
-        logger.info(f"🚀 Iniciando MongoDB: {mongo_cmd}")
-        logger.info(f"📂 Usando dbpath: {db_path}")
-        
-        # No Windows, usar CREATE_NEW_CONSOLE para processo em background
-        if os.name == 'nt':
-            subprocess.Popen(
-                [mongo_cmd, "--dbpath", db_path],
-                creationflags=subprocess.CREATE_NEW_CONSOLE,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL
-            )
-        else:
-            subprocess.Popen(
-                [mongo_cmd, "--dbpath", db_path],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL
-            )
-        
-        # Aguarda até 30 segundos para MongoDB iniciar
-        logger.info("⏳ Aguardando MongoDB inicializar (até 30s)...")
-        for i in range(30):
-            time.sleep(1)
-            if is_port_open(MONGO_PORT):
-                logger.info(f"✅ MongoDB iniciado com sucesso após {i+1} segundos!")
-                return True
-            if (i + 1) % 5 == 0:
-                logger.info(f"⏳ Ainda aguardando... {i+1}s")
-        
-        logger.error("❌ MongoDB não iniciou após 30 segundos")
-        logger.error("💡 Verifique se há outro processo MongoDB rodando ou inicie manualmente")
-        return False  # Falhou
-        
-    except Exception as e:
-        logger.error(f"❌ Erro ao iniciar MongoDB: {e}")
-        logger.error("💡 Inicie MongoDB manualmente ou configure como serviço Windows")
-        return False
-
-@app.on_event("startup")
-async def startup_event():
-    """Evento executado quando FastAPI inicia"""
-    logger.info("🔧 Inicializando sistema...")
-    
-    # Auto-start MongoDB
-    start_mongodb()
-    
-    logger.info("✅ Sistema pronto!")
-
 # --- Rotas Modulares ---
 from routes.consulta_extra import router as consulta_extra_router
 app.include_router(consulta_extra_router)
@@ -163,24 +52,16 @@ app.include_router(relatorios_router)
 # --- Status do Sistema ---
 @app.get("/status")
 async def system_status():
-    """Retorna status do sistema (SQLite + MongoDB)"""
-    from mongodb_safe import is_mongodb_available
-    
-    mongo_status = await is_mongodb_available()
-    
+    """Retorna status do sistema (SQLite-only)"""
     return {
         "status": "ok",
         "databases": {
             "sqlite": {
                 "status": "active",
-                "usage": "S-2501 (Tributos)"
-            },
-            "mongodb": {
-                "status": "active" if mongo_status else "unavailable",
-                "usage": "S-2500 (Processos)" if mongo_status else "disabled"
+                "usage": "S-2500 (Processos) + S-2501 (Tributos)"
             }
         },
-        "mode": "hybrid" if mongo_status else "sqlite-only"
+        "mode": "sqlite-only"
     }
 
 # --- Scheduler S-5501 Automático ---
@@ -193,39 +74,22 @@ from scheduler_s2500 import iniciar_scheduler as iniciar_scheduler_s2500
 from scheduler_s2500 import parar_scheduler as parar_scheduler_s2500
 from scheduler_s2500 import status_scheduler as status_scheduler_s2500
 
-# --- MongoDB Setup ---
-from mongodb_config import startup_mongodb, shutdown_mongodb, ensure_indexes
-
 @app.on_event("startup")
 async def startup_event():
-    """Iniciar schedulers e MongoDB ao subir o backend"""
+    """Iniciar schedulers ao subir o backend (SQLite-only)"""
     # Iniciar scheduler S-5501 (S-2501 retornos)
     iniciar_scheduler_s5501()
     
     # Iniciar scheduler S-2500 (S-2500 retornos)
     iniciar_scheduler_s2500()
     
-    # ⚡ MongoDB com timeout rápido (2s) - NÃO BLOQUEIA startup
-    try:
-        from mongodb_config import startup_mongodb
-        mongo_ok = await startup_mongodb()
-        if mongo_ok:
-            logger.info("✅ Sistema híbrido: MongoDB (S-2500) + SQLite (S-2501)")
-        else:
-            logger.warning("⚠️ Modo SQLite apenas (S-2501) - MongoDB indisponível")
-    except Exception as e:
-        logger.warning(f"⚠️ MongoDB não inicializado: {e} - Usando apenas SQLite")
+    logger.info("✅ Sistema pronto! Modo: SQLite-only")
 
 @app.on_event("shutdown")
 async def shutdown_event():
-    """Parar schedulers e MongoDB ao desligar o backend"""
+    """Parar schedulers ao desligar o backend"""
     parar_scheduler_s5501()
     parar_scheduler_s2500()
-    try:
-        from mongodb_config import shutdown_mongodb
-        await shutdown_mongodb()
-    except:
-        pass  # MongoDB pode não estar inicializado
 
 # --- Database Session Dependency ---
 def get_db():
@@ -276,7 +140,6 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
     return encoded_jwt
 
 # --- Database User Helpers ---
-# ⚠️ APENAS SQLite - MongoDB removido para evitar timeouts
 
 def get_user(db: Session, username: str):
     logging.info(f"get_user: Searching for username='{username}'")
@@ -308,7 +171,6 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: Session = De
         logging.exception(f"get_current_user: JWTError during token decoding: {e}")
         raise credentials_exception
     
-    # ⚠️ APENAS SQLite - MongoDB desabilitado
     user = get_user(db, username=token_data.username)
     if user is None:
         logging.warning(f"User '{token_data.username}' not found in database for token, raising credentials exception.")
@@ -415,7 +277,6 @@ async def obter_configuracao_ambiente(current_user: models.User = Depends(get_cu
 async def login_for_access_token(db: Session = Depends(get_db), form_data: OAuth2PasswordRequestForm = Depends()):
     logging.info(f"Login attempt - Username: '{form_data.username}'")
     
-    # ⚠️ APENAS SQLite - MongoDB desabilitado para evitar timeouts
     user = get_user(db, form_data.username)
     if not user:
         logging.warning(f"Login failed - User not found: '{form_data.username}'")
@@ -711,29 +572,26 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
         if is_cnpj and db_empregador.optante_simples is None:
             try:
                 from services.serpro_service import SerproSimplesCAEPFService
-                from mongodb_config import get_sync_db
                 import asyncio
+                import json as _json
                 
                 cnpj_clean = "".join(c for c in data.ideEmpregador.nrinsc if c.isdigit())
                 logging.info(f"S-2501: Consultando Simples Nacional automaticamente para CNPJ {cnpj_clean}...")
                 
-                # Tentar cache MongoDB primeiro
+                # Tentar cache SQLite primeiro
                 simples_data = None
-                mongo_db = get_sync_db()
-                if mongo_db is not None:
-                    try:
-                        cache_collection = mongo_db.serpro_simples_cache
-                        cached = cache_collection.find_one({
-                            "cnpj": cnpj_clean,
-                            "expires_at": {"$gt": datetime.utcnow()}
-                        })
-                        if cached and cached.get("data"):
-                            simples_data = cached["data"]
-                            logging.info(f"S-2501 Simples Nacional {cnpj_clean}: CACHE HIT")
-                    except Exception as cache_err:
-                        logging.warning(f"Cache error: {cache_err}")
+                try:
+                    cached = db.query(models.SerproCacheSimples).filter(
+                        models.SerproCacheSimples.cnpj == cnpj_clean,
+                        models.SerproCacheSimples.expires_at > datetime.utcnow()
+                    ).first()
+                    if cached and cached.data:
+                        simples_data = _json.loads(cached.data)
+                        logging.info(f"S-2501 Simples Nacional {cnpj_clean}: CACHE HIT")
+                except Exception as cache_err:
+                    logging.warning(f"Cache error: {cache_err}")
                 
-                # Se não tem cache, consultar API SERPRO
+                # Se nao tem cache, consultar API SERPRO
                 if simples_data is None:
                     try:
                         service = SerproSimplesCAEPFService()
@@ -742,24 +600,28 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
                         simples_data = loop.run_until_complete(service.consultar_simples(cnpj_clean))
                         loop.close()
                         
-                        # Salvar no cache MongoDB
-                        if mongo_db is not None and simples_data and not simples_data.get("erro"):
+                        # Salvar no cache SQLite
+                        if simples_data and not simples_data.get("erro"):
                             try:
-                                cache_collection = mongo_db.serpro_simples_cache
-                                cache_collection.update_one(
-                                    {"cnpj": cnpj_clean},
-                                    {
-                                        "$set": {
-                                            "cnpj": cnpj_clean,
-                                            "data": simples_data,
-                                            "cached_at": datetime.utcnow(),
-                                            "expires_at": datetime.utcnow() + timedelta(days=90),
-                                            "cached_by": current_user.username
-                                        }
-                                    },
-                                    upsert=True
-                                )
-                                logging.info(f"S-2501 Simples Nacional {cnpj_clean}: SALVO NO CACHE MongoDB")
+                                existing = db.query(models.SerproCacheSimples).filter(
+                                    models.SerproCacheSimples.cnpj == cnpj_clean
+                                ).first()
+                                if existing:
+                                    existing.data = _json.dumps(simples_data)
+                                    existing.cached_at = datetime.utcnow()
+                                    existing.expires_at = datetime.utcnow() + timedelta(days=90)
+                                    existing.cached_by = current_user.username
+                                else:
+                                    new_cache = models.SerproCacheSimples(
+                                        cnpj=cnpj_clean,
+                                        data=_json.dumps(simples_data),
+                                        cached_at=datetime.utcnow(),
+                                        expires_at=datetime.utcnow() + timedelta(days=90),
+                                        cached_by=current_user.username
+                                    )
+                                    db.add(new_cache)
+                                db.commit()
+                                logging.info(f"S-2501 Simples Nacional {cnpj_clean}: SALVO NO CACHE SQLite")
                             except Exception as cache_err:
                                 logging.warning(f"Erro ao salvar cache: {cache_err}")
                     except Exception as api_err:
@@ -772,13 +634,13 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
                     db_empregador.data_opcao_simples = simples_data.get("data_opcao_simples")
                     db_empregador.data_opcao_mei = simples_data.get("data_opcao_mei")
                     db_empregador.simples_consultado_em = datetime.utcnow()
-                    # Salvar razão social se veio da consulta
+                    # Salvar razao social se veio da consulta
                     if simples_data.get("razao_social"):
                         db_empregador.razao_social = simples_data.get("razao_social")
                     logging.info(f"S-2501: Simples Nacional salvo para {cnpj_clean} - Optante: {db_empregador.optante_simples}, MEI: {db_empregador.optante_mei}")
             except Exception as simples_err:
                 logging.warning(f"Erro ao consultar/salvar Simples Nacional: {simples_err}")
-                # Não bloqueia o salvamento principal
+                # Nao bloqueia o salvamento principal
 
         # Criar trabalhador se for novo
         if not db_ide_trab:
@@ -2898,7 +2760,61 @@ def get_company_by_id(
         raise HTTPException(status_code=500, detail=f"Erro ao buscar empresa: {str(e)}")
 
 
-# ==================== RASCUNHOS S-2500 (MongoDB) ====================
+# ==================== RASCUNHOS S-2500 (SQLite) ====================
+
+def _draft_to_dict(d):
+    """Converte S2500Draft ORM para dict"""
+    import json as json_lib
+    form_data = json_lib.loads(d.form_data) if d.form_data else {}
+    return {
+        "id": str(d.id),
+        "company_id": d.company_id,
+        "employee_id": d.employee_id,
+        "cpfTrab": d.cpf_trab,
+        "nrProcTrab": d.nr_proc_trab,
+        "formData": form_data,
+        "xmlContent": form_data.get("xmlGerado"),
+        "status": d.status,
+        "createdAt": d.created_at.isoformat() if d.created_at else None,
+        "updatedAt": d.updated_at.isoformat() if d.updated_at else None,
+        "createdBy": d.username,
+        "periodos": d.periodos,
+        "xml_path": d.xml_path,
+        "xml_raw_path": d.xml_raw_path,
+        "signed_at": d.signed_at.isoformat() if d.signed_at else None,
+        "signed_by": d.signed_by,
+        "certificado_usado": d.certificado_usado,
+        "sent_at": d.sent_at.isoformat() if d.sent_at else None,
+        "sent_by": d.sent_by,
+        "ambiente": d.ambiente,
+        "protocolo": d.protocolo,
+        "nr_recibo": d.nr_recibo,
+        "dh_recepcao": d.dh_recepcao,
+        "descricao_resposta": d.descricao_resposta,
+        "ocorrencias": d.ocorrencias,
+        "retorno_completo": d.retorno_completo,
+        "s5501_xml": d.s5501_xml,
+        "s5501_path": d.s5501_path,
+        "s5501_baixado_em": d.s5501_baixado_em.isoformat() if d.s5501_baixado_em else None,
+        "recibos": json_lib.loads(d.recibos) if d.recibos else None,
+        "nrRecArqBase": d.nr_rec_arq_base,
+        "consulta_status": d.consulta_status,
+        "consulta_erro": d.consulta_erro,
+        "esocial_response": d.esocial_response,
+        "esocial_protocol": d.esocial_protocol,
+        "send_error": d.send_error,
+        "error_message": d.error_message,
+    }
+
+def _get_form_data(draft):
+    """Carrega formData JSON de um S2500Draft ORM object"""
+    import json as json_lib
+    return json_lib.loads(draft.form_data) if draft.form_data else {}
+
+def _save_form_data(draft, form_data):
+    """Salva formData JSON num S2500Draft ORM object"""
+    import json as json_lib
+    draft.form_data = json_lib.dumps(form_data, ensure_ascii=False)
 
 @app.get("/api/s2500/drafts")
 def get_s2500_drafts(
@@ -2909,37 +2825,25 @@ def get_s2500_drafts(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Lista rascunhos de S-2500 do MongoDB
+    Lista rascunhos de S-2500 do SQLite
     Filtra por company_id E/OU cpf para garantir isolamento por empresa
     """
     try:
-        from mongodb_config import get_sync_db
-        mongo_db = get_sync_db()
+        query = db.query(models.S2500Draft)
         
-        if mongo_db is None:
-            return {"drafts": [], "total": 0}
-        
-        collection = mongo_db.s2500_drafts
-        
-        # Construir filtro
-        query = {}
         if company_id:
-            query["company_id"] = company_id
+            query = query.filter(models.S2500Draft.company_id == str(company_id))
         if employee_id:
-            query["employee_id"] = employee_id
+            query = query.filter(models.S2500Draft.employee_id == str(employee_id))
         if cpf:
             cpf_clean = cpf.replace(".", "").replace("-", "")
-            query["cpfTrab"] = cpf_clean
+            query = query.filter(models.S2500Draft.cpf_trab == cpf_clean)
         
-        # Buscar ordenado por data desc
-        drafts = list(collection.find(query).sort("createdAt", -1).limit(100))
+        drafts = query.order_by(models.S2500Draft.created_at.desc()).limit(100).all()
         
-        # Converter ObjectId para string
-        for d in drafts:
-            d["id"] = str(d["_id"])
-            del d["_id"]
+        result = [_draft_to_dict(d) for d in drafts]
         
-        return {"drafts": drafts, "total": len(drafts)}
+        return {"drafts": result, "total": len(result)}
     except Exception as e:
         logging.error(f"Erro ao buscar rascunhos: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Erro ao buscar rascunhos: {str(e)}")
@@ -2952,21 +2856,14 @@ def save_s2500_draft(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Salva um rascunho de S-2500 no MongoDB
+    Salva um rascunho de S-2500 no SQLite
     OBRIGATÓRIO: company_id e employee_id para garantir unicidade por empresa/funcionário
     
     TAMBÉM ATUALIZA O CACHE s2500_worker_cache para compartilhar dados com S-2501
     """
     try:
-        from mongodb_config import get_sync_db, Collections
+        import json as json_lib
         from datetime import datetime, timedelta
-        from bson import ObjectId
-        
-        mongo_db = get_sync_db()
-        if mongo_db is None:
-            raise HTTPException(status_code=500, detail="MongoDB não disponível")
-        
-        collection = mongo_db.s2500_drafts
         
         company_id = draft_data.get("company_id")
         employee_id = draft_data.get("employee_id")
@@ -2976,127 +2873,130 @@ def save_s2500_draft(
         cpf_trab = form_data.get("ideTrab", {}).get("cpfTrab", "").replace(".", "").replace("-", "")
         nr_proc_trab = form_data.get("infoProcesso", {}).get("nrProcTrab", "")
         
-        # Preparar documento
-        # 🔄 DETERMINAR STATUS: se tem XML gerado, status = "generated"
+        # Determinar STATUS: se tem XML gerado, status = "generated"
         has_xml = bool(form_data.get("xmlGerado"))
         status_to_save = "generated" if has_xml else draft_data.get("status", "draft")
         
-        doc = {
-            "company_id": company_id,
-            "employee_id": employee_id,
-            "cpfTrab": cpf_trab,
-            "nrProcTrab": nr_proc_trab,
-            "formData": form_data,
-            "xmlContent": draft_data.get("xmlContent"),
-            "status": status_to_save,
-            "createdAt": datetime.utcnow(),
-            "updatedAt": datetime.utcnow(),
-            "createdBy": current_user.username,
-            "periodos": len(form_data.get("infoBaseTrib", {}).get("periodos", []))
-        }
+        periodos = len(form_data.get("infoBaseTrib", {}).get("periodos", []))
         
         # Se já existe rascunho para esta empresa+funcionário+processo, atualizar
-        existing_query = {
-            "company_id": company_id,
-            "employee_id": employee_id
-        }
+        query = db.query(models.S2500Draft).filter(
+            models.S2500Draft.company_id == str(company_id),
+            models.S2500Draft.employee_id == str(employee_id)
+        )
         if nr_proc_trab:
-            existing_query["nrProcTrab"] = nr_proc_trab
+            query = query.filter(models.S2500Draft.nr_proc_trab == nr_proc_trab)
         
-        existing = collection.find_one(existing_query)
+        existing = query.first()
         
         if existing:
-            # Atualizar existente
-            doc["createdAt"] = existing.get("createdAt", datetime.utcnow())
-            draft_id = str(existing["_id"])  # ✅ DEFINIR draft_id ANTES de usar
+            draft_id = str(existing.id)
             
-            # 🔄 LIMPAR HISTÓRICO se XML foi modificado
-            old_xml = existing.get("formData", {}).get("xmlGerado", "")
-            new_xml = doc.get("formData", {}).get("xmlGerado", "")
+            # LIMPAR HISTÓRICO se XML foi modificado
+            old_form = json_lib.loads(existing.form_data) if existing.form_data else {}
+            old_xml = old_form.get("xmlGerado", "")
+            new_xml = form_data.get("xmlGerado", "")
             
             if old_xml and new_xml and old_xml != new_xml:
-                # XML foi alterado - resetar status e limpar histórico de envio
-                doc["status"] = "draft"  # Volta para rascunho
-                doc["xml_path"] = None
-                doc["xml_raw_path"] = None
-                doc["signed_at"] = None
-                doc["signed_by"] = None
-                doc["certificado_usado"] = None
-                doc["sent_at"] = None
-                doc["sent_by"] = None
-                doc["esocial_response"] = None
-                doc["esocial_protocol"] = None
-                doc["error_message"] = None
-                doc["error_at"] = None
-                logging.info(f"🔄 XML modificado - histórico de assinatura/envio limpo: {draft_id}")
+                status_to_save = "draft"
+                existing.xml_path = None
+                existing.xml_raw_path = None
+                existing.signed_at = None
+                existing.signed_by = None
+                existing.certificado_usado = None
+                existing.sent_at = None
+                existing.sent_by = None
+                existing.esocial_response = None
+                existing.esocial_protocol = None
+                existing.error_message = None
+                existing.error_at = None
+                logging.info(f"XML modificado - historico de assinatura/envio limpo: {draft_id}")
             
-            collection.update_one({"_id": existing["_id"]}, {"$set": doc})
+            existing.form_data = json_lib.dumps(form_data, ensure_ascii=False)
+            existing.cpf_trab = cpf_trab
+            existing.nr_proc_trab = nr_proc_trab
+            existing.status = status_to_save
+            existing.periodos = periodos
+            existing.updated_at = datetime.utcnow()
+            db.commit()
             logging.info(f"Rascunho S-2500 atualizado: {draft_id}")
         else:
-            # Criar novo
-            result = collection.insert_one(doc)
-            draft_id = str(result.inserted_id)
+            new_draft = models.S2500Draft(
+                company_id=str(company_id),
+                employee_id=str(employee_id),
+                cpf_trab=cpf_trab,
+                nr_proc_trab=nr_proc_trab,
+                form_data=json_lib.dumps(form_data, ensure_ascii=False),
+                status=status_to_save,
+                username=current_user.username,
+                periodos=periodos,
+                created_at=datetime.utcnow(),
+                updated_at=datetime.utcnow()
+            )
+            db.add(new_draft)
+            db.commit()
+            db.refresh(new_draft)
+            draft_id = str(new_draft.id)
             logging.info(f"Rascunho S-2500 criado: {draft_id}")
         
-        # ========================================
-        # ATUALIZAR CACHE S-2500 → S-2501
-        # Compartilha codCateg e outros dados com S-2501
-        # ========================================
+        # ATUALIZAR CACHE S-2500 -> S-2501
         if cpf_trab and company_id:
             try:
-                cache_collection = mongo_db[Collections.S2500_WORKER_CACHE]
-                
-                # Extrair dados do formulário para cache
                 info_contr = form_data.get("infoContr", {})
                 ide_trab = form_data.get("ideTrab", {})
                 info_processo = form_data.get("infoProcesso", {})
                 ide_empregador = form_data.get("ideEmpregador", {})
                 
-                # Dados para o cache
-                cache_doc = {
-                    # Chaves
-                    "cpf": cpf_trab,
-                    "company_id": company_id,
-                    
-                    # Dados do Contrato (Step 5) - 🎯 PRINCIPAL: codCateg
-                    "codCateg": info_contr.get("codCateg", ""),
-                    "tpContr": info_contr.get("tpContr", ""),
-                    "indContr": info_contr.get("indContr", ""),
-                    "matricula": info_contr.get("matricula", ""),
-                    "dtInicio": info_contr.get("dtInicio", ""),
-                    
-                    # Dados do Trabalhador (Step 4)
-                    "nmTrab": ide_trab.get("nmTrab", ""),
-                    "dtNascto": ide_trab.get("dtNascto", ""),
-                    
-                    # Dados do Processo (Step 3)
-                    "nrProcTrab": info_processo.get("nrProcTrab", ""),
-                    "tpTrib": info_processo.get("tpTrib", ""),
-                    "origem": info_processo.get("origem", ""),
-                    
-                    # Dados do Empregador (Step 2)
-                    "nrInscEmpregador": ide_empregador.get("nrInsc", ""),
-                    
-                    # Metadados
-                    "source": "S-2500",
-                    "draft_id": draft_id,
-                    "cached_at": datetime.utcnow(),
-                    "expires_at": datetime.utcnow() + timedelta(days=90),
-                    "cached_by": current_user.username
-                }
+                cache_entry = db.query(models.S2500WorkerCache).filter(
+                    models.S2500WorkerCache.cpf == cpf_trab,
+                    models.S2500WorkerCache.company_id == str(company_id)
+                ).first()
                 
-                # Upsert: atualiza se existe, cria se não existe
-                cache_collection.update_one(
-                    {"cpf": cpf_trab, "company_id": company_id},
-                    {"$set": cache_doc},
-                    upsert=True
-                )
+                if cache_entry:
+                    cache_entry.cod_categ = info_contr.get("codCateg", "")
+                    cache_entry.tp_contr = info_contr.get("tpContr", "")
+                    cache_entry.ind_contr = info_contr.get("indContr", "")
+                    cache_entry.matricula = info_contr.get("matricula", "")
+                    cache_entry.dt_inicio = info_contr.get("dtInicio", "")
+                    cache_entry.nm_trab = ide_trab.get("nmTrab", "")
+                    cache_entry.dt_nascto = ide_trab.get("dtNascto", "")
+                    cache_entry.nr_proc_trab = info_processo.get("nrProcTrab", "")
+                    cache_entry.tp_trib = info_processo.get("tpTrib", "")
+                    cache_entry.origem = info_processo.get("origem", "")
+                    cache_entry.nr_insc_empregador = ide_empregador.get("nrInsc", "")
+                    cache_entry.source = "S-2500"
+                    cache_entry.draft_id = draft_id
+                    cache_entry.cached_at = datetime.utcnow()
+                    cache_entry.expires_at = datetime.utcnow() + timedelta(days=90)
+                    cache_entry.cached_by = current_user.username
+                else:
+                    cache_entry = models.S2500WorkerCache(
+                        cpf=cpf_trab,
+                        company_id=str(company_id),
+                        cod_categ=info_contr.get("codCateg", ""),
+                        tp_contr=info_contr.get("tpContr", ""),
+                        ind_contr=info_contr.get("indContr", ""),
+                        matricula=info_contr.get("matricula", ""),
+                        dt_inicio=info_contr.get("dtInicio", ""),
+                        nm_trab=ide_trab.get("nmTrab", ""),
+                        dt_nascto=ide_trab.get("dtNascto", ""),
+                        nr_proc_trab=info_processo.get("nrProcTrab", ""),
+                        tp_trib=info_processo.get("tpTrib", ""),
+                        origem=info_processo.get("origem", ""),
+                        nr_insc_empregador=ide_empregador.get("nrInsc", ""),
+                        source="S-2500",
+                        draft_id=draft_id,
+                        cached_at=datetime.utcnow(),
+                        expires_at=datetime.utcnow() + timedelta(days=90),
+                        cached_by=current_user.username
+                    )
+                    db.add(cache_entry)
                 
-                logging.info(f"Cache S-2500→S-2501 atualizado para CPF {cpf_trab[:3]}***")
+                db.commit()
+                logging.info(f"Cache S-2500->S-2501 atualizado para CPF {cpf_trab[:3]}***")
                 
             except Exception as cache_err:
-                # Não falhar o salvamento do draft por erro no cache
-                logging.warning(f"Erro ao atualizar cache S-2500→S-2501: {cache_err}")
+                logging.warning(f"Erro ao atualizar cache S-2500->S-2501: {cache_err}")
         
         return {"success": True, "id": draft_id, "message": "Rascunho salvo com sucesso"}
     except HTTPException:
@@ -3116,27 +3016,15 @@ def get_s2500_draft(
     Busca um rascunho específico de S-2500
     """
     try:
-        from mongodb_config import get_sync_db
-        from bson import ObjectId
-        
-        mongo_db = get_sync_db()
-        if mongo_db is None:
-            raise HTTPException(status_code=500, detail="MongoDB não disponível")
-        
-        collection = mongo_db.s2500_drafts
-        
         try:
-            draft = collection.find_one({"_id": ObjectId(draft_id)})
-        except:
+            draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == int(draft_id)).first()
+        except ValueError:
             raise HTTPException(status_code=400, detail="ID de rascunho inválido")
         
         if not draft:
             raise HTTPException(status_code=404, detail="Rascunho não encontrado")
         
-        draft["id"] = str(draft["_id"])
-        del draft["_id"]
-        
-        return draft
+        return _draft_to_dict(draft)
     except HTTPException:
         raise
     except Exception as e:
@@ -3153,44 +3041,24 @@ def get_s2500_draft_by_cpf(
 ):
     """
     Busca o rascunho mais recente de S-2500 pelo CPF do trabalhador
-    RETORNA APENAS UM (o mais recente) para otimização
-    
-    Query params:
-    - company_id (obrigatório): ID da empresa para isolamento
     """
     try:
-        from mongodb_config import get_sync_db
-        
-        mongo_db = get_sync_db()
-        if mongo_db is None:
-            raise HTTPException(status_code=500, detail="MongoDB não disponível")
-        
-        collection = mongo_db.s2500_drafts
-        
-        # Limpar CPF
         cpf_clean = cpf.replace(".", "").replace("-", "").replace("/", "")
         
         if len(cpf_clean) != 11:
             raise HTTPException(status_code=400, detail="CPF inválido (deve ter 11 dígitos)")
         
-        # Buscar draft mais recente para este CPF + company_id
-        query = {
-            "company_id": company_id,
-            "cpfTrab": cpf_clean
-        }
-        
-        draft = collection.find_one(query, sort=[("updatedAt", -1)])
+        draft = db.query(models.S2500Draft).filter(
+            models.S2500Draft.company_id == str(company_id),
+            models.S2500Draft.cpf_trab == cpf_clean
+        ).order_by(models.S2500Draft.updated_at.desc()).first()
         
         if not draft:
             return {"found": False, "draft": None}
         
-        # Converter ObjectId para string
-        draft["id"] = str(draft["_id"])
-        del draft["_id"]
+        logging.info(f"Draft encontrado para CPF {cpf_clean}: {draft.id}")
         
-        logging.info(f"✅ Draft encontrado para CPF {cpf_clean}: {draft['id']}")
-        
-        return {"found": True, "draft": draft}
+        return {"found": True, "draft": _draft_to_dict(draft)}
         
     except HTTPException:
         raise
@@ -3222,6 +3090,13 @@ async def get_municipios_ibge(
     - q: termo de busca (nome do município)
     - uf: filtrar por UF (sigla, ex: SP)
     """
+    # Exigir ao menos um filtro para evitar timeout ao buscar todos os 5570+ municípios
+    if not uf and not q:
+        raise HTTPException(
+            status_code=400,
+            detail="Informe ao menos 'uf' ou 'q' para buscar municípios"
+        )
+    
     try:
         import requests
         
@@ -3230,10 +3105,10 @@ async def get_municipios_ibge(
             # Buscar municípios de uma UF específica
             url = f"https://servicodados.ibge.gov.br/api/v1/localidades/estados/{uf}/municipios"
         else:
-            # Buscar todos os municípios
+            # Buscar todos os municípios (filtro q obrigatório neste caso)
             url = "https://servicodados.ibge.gov.br/api/v1/localidades/municipios"
         
-        response = requests.get(url, timeout=10)
+        response = requests.get(url, timeout=15)
         response.raise_for_status()
         
         municipios = response.json()
@@ -3246,15 +3121,18 @@ async def get_municipios_ibge(
                 if q_normalized in normalize_text(m.get('nome', ''))
             ]
         
-        # Formatar resposta
+        # Formatar resposta (com proteção contra valores None)
         result = []
         for m in municipios:
+            microrregiao = m.get('microrregiao') or {}
+            mesorregiao = microrregiao.get('mesorregiao') or {}
+            uf_data = mesorregiao.get('UF') or {}
             result.append({
                 'codigo': str(m.get('id', '')),
                 'nome': m.get('nome', ''),
-                'uf': m.get('microrregiao', {}).get('mesorregiao', {}).get('UF', {}).get('sigla', ''),
-                'microrregiao': m.get('microrregiao', {}),
-                'mesorregiao': m.get('microrregiao', {}).get('mesorregiao', {})
+                'uf': uf_data.get('sigla', ''),
+                'microrregiao': microrregiao,
+                'mesorregiao': mesorregiao
             })
         
         return result[:100]  # Limitar a 100 resultados
@@ -3304,19 +3182,13 @@ def delete_s2500_draft(
     Remove um rascunho de S-2500
     """
     try:
-        from mongodb_config import get_sync_db
-        from bson import ObjectId
+        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == int(draft_id)).first()
         
-        mongo_db = get_sync_db()
-        if mongo_db is None:
-            raise HTTPException(status_code=500, detail="MongoDB não disponível")
-        
-        collection = mongo_db.s2500_drafts
-        
-        result = collection.delete_one({"_id": ObjectId(draft_id)})
-        
-        if result.deleted_count == 0:
+        if not draft:
             raise HTTPException(status_code=404, detail="Rascunho não encontrado")
+        
+        db.delete(draft)
+        db.commit()
         
         return {"success": True, "message": "Rascunho removido com sucesso"}
     except HTTPException:
@@ -3329,55 +3201,34 @@ def delete_s2500_draft(
 @app.post("/api/s2500/reset-status/{draft_id}")
 def reset_s2500_status(
     draft_id: str,
+    db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
     """
     Reseta o status de um rascunho S-2500 para permitir nova assinatura/envio
-    
-    Útil quando:
-    - Houve rejeição do eSocial e XML foi corrigido
-    - Houve erro na assinatura e usuário quer tentar novamente
-    - Usuário quer limpar histórico de envio para reprocessar
     """
     try:
-        from mongodb_config import get_sync_db
-        from bson import ObjectId
-        
-        mongo_db = get_sync_db()
-        if mongo_db is None:
-            raise HTTPException(status_code=500, detail="MongoDB não disponível")
-        
-        collection = mongo_db.s2500_drafts
-        draft = collection.find_one({"_id": ObjectId(draft_id)})
+        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == int(draft_id)).first()
         
         if not draft:
             raise HTTPException(status_code=404, detail="Rascunho não encontrado")
         
-        # Resetar status e limpar histórico
-        collection.update_one(
-            {"_id": ObjectId(draft_id)},
-            {
-                "$set": {
-                    "status": "draft",
-                    "updatedAt": datetime.utcnow()
-                },
-                "$unset": {
-                    "xml_path": "",
-                    "xml_raw_path": "",
-                    "signed_at": "",
-                    "signed_by": "",
-                    "certificado_usado": "",
-                    "sent_at": "",
-                    "sent_by": "",
-                    "esocial_response": "",
-                    "esocial_protocol": "",
-                    "error_message": "",
-                    "error_at": ""
-                }
-            }
-        )
+        draft.status = "draft"
+        draft.xml_path = None
+        draft.xml_raw_path = None
+        draft.signed_at = None
+        draft.signed_by = None
+        draft.certificado_usado = None
+        draft.sent_at = None
+        draft.sent_by = None
+        draft.esocial_response = None
+        draft.esocial_protocol = None
+        draft.error_message = None
+        draft.error_at = None
+        draft.updated_at = datetime.utcnow()
+        db.commit()
         
-        logging.info(f"✅ Status resetado: draft_id={draft_id}, user={current_user.username}")
+        logging.info(f"Status resetado: draft_id={draft_id}, user={current_user.username}")
         
         return {
             "success": True,
@@ -3404,68 +3255,41 @@ def generate_s2500_xml(
 ):
     """
     Gera XML S-2500 a partir do rascunho
-    
-    Busca o draft, extrai formData e retorna informações do evento gerado.
-    O XML já está armazenado no campo formData.xmlGerado
-    
-    Args:
-        draft_id: ID do rascunho MongoDB
-        request: Dados adicionais incluindo ideTransmissor (opcional)
-    
-    Returns:
-        evento_id: ID do evento
-        cpf_trab: CPF do trabalhador
-        nr_proc_trab: Número do processo
-        xml_generated: Boolean indicando se XML existe
     """
     try:
-        from mongodb_config import get_sync_db
-        from bson import ObjectId
+        import json as json_lib
         
-        mongo_db = get_sync_db()
-        if mongo_db is None:
-            raise HTTPException(status_code=500, detail="MongoDB não disponível")
-        
-        # Buscar draft
-        collection = mongo_db.s2500_drafts
-        draft = collection.find_one({"_id": ObjectId(draft_id)})
+        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == int(draft_id)).first()
         
         if not draft:
             raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
         
-        # Extrair dados do formData
-        form_data = draft.get("formData", {})
-        xml_gerado = form_data.get("xmlGerado")
+        form_data = _get_form_data(draft)
         
         # Extrair ideTransmissor do request se fornecido
         ide_transmissor = None
         if request and isinstance(request, dict):
             ide_transmissor = request.get("ideTransmissor")
         
-        # ✅ SEMPRE REGENERAR XML (não usar cache)
-        # Problema: cache antigo pode conter dados desatualizados
-        logging.info(f"🔄 Gerando XML S-2500 (forçando regeneração)...")
+        logging.info(f"Gerando XML S-2500 (forcando regeneracao)...")
         
         from esocial.xml_generator import generate_s2500_xml_from_draft
         
         try:
+            # Passar dict para xml_generator
+            draft_dict = _draft_to_dict(draft)
             xml_gerado, dados_dict = generate_s2500_xml_from_draft(
-                draft, 
+                draft_dict, 
                 ide_transmissor=ide_transmissor
             )
             
             # Salvar XML gerado de volta no rascunho e atualizar status
-            collection.update_one(
-                {"_id": ObjectId(draft_id)},
-                {"$set": {
-                    "formData.xmlGerado": xml_gerado,
-                    "status": "generated"
-                }}
-            )
-            
-            # Recarregar draft para obter status atualizado
-            draft = collection.find_one({"_id": ObjectId(draft_id)})
-            form_data = draft.get("formData", {})
+            form_data["xmlGerado"] = xml_gerado
+            _save_form_data(draft, form_data)
+            draft.status = "generated"
+            db.commit()
+            db.refresh(draft)
+            form_data = _get_form_data(draft)
         except Exception as e:
             raise HTTPException(
                 status_code=500,
@@ -3475,15 +3299,12 @@ def generate_s2500_xml(
         # Extrair informações para resposta
         ide_trab = form_data.get("ideTrab", {})
         info_processo = form_data.get("infoProcesso", {})
-        ide_empregador = form_data.get("ideEmpregador", {})
         
         cpf_trab = ide_trab.get("cpfTrab", "")
-        # Remover formatação do CPF
         import re
         cpf_trab = re.sub(r'\D', '', cpf_trab)
         nr_proc_trab = info_processo.get("nrProcTrab", "")
         
-        # Extrair evento_id do XML (dentro do atributo Id)
         evento_id_match = re.search(r'<evtProcTrab Id="([^"]+)">', xml_gerado)
         evento_id = evento_id_match.group(1) if evento_id_match else "N/A"
         
@@ -3496,7 +3317,7 @@ def generate_s2500_xml(
             "nr_proc_trab": nr_proc_trab,
             "xml_generated": True,
             "draft_id": draft_id,
-            "status": draft.get("status", "draft")
+            "status": draft.status
         }
         
     except HTTPException:
@@ -3514,36 +3335,19 @@ def sign_s2500_xml(
 ):
     """
     Assina digitalmente o XML de um rascunho S-2500
-    
-    1. Busca o draft no MongoDB
-    2. Extrai o xmlGerado do formData
-    3. Salva em arquivo temporário
-    4. Assina com certificado digital ativo
-    5. Atualiza o draft com status e caminho do XML assinado
-    
-    Returns:
-        Caminho do XML assinado e status
     """
     try:
-        from mongodb_config import get_sync_db
-        from bson import ObjectId
         from esocial.xml_signer import XMLSignatureManager
         from datetime import datetime
         import os
         
-        mongo_db = get_sync_db()
-        if mongo_db is None:
-            raise HTTPException(status_code=500, detail="MongoDB não disponível")
-        
-        # 1. Buscar draft
-        collection = mongo_db.s2500_drafts
-        draft = collection.find_one({"_id": ObjectId(draft_id)})
+        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == int(draft_id)).first()
         
         if not draft:
             raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
         
-        # 2. Extrair XML do formData
-        form_data = draft.get("formData", {})
+        # Extrair XML do formData
+        form_data = _get_form_data(draft)
         xml_gerado = form_data.get("xmlGerado")
         
         if not xml_gerado:
@@ -3552,228 +3356,155 @@ def sign_s2500_xml(
                 detail="XML não foi gerado para este rascunho. Vá até o Step 8 e gere o XML primeiro."
             )
         
-        # 🔧 CORREÇÃO CRÍTICA: Se xmlGerado é um dict (bug do spread operator em strings)
+        # CORREÇÃO: Se xmlGerado é um dict (bug do spread operator em strings)
         if isinstance(xml_gerado, dict):
             try:
-                # Verificar se é dict com índices numéricos (string convertida)
                 if all(k.isdigit() for k in xml_gerado.keys()):
-                    # Reconstruir string a partir dos índices
                     max_index = max(int(k) for k in xml_gerado.keys())
                     chars = [''] * (max_index + 1)
                     for k, v in xml_gerado.items():
                         chars[int(k)] = v
                     xml_gerado = ''.join(chars)
-                    logging.warning(f"⚠️ XML reconstruído de dict com {max_index + 1} caracteres")
+                    logging.warning(f"XML reconstruido de dict com {max_index + 1} caracteres")
                 else:
                     raise ValueError("xmlGerado está como dict mas não tem índices numéricos")
             except Exception as e:
                 logging.error(f"Erro ao reconstruir XML: {e}")
                 raise HTTPException(
                     status_code=500,
-                    detail=f"XML corrompido no MongoDB. Gere novamente no Step 8. Erro: {str(e)}"
+                    detail=f"XML corrompido. Gere novamente no Step 8. Erro: {str(e)}"
                 )
         
-        # Validar estrutura básica do XML antes de tentar assinar
+        # Validar estrutura básica do XML
         xml_gerado = xml_gerado.strip()
         if not xml_gerado.startswith('<?xml') or not xml_gerado.endswith('</eSocial>'):
             raise HTTPException(
                 status_code=400, 
-                detail="XML corrompido detectado. Por favor, volte ao Step 8, clique em 'Gerar XML' novamente e salve o rascunho."
+                detail="XML corrompido detectado. Volte ao Step 8, clique em 'Gerar XML' novamente e salve o rascunho."
             )
         
-        # Verificar se há múltiplos documentos XML (bug de concatenação)
         if xml_gerado.count('<?xml') > 1 or xml_gerado.count('</eSocial>') > 1:
             raise HTTPException(
                 status_code=400, 
-                detail="XML contém múltiplos documentos concatenados. Por favor, regenere o XML no Step 8 e salve novamente."
+                detail="XML contém múltiplos documentos concatenados. Regenere o XML no Step 8."
             )
         
-        # 3. Verificar status do draft e permitir re-assinatura em vários cenários
-        current_status = draft.get("status")
-        allowed_resignature_statuses = ["signed", "error", "rejected", "sent_error"]
+        # Verificar status do draft
+        current_status = draft.status
         
         if current_status == "signed":
-            # Permitir re-assinatura se usuário quiser (sobrescreve arquivo anterior)
             logging.warning(f"Re-assinando XML já assinado: draft_id={draft_id}")
         elif current_status == "error":
-            logging.info(f"Tentando assinar novamente após erro de assinatura: draft_id={draft_id}")
+            logging.info(f"Tentando assinar novamente após erro: draft_id={draft_id}")
         elif current_status == "rejected":
-            logging.info(f"Re-assinando XML após rejeição do eSocial: draft_id={draft_id}")
-        elif current_status == "sent_error":
-            logging.info(f"Re-assinando XML após erro no envio ao eSocial: draft_id={draft_id}")
+            logging.info(f"Re-assinando XML após rejeição: draft_id={draft_id}")
         elif current_status in ["sent", "success"]:
-            # XML já enviado com sucesso - avisar mas permitir (caso queira reprocessar)
-            logging.warning(f"⚠️ Re-assinando XML já enviado com sucesso: draft_id={draft_id}")
+            logging.warning(f"Re-assinando XML já enviado com sucesso: draft_id={draft_id}")
         
-        # 4. Buscar certificado ativo
+        # Buscar certificado ativo
         certificado = db.query(models.Certificado).filter(
             models.Certificado.ativo == True
         ).first()
         
         if not certificado:
-            raise HTTPException(
-                status_code=404, 
-                detail="Nenhum certificado digital ativo encontrado. Faça o upload de um certificado primeiro."
-            )
+            raise HTTPException(status_code=404, detail="Nenhum certificado digital ativo encontrado.")
         
-        # Verificar validade do certificado
         if certificado.validade < datetime.now():
             raise HTTPException(
                 status_code=400, 
                 detail=f"Certificado vencido em {certificado.validade.strftime('%d/%m/%Y')}"
             )
         
-        # 5. Recuperar senha do certificado
         if not certificado.senha_encrypted:
-            raise HTTPException(
-                status_code=400,
-                detail="Certificado sem senha armazenada. Faça upload novamente do certificado."
-            )
+            raise HTTPException(status_code=400, detail="Certificado sem senha armazenada.")
         
         try:
             senha_certificado = CertificateManager.decrypt_password(certificado.senha_encrypted)
         except Exception as e:
-            raise HTTPException(
-                status_code=500,
-                detail=f"Erro ao recuperar senha do certificado: {str(e)}"
-            )
+            raise HTTPException(status_code=500, detail=f"Erro ao recuperar senha do certificado: {str(e)}")
         
-        # 6. Criar diretório para XMLs S-2500 se não existir
+        # Criar diretório para XMLs S-2500
         xml_dir = os.path.join(os.path.dirname(__file__), "Repositorio_XML", "S2500")
         os.makedirs(xml_dir, exist_ok=True)
         
-        # 7. Gerar nome do arquivo - extrair dados do formData
+        # Gerar nome do arquivo
         cpf_trab = (form_data.get("ideTrab", {}).get("cpfTrab") or 
-                    draft.get("cpfTrab", "000")).replace(".", "").replace("-", "")
+                    draft.cpf_trab or "000").replace(".", "").replace("-", "")
         nr_proc = (form_data.get("infoProcesso", {}).get("nrProcTrab") or 
-                   draft.get("nrProcTrab", "000")).replace("/", "-").replace(".", "-")
+                   draft.nr_proc_trab or "000").replace("/", "-").replace(".", "-")
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         xml_filename = f"S2500_{cpf_trab}_{nr_proc}_{timestamp}.xml"
         xml_path = os.path.join(xml_dir, xml_filename)
         
-        # 8. Limpar e validar XML antes de salvar
+        # Limpar e validar XML
         try:
             from lxml import etree
             
-            # Limpar XML: remover espaços, tabs e linhas em branco extras
             xml_clean = xml_gerado.strip()
             
-            # 🔍 DETECTAR XML DUPLICADO/CONCATENADO
-            # Se houver múltiplas declarações <?xml ou múltiplos </eSocial>
             xml_declaration_count = xml_clean.count('<?xml')
             esocial_close_count = xml_clean.count('</eSocial>')
             
             if xml_declaration_count > 1:
-                logging.error(f"❌ XML DUPLICADO: {xml_declaration_count} declarações <?xml encontradas")
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"XML duplicado detectado ({xml_declaration_count} declarações). Limpe o rascunho e gere novamente."
-                )
+                raise HTTPException(status_code=400, detail=f"XML duplicado ({xml_declaration_count} declaracoes).")
             
             if esocial_close_count > 1:
-                logging.error(f"❌ XML CONCATENADO: {esocial_close_count} tags </eSocial> encontradas")
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"XML concatenado detectado ({esocial_close_count} fechamentos). Limpe o rascunho e gere novamente."
-                )
+                raise HTTPException(status_code=400, detail=f"XML concatenado ({esocial_close_count} fechamentos).")
             
-            # Garantir que termina exatamente em </eSocial>
             if '</eSocial>' in xml_clean:
                 end_pos = xml_clean.rfind('</eSocial>') + len('</eSocial>')
                 xml_clean = xml_clean[:end_pos]
             
-            # Validar se XML está bem formado
             try:
                 etree.fromstring(xml_clean.encode('utf-8'))
             except etree.XMLSyntaxError as xml_err:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"XML malformado gerado no Step 8: {str(xml_err)}. Linha {xml_err.lineno}, coluna {xml_err.offset}"
+                    detail=f"XML malformado: {str(xml_err)}. Linha {xml_err.lineno}, coluna {xml_err.offset}"
                 )
             
-            # ⚠️ VALIDAÇÃO XSD DESABILITADA NO /sign - XML ainda não tem <Signature>
-            # A validação XSD exige <Signature> presente, mas ela só é adicionada APÓS assinar
-            # Validação estrutural já foi feita no /generate
             VALIDAR_XSD = False
-            
             if VALIDAR_XSD:
                 from esocial.xsd_validator import validate_xml_s2500
                 xsd_result = validate_xml_s2500(xml_clean)
                 if not xsd_result["valid"]:
-                    error_msg = f"XML não conforme com XSD S-2500: {xsd_result['message']}"
-                    logging.error(f"❌ {error_msg}")
-                    for err in xsd_result["errors"][:3]:  # Mostrar primeiros 3 erros
-                        logging.error(f"   - {err}")
-                    
-                    raise HTTPException(
-                        status_code=400,
-                        detail={
-                            "message": error_msg,
-                            "errors": xsd_result["errors"][:10],  # Retornar até 10 erros
-                            "total_errors": len(xsd_result["errors"])
-                        }
-                    )
-            else:
-                logging.warning("⚠️ Validação XSD S-2500 desabilitada (falta tipos.xsd)")
+                    raise HTTPException(status_code=400, detail={"message": f"XML não conforme com XSD: {xsd_result['message']}", "errors": xsd_result["errors"][:10]})
             
-            logging.info(f"✅ XML S-2500 validado contra XSD com sucesso")
-            
-            # Salvar XML limpo
             with open(xml_path, 'w', encoding='utf-8') as f:
                 f.write(xml_clean)
             
-            logging.info(f"✅ XML S-2500 validado e salvo: {xml_filename}")
+            logging.info(f"XML S-2500 validado e salvo: {xml_filename}")
             
         except HTTPException:
             raise
         except Exception as e:
-            raise HTTPException(
-                status_code=500,
-                detail=f"Erro ao processar XML: {str(e)}"
-            )
+            raise HTTPException(status_code=500, detail=f"Erro ao processar XML: {str(e)}")
         
-        # 9. Assinar XML
+        # Assinar XML
         try:
-            # Normalizar caminho do certificado (pode estar salvo com caminho Windows absoluto)
             cert_path = certificado.arquivo_path
-            # Usar ntpath.basename para parsear caminhos Windows em Linux
             cert_filename = ntpath.basename(cert_path)
-            # Construir caminho correto dentro do container
             cert_full_path = os.path.join(os.path.dirname(__file__), "certificados", cert_filename)
             
             if not os.path.exists(cert_full_path):
-                raise HTTPException(
-                    status_code=404, 
-                    detail=f"Certificado não encontrado: {cert_filename}. Faça upload novamente."
-                )
+                raise HTTPException(status_code=404, detail=f"Certificado não encontrado: {cert_filename}.")
             
-            signed_xml_path = XMLSignatureManager.sign_xml(
-                xml_path,
-                cert_full_path,
-                senha_certificado
-            )
+            signed_xml_path = XMLSignatureManager.sign_xml(xml_path, cert_full_path, senha_certificado)
         except ValueError as e:
-            # Remover arquivo bruto em caso de erro
             if os.path.exists(xml_path):
                 os.remove(xml_path)
             raise HTTPException(status_code=400, detail=f"Erro ao assinar: {str(e)}")
         
-        # 10. Atualizar draft no MongoDB
+        # Atualizar draft no SQLite
         signed_filename = os.path.basename(signed_xml_path)
-        collection.update_one(
-            {"_id": ObjectId(draft_id)},
-            {
-                "$set": {
-                    "status": "signed",
-                    "xml_path": f"S2500/{signed_filename}",
-                    "xml_raw_path": f"S2500/{xml_filename}",
-                    "signed_at": datetime.utcnow(),
-                    "signed_by": current_user.username,
-                    "certificado_usado": certificado.nome_titular,
-                    "updatedAt": datetime.utcnow()
-                }
-            }
-        )
+        draft.status = "signed"
+        draft.xml_path = f"S2500/{signed_filename}"
+        draft.xml_raw_path = f"S2500/{xml_filename}"
+        draft.signed_at = datetime.utcnow()
+        draft.signed_by = current_user.username
+        draft.certificado_usado = certificado.nome_titular
+        draft.updated_at = datetime.utcnow()
+        db.commit()
         
         logging.info(f"S2500 XML assinado: draft_id={draft_id}, user={current_user.username}")
         
@@ -3790,27 +3521,18 @@ def sign_s2500_xml(
     except Exception as e:
         logging.error(f"Erro ao assinar S-2500: {e}", exc_info=True)
         
-        # Registrar erro no draft para permitir nova tentativa
+        # Registrar erro no draft
         try:
-            from mongodb_config import get_sync_db
-            from bson import ObjectId
-            mongo_db = get_sync_db()
-            if mongo_db:
-                collection = mongo_db.s2500_drafts
-                collection.update_one(
-                    {"_id": ObjectId(draft_id)},
-                    {
-                        "$set": {
-                            "status": "error",
-                            "error_message": str(e),
-                            "error_at": datetime.utcnow(),
-                            "updatedAt": datetime.utcnow()
-                        }
-                    }
-                )
+            draft_err = db.query(models.S2500Draft).filter(models.S2500Draft.id == int(draft_id)).first()
+            if draft_err:
+                draft_err.status = "error"
+                draft_err.error_message = str(e)
+                draft_err.error_at = datetime.utcnow()
+                draft_err.updated_at = datetime.utcnow()
+                db.commit()
                 logging.info(f"Status 'error' salvo no draft {draft_id}")
-        except Exception as mongo_err:
-            logging.warning(f"Não foi possível salvar status de erro: {mongo_err}")
+        except Exception as db_err:
+            logging.warning(f"Não foi possível salvar status de erro: {db_err}")
         
         raise HTTPException(status_code=500, detail=f"Erro ao assinar XML: {str(e)}")
 
@@ -3828,39 +3550,33 @@ def send_s2500_esocial(
     Segue o mesmo padrão do S-2501 (POST /api/esocial/enviar/{record_id})
     
     Args:
-        draft_id: ID do draft S-2500 no MongoDB
+        draft_id: ID do draft S-2500
         ambiente: 'homologacao', 'producao_restrita' ou 'producao'
         
     Returns:
         Protocolo de recebimento e status
     """
     try:
-        from mongodb_config import get_sync_db
-        from bson import ObjectId
         from esocial.esocial_client import ESocialClient
         from datetime import datetime
         import pytz
         import os
-        
-        mongo_db = get_sync_db()
-        if mongo_db is None:
-            raise HTTPException(status_code=500, detail="MongoDB não disponível")
+        import json as json_lib
         
         # 1. Buscar draft
-        collection = mongo_db.s2500_drafts
-        draft = collection.find_one({"_id": ObjectId(draft_id)})
+        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == int(draft_id)).first()
         
         if not draft:
             raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
         
         # 2. Verificar se XML está assinado
-        if draft.get("status") != "signed":
+        if draft.status != "signed":
             raise HTTPException(
                 status_code=400, 
                 detail="XML não está assinado. Use /api/s2500/sign/{draft_id} primeiro."
             )
         
-        xml_path = draft.get("xml_path")
+        xml_path = draft.xml_path
         if not xml_path or "_ASSINADO" not in xml_path:
             raise HTTPException(status_code=400, detail="XML assinado não encontrado no draft")
         
@@ -3913,7 +3629,7 @@ def send_s2500_esocial(
             raise HTTPException(status_code=404, detail=f"Certificado não encontrado: {cert_filename}. Faça upload novamente.")
         
         # 7. Buscar dados do empregador do formData do draft
-        form_data = draft.get("formData", {})
+        form_data = _get_form_data(draft)
         ide_empregador = form_data.get("ideEmpregador", {})
         
         tp_insc_empregador = ide_empregador.get("tpInsc", "1")
@@ -3938,16 +3654,16 @@ def send_s2500_esocial(
             if len(nr_insc_empregador) == 8:
                 # Tem apenas raiz, completar com 000136 (matriz padrão SERPRO)
                 nr_insc_empregador = nr_insc_empregador + '000136'
-                logging.warning(f"⚠️ CNPJ incompleto, completado para: {nr_insc_empregador}")
+                logging.warning(f"CNPJ incompleto, completado para: {nr_insc_empregador}")
             elif len(nr_insc_empregador) < 14:
                 # Preencher com zeros à esquerda até 14 dígitos
                 nr_insc_empregador = nr_insc_empregador.zfill(14)
-                logging.warning(f"⚠️ CNPJ ajustado para 14 dígitos: {nr_insc_empregador}")
+                logging.warning(f"CNPJ ajustado para 14 digitos: {nr_insc_empregador}")
         elif tp_insc_empregador == '2':  # CPF
             # CPF completo: 11 dígitos
             if len(nr_insc_empregador) < 11:
                 nr_insc_empregador = nr_insc_empregador.zfill(11)
-                logging.warning(f"⚠️ CPF ajustado para 11 dígitos: {nr_insc_empregador}")
+                logging.warning(f"CPF ajustado para 11 digitos: {nr_insc_empregador}")
         
         # 8. Determinar transmissor (certificado)
         if certificado.cnpj:
@@ -3978,28 +3694,21 @@ def send_s2500_esocial(
         )
         
         # 10. Processar resultado
-        # ✅ Usar datetime.utcnow() para consistência com MongoDB
         now = datetime.utcnow()
         
         if not resultado.get('sucesso'):
             erro_msg = resultado.get('erro') or resultado.get('descricao') or 'Erro desconhecido'
             ocorrencias = resultado.get('ocorrencias')
             if ocorrencias:
-                erro_msg += f" - Ocorrências: {'; '.join(ocorrencias)}"
+                erro_msg += f" - Ocorrencias: {'; '.join(ocorrencias)}"
             
             # Atualizar draft com erro
-            collection.update_one(
-                {"_id": ObjectId(draft_id)},
-                {
-                    "$set": {
-                        "status": "error",
-                        "send_error": erro_msg,
-                        "send_attempted_at": now,
-                        "ambiente": ambiente,
-                        "updatedAt": datetime.utcnow()
-                    }
-                }
-            )
+            draft.status = "error"
+            draft.send_error = erro_msg
+            draft.send_attempted_at = now
+            draft.ambiente = ambiente
+            draft.updated_at = datetime.utcnow()
+            db.commit()
             
             raise HTTPException(status_code=400, detail=erro_msg)
         
@@ -4007,39 +3716,34 @@ def send_s2500_esocial(
         protocolo = resultado.get('protocolo')
         dh_recepcao = resultado.get('dh_recepcao')
         
-        update_data = {
-            "status": "sent",
-            "protocolo": protocolo,
-            "dh_recepcao": dh_recepcao,
-            "sent_at": now,
-            "sent_by": current_user.username,
-            "ambiente": ambiente,
-            "descricao_resposta": resultado.get('descricao'),
-            "updatedAt": datetime.utcnow()
-        }
+        draft.status = "sent"
+        draft.protocolo = protocolo
+        draft.dh_recepcao = dh_recepcao
+        draft.sent_at = now
+        draft.sent_by = current_user.username
+        draft.ambiente = ambiente
+        draft.descricao_resposta = resultado.get('descricao')
+        draft.updated_at = datetime.utcnow()
         
         # Salvar caminho do retorno se disponível
         if resultado.get('retorno_path'):
-            update_data["retorno_path"] = resultado['retorno_path']
+            draft.retorno_path = resultado['retorno_path']
         
-        collection.update_one(
-            {"_id": ObjectId(draft_id)},
-            {"$set": update_data}
-        )
+        db.commit()
         
         logging.info(
             f"S2500 ENVIADO - draft_id={draft_id}, protocolo={protocolo}, user={current_user.username}, ambiente={ambiente}"
         )
         
-        # 12. DOWNLOAD AUTOMÁTICO DO S-5501 (igual S-2501)
-        logging.info(f"🎯 [S2500 ENVIO] Iniciando processo de download automático S-5501...")
+        # 12. DOWNLOAD AUTOMATICO DO S-5501 (igual S-2501)
+        logging.info(f"[S2500 ENVIO] Iniciando processo de download automatico S-5501...")
         s5501_resultado = None
         try:
             # Aguardar 5 segundos (eSocial pode precisar de tempo para processar)
             import time
-            logging.info(f"⏰ [S2500 ENVIO] Aguardando 5 segundos antes de consultar S-5501...")
+            logging.info(f"[S2500 ENVIO] Aguardando 5 segundos antes de consultar S-5501...")
             time.sleep(5)
-            logging.info(f"🔄 [S2500 ENVIO] Consultando S-5501 no eSocial agora...")
+            logging.info(f"[S2500 ENVIO] Consultando S-5501 no eSocial agora...")
             
             # Reutilizar lógica do endpoint baixar-retorno
             resultado_s5501 = client.consultar_e_baixar_s5501(
@@ -4051,7 +3755,7 @@ def send_s2500_esocial(
                 nr_insc_empregador=nr_insc_empregador
             )
             
-            logging.info(f"📊 [S2500 ENVIO] Resultado consulta S-5501: {resultado_s5501.get('sucesso')}, processando={resultado_s5501.get('processando')}, rejeitado={resultado_s5501.get('rejeitado')}")
+            logging.info(f"[S2500 ENVIO] Resultado consulta S-5501: {resultado_s5501.get('sucesso')}, processando={resultado_s5501.get('processando')}, rejeitado={resultado_s5501.get('rejeitado')}")
             
             if resultado_s5501.get('sucesso'):
                 # S-5501 baixado com sucesso
@@ -4061,66 +3765,53 @@ def send_s2500_esocial(
                     s5501_xml_content = f.read()
                 
                 # Atualizar draft com S-5501
-                update_s5501 = {
-                    "s5501_xml": s5501_xml_content,
-                    "s5501_path": s5501_path,
-                    "s5501_baixado_em": datetime.utcnow(),
-                    "status": "processed",
-                    "ocorrencias": "✅ Processado com sucesso",
-                    "updatedAt": datetime.utcnow()
-                }
+                draft.s5501_xml = s5501_xml_content
+                draft.s5501_path = s5501_path
+                draft.s5501_baixado_em = datetime.utcnow()
+                draft.status = "processed"
+                draft.ocorrencias = "Processado com sucesso"
+                draft.updated_at = datetime.utcnow()
                 
                 if resultado_s5501.get('recibos'):
-                    update_s5501["recibos"] = resultado_s5501['recibos']
-                    update_s5501["nrRecArqBase"] = resultado_s5501['recibos'][0] if len(resultado_s5501['recibos']) == 1 else resultado_s5501['recibos']
+                    draft.recibos = json_lib.dumps(resultado_s5501['recibos'], ensure_ascii=False)
+                    draft.nr_rec_arq_base = resultado_s5501['recibos'][0] if len(resultado_s5501['recibos']) == 1 else json_lib.dumps(resultado_s5501['recibos'], ensure_ascii=False)
                 
-                collection.update_one(
-                    {"_id": ObjectId(draft_id)},
-                    {"$set": update_s5501}
-                )
+                db.commit()
                 
-                logging.info(f"✅ [S2500 ENVIO] S-5501 baixado automaticamente: {s5501_path}")
+                logging.info(f"[S2500 ENVIO] S-5501 baixado automaticamente: {s5501_path}")
                 s5501_resultado = {
                     "baixado": True,
                     "mensagem": "Retorno S-5501 baixado automaticamente"
                 }
             
             elif resultado_s5501.get('processando'):
-                logging.info(f"⏳ [S2500 ENVIO] S-5501 ainda em processamento no eSocial")
+                logging.info(f"[S2500 ENVIO] S-5501 ainda em processamento no eSocial")
                 
-                # Atualizar ocorrências com status de aguardando
-                collection.update_one(
-                    {"_id": ObjectId(draft_id)},
-                    {"$set": {
-                        "ocorrencias": "⏳ Aguardando retorno S-5501. Clique em Consultar em alguns minutos.",
-                        "updatedAt": datetime.utcnow()
-                    }}
-                )
+                # Atualizar ocorrencias com status de aguardando
+                draft.ocorrencias = "Aguardando retorno S-5501. Clique em Consultar em alguns minutos."
+                draft.updated_at = datetime.utcnow()
+                db.commit()
                 
                 s5501_resultado = {
                     "baixado": False,
-                    "mensagem": "S-5501 ainda não disponível. Use o botão Consultar mais tarde."
+                    "mensagem": "S-5501 ainda nao disponivel. Use o botao Consultar mais tarde."
                 }
             
             elif resultado_s5501.get('rejeitado'):
-                logging.warning(f"❌ [S2500 ENVIO] Lote REJEITADO pelo eSocial")
+                logging.warning(f"[S2500 ENVIO] Lote REJEITADO pelo eSocial")
                 
-                # Atualizar com rejeição
+                # Atualizar com rejeicao
                 ocorrencias_texto = ""
                 if resultado_s5501.get('ocorrencias'):
                     ocorrencias_texto = "\n".join([
-                        f"• Tipo {oc['tipo']} - Código {oc['codigo']}: {oc['descricao'][:200]}"
+                        f"Tipo {oc['tipo']} - Codigo {oc['codigo']}: {oc['descricao'][:200]}"
                         for oc in resultado_s5501['ocorrencias']
                     ])
                 
-                collection.update_one(
-                    {"_id": ObjectId(draft_id)},
-                    {"$set": {
-                        "status": "rejected",
-                        "ocorrencias": f"❌ REJEITADO\n\n{ocorrencias_texto}",
-                        "updatedAt": datetime.utcnow()
-                    }}
-                )
+                draft.status = "rejected"
+                draft.ocorrencias = f"REJEITADO\n\n{ocorrencias_texto}"
+                draft.updated_at = datetime.utcnow()
+                db.commit()
                 
                 s5501_resultado = {
                     "baixado": False,
@@ -4130,16 +3821,12 @@ def send_s2500_esocial(
                 }
             
             else:
-                logging.warning(f"⚠️ [S2500 ENVIO] Erro ao baixar S-5501: {resultado_s5501.get('mensagem')}")
+                logging.warning(f"[S2500 ENVIO] Erro ao baixar S-5501: {resultado_s5501.get('mensagem')}")
                 
-                # Registrar erro em ocorrências
-                collection.update_one(
-                    {"_id": ObjectId(draft_id)},
-                    {"$set": {
-                        "ocorrencias": f"⚠️ {resultado_s5501.get('mensagem', 'Erro ao baixar retorno')}",
-                        "updatedAt": datetime.utcnow()
-                    }}
-                )
+                # Registrar erro em ocorrencias
+                draft.ocorrencias = f"{resultado_s5501.get('mensagem', 'Erro ao baixar retorno')}"
+                draft.updated_at = datetime.utcnow()
+                db.commit()
                 
                 s5501_resultado = {
                     "baixado": False,
@@ -4147,16 +3834,12 @@ def send_s2500_esocial(
                 }
         
         except Exception as e:
-            logging.error(f"❌ [S2500 ENVIO] Exceção ao baixar S-5501 automaticamente: {e}", exc_info=True)
+            logging.error(f"[S2500 ENVIO] Excecao ao baixar S-5501 automaticamente: {e}", exc_info=True)
             
-            # Registrar exceção em ocorrências
-            collection.update_one(
-                {"_id": ObjectId(draft_id)},
-                {"$set": {
-                    "ocorrencias": f"❌ Erro ao baixar S-5501: {str(e)[:200]}",
-                    "updatedAt": datetime.utcnow()
-                }}
-            )
+            # Registrar excecao em ocorrencias
+            draft.ocorrencias = f"Erro ao baixar S-5501: {str(e)[:200]}"
+            draft.updated_at = datetime.utcnow()
+            db.commit()
             
             s5501_resultado = {
                 "baixado": False,
@@ -4200,32 +3883,26 @@ def consultar_s2500_esocial(
     Segue o mesmo padrão do S-2501 (GET /api/esocial/consultar/{record_id})
     
     Args:
-        draft_id: ID do draft S-2500 no MongoDB
+        draft_id: ID do draft S-2500
         ambiente: 'homologacao', 'producao_restrita' ou 'producao'
         
     Returns:
         Status do processamento e recibos
     """
     try:
-        from mongodb_config import get_sync_db
-        from bson import ObjectId
         from esocial.esocial_client import ESocialClient
         from datetime import datetime
         import os
-        
-        mongo_db = get_sync_db()
-        if mongo_db is None:
-            raise HTTPException(status_code=500, detail="MongoDB não disponível")
+        import json as json_lib
         
         # 1. Buscar draft
-        collection = mongo_db.s2500_drafts
-        draft = collection.find_one({"_id": ObjectId(draft_id)})
+        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == int(draft_id)).first()
         
         if not draft:
             raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
         
         # 2. Verificar se tem protocolo
-        protocolo = draft.get("protocolo")
+        protocolo = draft.protocolo
         if not protocolo:
             raise HTTPException(
                 status_code=400, 
@@ -4284,48 +3961,37 @@ def consultar_s2500_esocial(
             erro_msg = resultado.get('erro') or resultado.get('descricao') or 'Erro desconhecido'
             
             # Atualizar draft com erro de consulta
-            collection.update_one(
-                {"_id": ObjectId(draft_id)},
-                {
-                    "$set": {
-                        "consulta_erro": erro_msg,
-                        "consulta_at": datetime.utcnow(),
-                        "updatedAt": datetime.utcnow()
-                    }
-                }
-            )
+            draft.consulta_erro = erro_msg
+            draft.consulta_at = datetime.utcnow()
+            draft.updated_at = datetime.utcnow()
+            db.commit()
             
             raise HTTPException(status_code=400, detail=erro_msg)
         
         # 8. Sucesso - atualizar draft com resultado
         recibos = resultado.get('recibos', [])
         
-        update_data = {
-            "consulta_status": "success",
-            "consulta_codigo": resultado.get('codigo_resposta'),
-            "consulta_descricao": resultado.get('descricao'),
-            "recibos": recibos,
-            "consulta_at": datetime.utcnow(),
-            "updatedAt": datetime.utcnow()
-        }
+        draft.consulta_status = "success"
+        draft.consulta_codigo = resultado.get('codigo_resposta')
+        draft.consulta_descricao = resultado.get('descricao')
+        draft.recibos = json_lib.dumps(recibos, ensure_ascii=False) if recibos else None
+        draft.consulta_at = datetime.utcnow()
+        draft.updated_at = datetime.utcnow()
         
         # Se tem recibos, significa que foi processado com sucesso
         if recibos:
-            update_data["status"] = "processed"
-            update_data["nr_recibo"] = recibos[0] if len(recibos) == 1 else recibos
+            draft.status = "processed"
+            draft.nr_recibo = recibos[0] if len(recibos) == 1 else json_lib.dumps(recibos, ensure_ascii=False)
         
         # Ocorrências (erros de validação)
         if resultado.get('ocorrencias'):
-            update_data["ocorrencias"] = resultado['ocorrencias']
-            update_data["status"] = "rejected"
+            draft.ocorrencias = json_lib.dumps(resultado['ocorrencias'], ensure_ascii=False) if isinstance(resultado['ocorrencias'], (list, dict)) else str(resultado['ocorrencias'])
+            draft.status = "rejected"
         
-        collection.update_one(
-            {"_id": ObjectId(draft_id)},
-            {"$set": update_data}
-        )
+        db.commit()
         
         # Determinar status final
-        final_status = update_data.get("status", "pending")
+        final_status = draft.status or "pending"
         
         logging.info(
             f"S2500 CONSULTA - draft_id={draft_id}, protocolo={protocolo}, recibos={recibos}, status={final_status}, user={current_user.username}"
@@ -4362,33 +4028,25 @@ async def baixar_retorno_s5501_s2500(
     Equivalente ao /api/esocial/s5501/baixar-automatico/{record_id} do S-2501
     
     Args:
-        draft_id: ID do draft S-2500 no MongoDB
+        draft_id: ID do draft S-2500
         ambiente: 'homologacao', 'producao_restrita' ou 'producao'
     """
-    logging.info(f"🔍 [S2500 BAIXAR RETORNO] Iniciando - draft_id={draft_id}, ambiente={ambiente}, user={current_user.username}")
+    logging.info(f"[S2500 BAIXAR RETORNO] Iniciando - draft_id={draft_id}, ambiente={ambiente}, user={current_user.username}")
     
     try:
-        from mongodb_config import get_sync_db
-        from bson import ObjectId
         from esocial.esocial_client import ESocialClient
         from datetime import datetime
         import os
-        
-        logging.info(f"📦 [S2500] Conectando MongoDB...")
-        mongo_db = get_sync_db()
-        if mongo_db is None:
-            logging.error(f"❌ [S2500] MongoDB não disponível")
-            raise HTTPException(status_code=500, detail="MongoDB não disponível")
+        import json as json_lib
         
         # 1. Buscar draft
-        collection = mongo_db.s2500_drafts
-        draft = collection.find_one({"_id": ObjectId(draft_id)})
+        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == int(draft_id)).first()
         
         if not draft:
             raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
         
         # 2. Verificar se tem protocolo
-        protocolo = draft.get("protocolo")
+        protocolo = draft.protocolo
         if not protocolo:
             raise HTTPException(
                 status_code=400, 
@@ -4396,16 +4054,16 @@ async def baixar_retorno_s5501_s2500(
             )
         
         # 3. Buscar certificado ativo
-        logging.info(f"🔐 [S2500] Buscando certificado ativo...")
+        logging.info(f"[S2500] Buscando certificado ativo...")
         certificado = db.query(models.Certificado).filter(
             models.Certificado.ativo == True
         ).first()
         
         if not certificado:
-            logging.error(f"❌ [S2500] Nenhum certificado ativo encontrado")
+            logging.error(f"[S2500] Nenhum certificado ativo encontrado")
             raise HTTPException(status_code=404, detail="Nenhum certificado ativo encontrado")
         
-        logging.info(f"✅ [S2500] Certificado encontrado: {certificado.arquivo_path}")
+        logging.info(f"[S2500] Certificado encontrado: {certificado.arquivo_path}")
         
         # 4. Recuperar senha do certificado
         if not certificado.senha_encrypted:
@@ -4434,12 +4092,11 @@ async def baixar_retorno_s5501_s2500(
             raise HTTPException(status_code=404, detail=f"Certificado não encontrado: {cert_filename}")
         
         # 6. Caminho do XML original
-        xml_gerado = draft.get("formData", {}).get("xmlGerado")
+        form_data = _get_form_data(draft)
+        xml_gerado = form_data.get("xmlGerado")
         if not xml_gerado:
             raise HTTPException(status_code=400, detail="Draft não possui XML gerado")
         
-        # XML está armazenado diretamente no MongoDB ou no filesystem?
-        # Para S-2500, assumimos que está no MongoDB no campo xmlGerado
         # Criar arquivo temporário
         import tempfile
         with tempfile.NamedTemporaryFile(mode='w', suffix='.xml', delete=False, encoding='utf-8') as tmp:
@@ -4448,7 +4105,6 @@ async def baixar_retorno_s5501_s2500(
         
         try:
             # 7. Buscar dados do empregador
-            form_data = draft.get("formData", {})
             tp_insc = form_data.get("ideEmpregador", {}).get("tpInsc", "1")
             nr_insc = form_data.get("ideEmpregador", {}).get("nrInsc", "")
             
@@ -4461,7 +4117,7 @@ async def baixar_retorno_s5501_s2500(
                     raise HTTPException(status_code=400, detail="CNPJ do empregador não encontrado")
             
             # 8. Consultar e baixar S-5501
-            logging.info(f"🌐 [S2500] Consultando eSocial - protocolo={protocolo}, ambiente={ambiente}, empregador={tp_insc}/{nr_insc}")
+            logging.info(f"[S2500] Consultando eSocial - protocolo={protocolo}, ambiente={ambiente}, empregador={tp_insc}/{nr_insc}")
             client = ESocialClient(ambiente=ambiente)
             
             resultado = client.consultar_e_baixar_s5501(
@@ -4473,7 +4129,7 @@ async def baixar_retorno_s5501_s2500(
                 nr_insc_empregador=nr_insc
             )
             
-            logging.info(f"📊 [S2500] Resultado eSocial: sucesso={resultado.get('sucesso')}, rejeitado={resultado.get('rejeitado')}, processando={resultado.get('processando')}")
+            logging.info(f"[S2500] Resultado eSocial: sucesso={resultado.get('sucesso')}, rejeitado={resultado.get('rejeitado')}, processando={resultado.get('processando')}")
             
             if not resultado['sucesso']:
                 # Verificar se foi rejeitado
@@ -4481,25 +4137,19 @@ async def baixar_retorno_s5501_s2500(
                     ocorrencias_texto = ""
                     if resultado.get('ocorrencias'):
                         ocorrencias_texto = "\n".join([
-                            f"• Tipo {oc['tipo']} - Código {oc['codigo']}: {oc['descricao'][:200]}"
+                            f"Tipo {oc['tipo']} - Codigo {oc['codigo']}: {oc['descricao'][:200]}"
                             for oc in resultado['ocorrencias']
                         ])
                     
-                    # Atualizar draft com rejeição
-                    collection.update_one(
-                        {"_id": ObjectId(draft_id)},
-                        {
-                            "$set": {
-                                "status": "rejected",
-                                "ocorrencias": ocorrencias_texto,
-                                "updatedAt": datetime.utcnow()
-                            }
-                        }
-                    )
+                    # Atualizar draft com rejeicao
+                    draft.status = "rejected"
+                    draft.ocorrencias = ocorrencias_texto
+                    draft.updated_at = datetime.utcnow()
+                    db.commit()
                     
                     return {
                         "success": False,
-                        "message": "❌ Lote rejeitado pelo eSocial",
+                        "message": "Lote rejeitado pelo eSocial",
                         "detalhes": resultado.get('detalhes'),
                         "ocorrencias": resultado.get('ocorrencias', []),
                         "rejeitado": True
@@ -4509,25 +4159,19 @@ async def baixar_retorno_s5501_s2500(
                 if resultado.get('processando') == '201':
                     avisos_texto = ""
                     if resultado.get('avisos'):
-                        avisos_texto = "\n⚠️ AVISOS:\n" + "\n".join([
-                            f"• Código {av['codigo']}: {av['descricao'][:200]}"
+                        avisos_texto = "\nAVISOS:\n" + "\n".join([
+                            f"Codigo {av['codigo']}: {av['descricao'][:200]}"
                             for av in resultado['avisos']
                         ])
                     
                     # Atualizar com status de aguardando
-                    collection.update_one(
-                        {"_id": ObjectId(draft_id)},
-                        {
-                            "$set": {
-                                "ocorrencias": f"⏳ Aguardando retorno S-5501{avisos_texto}",
-                                "updatedAt": datetime.utcnow()
-                            }
-                        }
-                    )
+                    draft.ocorrencias = f"Aguardando retorno S-5501{avisos_texto}"
+                    draft.updated_at = datetime.utcnow()
+                    db.commit()
                     
                     return {
                         "success": False,
-                        "message": "⏳ Lote processado com sucesso, mas S-5501 ainda não está disponível",
+                        "message": "Lote processado com sucesso, mas S-5501 ainda nao esta disponivel",
                         "detalhes": "O eSocial pode demorar alguns minutos. Tente novamente mais tarde.",
                         "avisos": resultado.get('avisos', []),
                         "processando": True
@@ -4547,23 +4191,18 @@ async def baixar_retorno_s5501_s2500(
                 s5501_xml_content = f.read()
             
             # Atualizar draft com S-5501
-            update_data = {
-                "status": "processed",
-                "s5501_xml": s5501_xml_content,
-                "s5501_path": s5501_path,
-                "s5501_baixado_em": datetime.utcnow(),
-                "updatedAt": datetime.utcnow()
-            }
+            draft.status = "processed"
+            draft.s5501_xml = s5501_xml_content
+            draft.s5501_path = s5501_path
+            draft.s5501_baixado_em = datetime.utcnow()
+            draft.updated_at = datetime.utcnow()
             
             # Extrair recibos se houver
             if resultado.get('recibos'):
-                update_data["recibos"] = resultado['recibos']
-                update_data["nrRecArqBase"] = resultado['recibos'][0] if len(resultado['recibos']) == 1 else resultado['recibos']
+                draft.recibos = json_lib.dumps(resultado['recibos'], ensure_ascii=False)
+                draft.nr_rec_arq_base = resultado['recibos'][0] if len(resultado['recibos']) == 1 else json_lib.dumps(resultado['recibos'], ensure_ascii=False)
             
-            collection.update_one(
-                {"_id": ObjectId(draft_id)},
-                {"$set": update_data}
-            )
+            db.commit()
             
             logging.info(
                 f"S2500 RETORNO BAIXADO - draft_id={draft_id}, protocolo={protocolo}, s5501_path={s5501_path}, user={current_user.username}"
@@ -4571,7 +4210,7 @@ async def baixar_retorno_s5501_s2500(
             
             return {
                 "success": True,
-                "message": "✅ Retorno S-5501 baixado e processado com sucesso!",
+                "message": "Retorno S-5501 baixado e processado com sucesso!",
                 "s5501_path": s5501_path,
                 "recibos": resultado.get('recibos', []),
                 "draft_id": draft_id
@@ -4613,28 +4252,17 @@ def get_s2500_worker_cache(
         Dados em cache ou {"found": false}
     """
     try:
-        from mongodb_config import get_sync_db, Collections
-        
-        mongo_db = get_sync_db()
-        if mongo_db is None:
-            return {"found": False, "error": "MongoDB não disponível"}
-        
         cpf_clean = "".join(c for c in cpf if c.isdigit())
         if len(cpf_clean) != 11:
             raise HTTPException(status_code=400, detail="CPF deve ter 11 dígitos")
         
-        cache_collection = mongo_db[Collections.S2500_WORKER_CACHE]
-        
-        # Construir query
-        query = {"cpf": cpf_clean}
-        if company_id:
-            query["company_id"] = company_id
-        
-        # Buscar cache (ordenado por mais recente se houver múltiplos)
-        cache = cache_collection.find_one(
-            query,
-            sort=[("cached_at", -1)]
+        query = db.query(models.S2500WorkerCache).filter(
+            models.S2500WorkerCache.cpf == cpf_clean
         )
+        if company_id:
+            query = query.filter(models.S2500WorkerCache.company_id == str(company_id))
+        
+        cache = query.order_by(models.S2500WorkerCache.cached_at.desc()).first()
         
         if not cache:
             return {
@@ -4642,33 +4270,26 @@ def get_s2500_worker_cache(
                 "message": f"Nenhum cache encontrado para CPF {cpf_clean[:3]}***"
             }
         
-        # Retornar dados relevantes (sem _id do Mongo)
         return {
             "found": True,
             "data": {
-                "cpf": cache.get("cpf"),
-                "company_id": cache.get("company_id"),
-                # 🎯 PRINCIPAL: codCateg
-                "codCateg": cache.get("codCateg", ""),
-                # Outros dados do contrato
-                "tpContr": cache.get("tpContr", ""),
-                "indContr": cache.get("indContr", ""),
-                "matricula": cache.get("matricula", ""),
-                "dtInicio": cache.get("dtInicio", ""),
-                # Trabalhador
-                "nmTrab": cache.get("nmTrab", ""),
-                "dtNascto": cache.get("dtNascto", ""),
-                # Processo
-                "nrProcTrab": cache.get("nrProcTrab", ""),
-                "tpTrib": cache.get("tpTrib", ""),
-                "origem": cache.get("origem", ""),
-                # Empregador
-                "nrInscEmpregador": cache.get("nrInscEmpregador", ""),
-                # Metadados
-                "source": cache.get("source", "S-2500"),
-                "cached_at": cache.get("cached_at").isoformat() if cache.get("cached_at") else None,
-                "expires_at": cache.get("expires_at").isoformat() if cache.get("expires_at") else None,
-                "draft_id": cache.get("draft_id", "")
+                "cpf": cache.cpf,
+                "company_id": cache.company_id,
+                "codCateg": cache.cod_categ or "",
+                "tpContr": cache.tp_contr or "",
+                "indContr": cache.ind_contr or "",
+                "matricula": cache.matricula or "",
+                "dtInicio": cache.dt_inicio or "",
+                "nmTrab": cache.nm_trab or "",
+                "dtNascto": cache.dt_nascto or "",
+                "nrProcTrab": cache.nr_proc_trab or "",
+                "tpTrib": cache.tp_trib or "",
+                "origem": cache.origem or "",
+                "nrInscEmpregador": cache.nr_insc_empregador or "",
+                "source": cache.source or "S-2500",
+                "cached_at": cache.cached_at.isoformat() if cache.cached_at else None,
+                "expires_at": cache.expires_at.isoformat() if cache.expires_at else None,
+                "draft_id": cache.draft_id or ""
             }
         }
     except HTTPException:
@@ -4687,39 +4308,22 @@ def list_s2500_worker_cache(
 ):
     """
     Lista todos os trabalhadores em cache de uma empresa
-    
-    Args:
-        company_id: ID da empresa (obrigatório para filtrar)
-        limit: Máximo de resultados (default: 50)
-    
-    Returns:
-        Lista de trabalhadores com codCateg em cache
     """
     try:
-        from mongodb_config import get_sync_db, Collections
-        
-        mongo_db = get_sync_db()
-        if mongo_db is None:
-            return {"workers": [], "total": 0, "error": "MongoDB não disponível"}
-        
-        cache_collection = mongo_db[Collections.S2500_WORKER_CACHE]
-        
-        # Query (por empresa se informado)
-        query = {}
+        query = db.query(models.S2500WorkerCache)
         if company_id:
-            query["company_id"] = company_id
+            query = query.filter(models.S2500WorkerCache.company_id == str(company_id))
         
-        # Buscar com limite
-        cursor = cache_collection.find(query).sort("cached_at", -1).limit(limit)
+        caches = query.order_by(models.S2500WorkerCache.cached_at.desc()).limit(limit).all()
         
         workers = []
-        for doc in cursor:
+        for doc in caches:
             workers.append({
-                "cpf": doc.get("cpf"),
-                "nmTrab": doc.get("nmTrab", ""),
-                "codCateg": doc.get("codCateg", ""),
-                "nrProcTrab": doc.get("nrProcTrab", ""),
-                "cached_at": doc.get("cached_at").isoformat() if doc.get("cached_at") else None
+                "cpf": doc.cpf,
+                "nmTrab": doc.nm_trab or "",
+                "codCateg": doc.cod_categ or "",
+                "nrProcTrab": doc.nr_proc_trab or "",
+                "cached_at": doc.cached_at.isoformat() if doc.cached_at else None
             })
         
         return {
@@ -4741,31 +4345,22 @@ def delete_s2500_worker_cache(
 ):
     """
     Remove um trabalhador do cache S-2500
-    
-    Args:
-        cpf: CPF do trabalhador
-        company_id: ID da empresa (se não informado, remove de todas)
     """
     try:
-        from mongodb_config import get_sync_db, Collections
-        
-        mongo_db = get_sync_db()
-        if mongo_db is None:
-            raise HTTPException(status_code=500, detail="MongoDB não disponível")
-        
         cpf_clean = "".join(c for c in cpf if c.isdigit())
         
-        cache_collection = mongo_db[Collections.S2500_WORKER_CACHE]
-        
-        query = {"cpf": cpf_clean}
+        query = db.query(models.S2500WorkerCache).filter(
+            models.S2500WorkerCache.cpf == cpf_clean
+        )
         if company_id:
-            query["company_id"] = company_id
+            query = query.filter(models.S2500WorkerCache.company_id == str(company_id))
         
-        result = cache_collection.delete_many(query)
+        deleted_count = query.delete()
+        db.commit()
         
         return {
             "success": True,
-            "deleted_count": result.deleted_count,
+            "deleted_count": deleted_count,
             "message": f"Cache removido para CPF {cpf_clean[:3]}***"
         }
     except HTTPException:
@@ -4786,58 +4381,58 @@ async def consultar_cpf_serpro(
     """
     try:
         from services.serpro_service import SerpoCPFService
-        from mongodb_config import get_sync_db
         from datetime import datetime, timedelta
+        import json as _json
         
         cpf_clean = "".join(c for c in cpf if c.isdigit())
         
-        # Tentar cache primeiro (sync)
-        mongo_db = get_sync_db()
-        if mongo_db is not None:
-            try:
-                cache_collection = mongo_db.serpro_cpf_cache
-                cached = cache_collection.find_one({
-                    "cpf": cpf_clean,
-                    "expires_at": {"$gt": datetime.utcnow()}
-                })
-                if cached and cached.get("data"):
-                    logging.info(f"SERPRO CPF {cpf_clean}: CACHE HIT")
-                    data = cached["data"]
-                    return {
-                        "cpf": data.get("ni", cpf_clean),
-                        "nome": data.get("nome", ""),
-                        "data_nascimento": data.get("nascimento", ""),
-                        "situacao": data.get("situacao", {}).get("descricao", ""),
-                        "from_cache": True
-                    }
-            except Exception as cache_err:
-                logging.warning(f"Cache error: {cache_err}")
+        # Tentar cache SQLite primeiro
+        try:
+            cached = db.query(models.SerproCacheCPF).filter(
+                models.SerproCacheCPF.cpf == cpf_clean,
+                models.SerproCacheCPF.expires_at > datetime.utcnow()
+            ).first()
+            if cached and cached.data:
+                logging.info(f"SERPRO CPF {cpf_clean}: CACHE HIT")
+                data = _json.loads(cached.data)
+                return {
+                    "cpf": data.get("ni", cpf_clean),
+                    "nome": data.get("nome", ""),
+                    "data_nascimento": data.get("nascimento", ""),
+                    "situacao": data.get("situacao", {}).get("descricao", ""),
+                    "from_cache": True
+                }
+        except Exception as cache_err:
+            logging.warning(f"Cache error: {cache_err}")
         
         # Consulta SERPRO
         logging.info(f"SERPRO CPF {cpf_clean}: CONSULTANDO API...")
         service = SerpoCPFService()
         data = await service.query(cpf)
         
-        # Salvar no cache (90 dias)
-        if mongo_db is not None:
-            try:
-                cache_collection = mongo_db.serpro_cpf_cache
-                cache_collection.update_one(
-                    {"cpf": cpf_clean},
-                    {
-                        "$set": {
-                            "cpf": cpf_clean,
-                            "data": data,
-                            "cached_at": datetime.utcnow(),
-                            "expires_at": datetime.utcnow() + timedelta(days=90),
-                            "cached_by": current_user.username
-                        }
-                    },
-                    upsert=True
+        # Salvar no cache SQLite (90 dias)
+        try:
+            existing = db.query(models.SerproCacheCPF).filter(
+                models.SerproCacheCPF.cpf == cpf_clean
+            ).first()
+            if existing:
+                existing.data = _json.dumps(data)
+                existing.cached_at = datetime.utcnow()
+                existing.expires_at = datetime.utcnow() + timedelta(days=90)
+                existing.cached_by = current_user.username
+            else:
+                new_cache = models.SerproCacheCPF(
+                    cpf=cpf_clean,
+                    data=_json.dumps(data),
+                    cached_at=datetime.utcnow(),
+                    expires_at=datetime.utcnow() + timedelta(days=90),
+                    cached_by=current_user.username
                 )
-                logging.info(f"SERPRO CPF {cpf_clean}: SALVO NO CACHE")
-            except Exception as cache_err:
-                logging.warning(f"Erro ao salvar cache: {cache_err}")
+                db.add(new_cache)
+            db.commit()
+            logging.info(f"SERPRO CPF {cpf_clean}: SALVO NO CACHE")
+        except Exception as cache_err:
+            logging.warning(f"Erro ao salvar cache: {cache_err}")
         
         return {
             "cpf": data.get("ni", cpf),
@@ -4858,92 +4453,120 @@ async def consultar_cnpj_serpro(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Consulta CNPJ no SERPRO com cache MongoDB (síncrono)
+    Consulta CNPJ no SERPRO com cache SQLite
     """
     try:
         from services.serpro_service import SerpoCNPJService
-        from mongodb_config import get_sync_db
         from datetime import datetime, timedelta
+        import json as _json
         
         cnpj_clean = "".join(c for c in cnpj if c.isdigit())
         
-        # Tentar buscar do cache primeiro (síncrono com pymongo)
-        mongo_db = get_sync_db()
-        if mongo_db is not None:
-            try:
-                cache_collection = mongo_db.serpro_cache
-                cached = cache_collection.find_one({
-                    "cnpj": cnpj_clean,
-                    "expires_at": {"$gt": datetime.utcnow()}
-                })
-                if cached and cached.get("data"):
-                    logging.info(f"SERPRO CNPJ {cnpj_clean}: CACHE HIT")
-                    data = cached["data"]
-                    endereco = data.get("endereco", {})
-                    return {
-                        "cnpj": data.get("ni", ""),
-                        "razao_social": data.get("nomeEmpresarial", ""),
-                        "nome_fantasia": data.get("nomeFantasia", ""),
-                        "cod_cnae": data.get("cnaePrincipal", {}).get("codigo", ""),
-                        "nat_jur": data.get("naturezaJuridica", {}).get("codigo", ""),
-                        "situacao": data.get("situacaoCadastral", {}).get("descricao", ""),
-                        "logradouro": (endereco.get("tipoLogradouro", "") + " " + endereco.get("logradouro", "")).strip(),
-                        "numero": endereco.get("numero", ""),
-                        "complemento": endereco.get("complemento", ""),
-                        "bairro": endereco.get("bairro", ""),
-                        "cidade": endereco.get("municipio", {}).get("descricao", ""),
-                        "uf": endereco.get("uf", ""),
-                        "cep": endereco.get("cep", ""),
-                        "from_cache": True
-                    }
-            except Exception as cache_err:
-                logging.warning(f"Cache error: {cache_err}")
+        # Helper para formatar dados do cache
+        def _format_cache_data(data, is_cache=True, is_expired=False):
+            endereco = data.get("endereco", {})
+            result = {
+                "cnpj": data.get("ni", ""),
+                "razao_social": data.get("nomeEmpresarial", ""),
+                "nome_fantasia": data.get("nomeFantasia", ""),
+                "cod_cnae": data.get("cnaePrincipal", {}).get("codigo", ""),
+                "nat_jur": data.get("naturezaJuridica", {}).get("codigo", ""),
+                "situacao": data.get("situacaoCadastral", {}).get("descricao", ""),
+                "logradouro": (endereco.get("tipoLogradouro", "") + " " + endereco.get("logradouro", "")).strip(),
+                "numero": endereco.get("numero", ""),
+                "complemento": endereco.get("complemento", ""),
+                "bairro": endereco.get("bairro", ""),
+                "cidade": endereco.get("municipio", {}).get("descricao", ""),
+                "uf": endereco.get("uf", ""),
+                "cep": endereco.get("cep", ""),
+                "from_cache": is_cache
+            }
+            if is_expired:
+                result["cache_expired"] = True
+            return result
+
+        # Tentar buscar do cache SQLite primeiro (válido)
+        cached = None
+        try:
+            cached = db.query(models.SerproCacheCNPJ).filter(
+                models.SerproCacheCNPJ.cnpj == cnpj_clean
+            ).first()
+            if cached and cached.data:
+                is_valid = cached.expires_at and cached.expires_at > datetime.utcnow()
+                if is_valid:
+                    logging.info(f"SERPRO CNPJ {cnpj_clean}: CACHE HIT (válido)")
+                    data = _json.loads(cached.data)
+                    return _format_cache_data(data, is_cache=True)
+                else:
+                    logging.info(f"SERPRO CNPJ {cnpj_clean}: CACHE EXPIRADO, tentando API...")
+        except Exception as cache_err:
+            logging.warning(f"Cache error: {cache_err}")
         
-        # Não tem cache, consulta SERPRO
-        logging.info(f"SERPRO CNPJ {cnpj_clean}: CONSULTANDO API...")
-        service = SerpoCNPJService()
-        data = await service.query_basica(cnpj)
-        
-        # Salvar no cache (90 dias)
-        if mongo_db is not None:
-            try:
-                cache_collection = mongo_db.serpro_cache
-                cache_collection.update_one(
-                    {"cnpj": cnpj_clean},
-                    {
-                        "$set": {
-                            "cnpj": cnpj_clean,
-                            "data": data,
-                            "cached_at": datetime.utcnow(),
-                            "expires_at": datetime.utcnow() + timedelta(days=90),
-                            "cached_by": current_user.username
-                        }
-                    },
-                    upsert=True
+        # Tentar consultar SERPRO (pode falhar se não tiver credenciais)
+        try:
+            import os
+            serpro_key = os.getenv("SERPRO_CONSUMER_KEY", "")
+            serpro_secret = os.getenv("SERPRO_CONSUMER_SECRET", "")
+            
+            if not serpro_key or not serpro_secret:
+                logging.warning(f"SERPRO CNPJ {cnpj_clean}: Credenciais SERPRO não configuradas")
+                # Se tem cache expirado, usa ele como fallback
+                if cached and cached.data:
+                    logging.info(f"SERPRO CNPJ {cnpj_clean}: Usando CACHE EXPIRADO como fallback")
+                    data = _json.loads(cached.data)
+                    return _format_cache_data(data, is_cache=True, is_expired=True)
+                # Sem cache e sem credenciais
+                raise HTTPException(
+                    status_code=503,
+                    detail="Credenciais SERPRO não configuradas (SERPRO_CONSUMER_KEY/SERPRO_CONSUMER_SECRET). "
+                           "Configure o arquivo .env ou preencha os dados manualmente."
                 )
-                logging.info(f"SERPRO CNPJ {cnpj_clean}: SALVO NO CACHE")
-            except Exception as cache_err:
-                logging.warning(f"Erro ao salvar cache: {cache_err}")
+            
+            logging.info(f"SERPRO CNPJ {cnpj_clean}: CONSULTANDO API...")
+            service = SerpoCNPJService()
+            data = await service.query_basica(cnpj)
+        except HTTPException:
+            raise
+        except Exception as api_err:
+            logging.warning(f"SERPRO API falhou: {api_err}")
+            # Se a API falhou mas tem cache (mesmo expirado), usa como fallback
+            if cached and cached.data:
+                logging.info(f"SERPRO CNPJ {cnpj_clean}: API falhou, usando CACHE EXPIRADO como fallback")
+                data = _json.loads(cached.data)
+                return _format_cache_data(data, is_cache=True, is_expired=True)
+            raise HTTPException(
+                status_code=503,
+                detail=f"SERPRO indisponível e não há cache para este CNPJ. Erro: {str(api_err)}. "
+                       "Preencha os dados manualmente."
+            )
         
-        # Extrair endereço
-        endereco = data.get("endereco", {})
+        # Sucesso na API - Salvar no cache SQLite (90 dias)
+        try:
+            existing = db.query(models.SerproCacheCNPJ).filter(
+                models.SerproCacheCNPJ.cnpj == cnpj_clean
+            ).first()
+            if existing:
+                existing.data = _json.dumps(data)
+                existing.cached_at = datetime.utcnow()
+                existing.expires_at = datetime.utcnow() + timedelta(days=90)
+                existing.cached_by = current_user.username
+            else:
+                new_cache = models.SerproCacheCNPJ(
+                    cnpj=cnpj_clean,
+                    data=_json.dumps(data),
+                    cached_at=datetime.utcnow(),
+                    expires_at=datetime.utcnow() + timedelta(days=90),
+                    cached_by=current_user.username
+                )
+                db.add(new_cache)
+            db.commit()
+            logging.info(f"SERPRO CNPJ {cnpj_clean}: SALVO NO CACHE")
+        except Exception as cache_err:
+            logging.warning(f"Erro ao salvar cache: {cache_err}")
         
-        return {
-            "cnpj": data.get("ni", ""),
-            "razao_social": data.get("nomeEmpresarial", ""),
-            "nome_fantasia": data.get("nomeFantasia", ""),
-            "cod_cnae": data.get("cnaePrincipal", {}).get("codigo", ""),
-            "nat_jur": data.get("naturezaJuridica", {}).get("codigo", ""),
-            "situacao": data.get("situacaoCadastral", {}).get("descricao", ""),
-            "logradouro": (endereco.get("tipoLogradouro", "") + " " + endereco.get("logradouro", "")).strip(),
-            "numero": endereco.get("numero", ""),
-            "complemento": endereco.get("complemento", ""),
-            "bairro": endereco.get("bairro", ""),
-            "cidade": endereco.get("municipio", {}).get("descricao", ""),
-            "uf": endereco.get("uf", ""),
-            "cep": endereco.get("cep", ""),
-            "from_cache": False
-        }
+        return _format_cache_data(data, is_cache=False)
+    except HTTPException:
+        raise
     except Exception as e:
         logging.error(f"Erro ao consultar SERPRO: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Erro ao consultar SERPRO: {str(e)}")
@@ -4957,7 +4580,7 @@ async def consultar_simples_nacional(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Consulta Simples Nacional por CNPJ no SERPRO com cache MongoDB
+    Consulta Simples Nacional por CNPJ no SERPRO com cache SQLite
     
     Retorna:
     - optante_simples: se é optante do Simples Nacional
@@ -4967,53 +4590,50 @@ async def consultar_simples_nacional(
     """
     try:
         from services.serpro_service import SerproSimplesCAEPFService
-        from mongodb_config import get_sync_db
         from datetime import datetime, timedelta
+        import json as _json
         
         cnpj_clean = "".join(c for c in cnpj if c.isdigit())
         
-        # Tentar buscar do cache primeiro (90 dias)
-        mongo_db = get_sync_db()
-        if mongo_db is not None:
-            try:
-                cache_collection = mongo_db.serpro_simples_cache
-                cached = cache_collection.find_one({
-                    "cnpj": cnpj_clean,
-                    "expires_at": {"$gt": datetime.utcnow()}
-                })
-                if cached and cached.get("data"):
-                    logging.info(f"SERPRO Simples {cnpj_clean}: CACHE HIT")
-                    data = cached["data"]
-                    data["from_cache"] = True
-                    
-                    # GARANTIR que optante_simples e optante_mei estejam no retorno
-                    if "optante_simples" not in data:
-                        data["optante_simples"] = data.get("situacao_simples") == "OPTANTE"
-                    if "optante_mei" not in data:
-                        data["optante_mei"] = data.get("situacao_mei") == "ENQUADRADO"
-                    
-                    # SALVAR NA TABELA SQL TAMBÉM QUANDO VIER DO CACHE
-                    if salvar_empresa:
-                        try:
-                            empresa = db.query(models.IdeEmpregador).filter(
-                                models.IdeEmpregador.nrinsc.like(f"%{cnpj_clean}%")
-                            ).first()
-                            if empresa and empresa.optante_simples is None:
-                                empresa.optante_simples = data.get("optante_simples", False)
-                                empresa.optante_mei = data.get("optante_mei", False)
-                                empresa.data_opcao_simples = data.get("data_opcao_simples")
-                                empresa.data_opcao_mei = data.get("data_opcao_mei")
-                                empresa.simples_consultado_em = datetime.utcnow()
-                                db.commit()
-                                logging.info(f"SERPRO Simples {cnpj_clean}: CACHE -> SALVO NA TABELA ide_empregadors")
-                        except Exception as sql_err:
-                            logging.warning(f"Erro ao salvar Simples do cache na empresa: {sql_err}")
-                    
-                    return data
-            except Exception as cache_err:
-                logging.warning(f"Cache error: {cache_err}")
+        # Tentar buscar do cache SQLite primeiro (90 dias)
+        try:
+            cached = db.query(models.SerproCacheSimples).filter(
+                models.SerproCacheSimples.cnpj == cnpj_clean,
+                models.SerproCacheSimples.expires_at > datetime.utcnow()
+            ).first()
+            if cached and cached.data:
+                logging.info(f"SERPRO Simples {cnpj_clean}: CACHE HIT")
+                data = _json.loads(cached.data)
+                data["from_cache"] = True
+                
+                # GARANTIR que optante_simples e optante_mei estejam no retorno
+                if "optante_simples" not in data:
+                    data["optante_simples"] = data.get("situacao_simples") == "OPTANTE"
+                if "optante_mei" not in data:
+                    data["optante_mei"] = data.get("situacao_mei") == "ENQUADRADO"
+                
+                # SALVAR NA TABELA SQL QUANDO VIER DO CACHE
+                if salvar_empresa:
+                    try:
+                        empresa = db.query(models.IdeEmpregador).filter(
+                            models.IdeEmpregador.nrinsc.like(f"%{cnpj_clean}%")
+                        ).first()
+                        if empresa and empresa.optante_simples is None:
+                            empresa.optante_simples = data.get("optante_simples", False)
+                            empresa.optante_mei = data.get("optante_mei", False)
+                            empresa.data_opcao_simples = data.get("data_opcao_simples")
+                            empresa.data_opcao_mei = data.get("data_opcao_mei")
+                            empresa.simples_consultado_em = datetime.utcnow()
+                            db.commit()
+                            logging.info(f"SERPRO Simples {cnpj_clean}: CACHE -> SALVO NA TABELA ide_empregadors")
+                    except Exception as sql_err:
+                        logging.warning(f"Erro ao salvar Simples do cache na empresa: {sql_err}")
+                
+                return data
+        except Exception as cache_err:
+            logging.warning(f"Cache error: {cache_err}")
         
-        # Não tem cache, consulta SERPRO
+        # Nao tem cache, consulta SERPRO
         logging.info(f"SERPRO Simples {cnpj_clean}: CONSULTANDO API...")
         service = SerproSimplesCAEPFService()
         data = await service.consultar_simples(cnpj)
@@ -5032,26 +4652,29 @@ async def consultar_simples_nacional(
             else:
                 raise HTTPException(status_code=data.get("status", 500), detail=data.get("erro", "Erro desconhecido"))
         
-        # Salvar no cache MongoDB (90 dias)
-        if mongo_db is not None:
-            try:
-                cache_collection = mongo_db.serpro_simples_cache
-                cache_collection.update_one(
-                    {"cnpj": cnpj_clean},
-                    {
-                        "$set": {
-                            "cnpj": cnpj_clean,
-                            "data": data,
-                            "cached_at": datetime.utcnow(),
-                            "expires_at": datetime.utcnow() + timedelta(days=90),
-                            "cached_by": current_user.username
-                        }
-                    },
-                    upsert=True
+        # Salvar no cache SQLite (90 dias)
+        try:
+            existing = db.query(models.SerproCacheSimples).filter(
+                models.SerproCacheSimples.cnpj == cnpj_clean
+            ).first()
+            if existing:
+                existing.data = _json.dumps(data)
+                existing.cached_at = datetime.utcnow()
+                existing.expires_at = datetime.utcnow() + timedelta(days=90)
+                existing.cached_by = current_user.username
+            else:
+                new_cache = models.SerproCacheSimples(
+                    cnpj=cnpj_clean,
+                    data=_json.dumps(data),
+                    cached_at=datetime.utcnow(),
+                    expires_at=datetime.utcnow() + timedelta(days=90),
+                    cached_by=current_user.username
                 )
-                logging.info(f"SERPRO Simples {cnpj_clean}: SALVO NO CACHE MongoDB")
-            except Exception as cache_err:
-                logging.warning(f"Erro ao salvar cache: {cache_err}")
+                db.add(new_cache)
+            db.commit()
+            logging.info(f"SERPRO Simples {cnpj_clean}: SALVO NO CACHE SQLite")
+        except Exception as cache_err:
+            logging.warning(f"Erro ao salvar cache: {cache_err}")
         
         # TAMBÉM SALVAR NA TABELA DE EMPRESAS (SQL)
         if salvar_empresa:
@@ -5096,51 +4719,48 @@ async def consultar_caepf(
     """
     try:
         from services.serpro_service import SerproSimplesCAEPFService
-        from mongodb_config import get_sync_db
         from datetime import datetime, timedelta
+        import json as _json
         
         cpf_clean = "".join(c for c in cpf if c.isdigit())
         
-        # Tentar cache MongoDB
-        mongo_db = get_sync_db()
-        if mongo_db is not None:
-            try:
-                cache_collection = mongo_db.serpro_caepf_cache
-                cached = cache_collection.find_one({
-                    "cpf": cpf_clean,
-                    "expires_at": {"$gt": datetime.utcnow()}
-                })
-                if cached and cached.get("data"):
-                    logging.info(f"SERPRO CAEPF {cpf_clean[:3]}***: CACHE HIT")
-                    data = cached["data"]
-                    data["from_cache"] = True
-                    
-                    # TAMBÉM SALVAR NA TABELA SQL QUANDO VIER DO CACHE
-                    if salvar_funcionario:
-                        try:
-                            query = db.query(models.IdeTrab).filter(models.IdeTrab.cpfTrab == cpf_clean)
-                            if company_id:
-                                query = query.filter(models.IdeTrab.company_id == company_id)
-                            funcionarios = query.all()
-                            
-                            for func in funcionarios:
-                                if func.tem_caepf is None:  # Só atualiza se ainda não foi salvo
-                                    func.tem_caepf = data.get("tem_inscricao", False)
-                                    if data.get("inscricoes") and len(data["inscricoes"]) > 0:
-                                        primeira = data["inscricoes"][0]
-                                        func.caepf_numero = primeira.get("numeroInscricao", "")
-                                        func.caepf_tipo = primeira.get("tipoInscricao", "")
-                                    func.caepf_consultado_em = datetime.utcnow()
-                            
-                            if funcionarios:
-                                db.commit()
-                                logging.info(f"SERPRO CAEPF {cpf_clean[:3]}***: CACHE -> SALVO EM {len(funcionarios)} funcionário(s)")
-                        except Exception as sql_err:
-                            logging.warning(f"Erro ao salvar CAEPF do cache no funcionário: {sql_err}")
-                    
-                    return data
-            except Exception as cache_err:
-                logging.warning(f"Cache error: {cache_err}")
+        # Tentar cache SQLite
+        try:
+            cached = db.query(models.SerproCacheCAEPF).filter(
+                models.SerproCacheCAEPF.cpf == cpf_clean,
+                models.SerproCacheCAEPF.expires_at > datetime.utcnow()
+            ).first()
+            if cached and cached.data:
+                logging.info(f"SERPRO CAEPF {cpf_clean[:3]}***: CACHE HIT")
+                data = _json.loads(cached.data)
+                data["from_cache"] = True
+                
+                # SALVAR NA TABELA SQL QUANDO VIER DO CACHE
+                if salvar_funcionario:
+                    try:
+                        query = db.query(models.IdeTrab).filter(models.IdeTrab.cpfTrab == cpf_clean)
+                        if company_id:
+                            query = query.filter(models.IdeTrab.company_id == company_id)
+                        funcionarios = query.all()
+                        
+                        for func in funcionarios:
+                            if func.tem_caepf is None:
+                                func.tem_caepf = data.get("tem_inscricao", False)
+                                if data.get("inscricoes") and len(data["inscricoes"]) > 0:
+                                    primeira = data["inscricoes"][0]
+                                    func.caepf_numero = primeira.get("numeroInscricao", "")
+                                    func.caepf_tipo = primeira.get("tipoInscricao", "")
+                                func.caepf_consultado_em = datetime.utcnow()
+                        
+                        if funcionarios:
+                            db.commit()
+                            logging.info(f"SERPRO CAEPF {cpf_clean[:3]}***: CACHE -> SALVO EM {len(funcionarios)} funcionario(s)")
+                    except Exception as sql_err:
+                        logging.warning(f"Erro ao salvar CAEPF do cache no funcionario: {sql_err}")
+                
+                return data
+        except Exception as cache_err:
+            logging.warning(f"Cache error: {cache_err}")
         
         # Consultar SERPRO
         logging.info(f"SERPRO CAEPF {cpf_clean[:3]}***: CONSULTANDO API...")
@@ -5158,26 +4778,29 @@ async def consultar_caepf(
             else:
                 raise HTTPException(status_code=data.get("status", 500), detail=data.get("erro"))
         
-        # Salvar cache MongoDB
-        if mongo_db is not None:
-            try:
-                cache_collection = mongo_db.serpro_caepf_cache
-                cache_collection.update_one(
-                    {"cpf": cpf_clean},
-                    {
-                        "$set": {
-                            "cpf": cpf_clean,
-                            "data": data,
-                            "cached_at": datetime.utcnow(),
-                            "expires_at": datetime.utcnow() + timedelta(days=90),
-                            "cached_by": current_user.username
-                        }
-                    },
-                    upsert=True
+        # Salvar cache SQLite
+        try:
+            existing = db.query(models.SerproCacheCAEPF).filter(
+                models.SerproCacheCAEPF.cpf == cpf_clean
+            ).first()
+            if existing:
+                existing.data = _json.dumps(data)
+                existing.cached_at = datetime.utcnow()
+                existing.expires_at = datetime.utcnow() + timedelta(days=90)
+                existing.cached_by = current_user.username
+            else:
+                new_cache = models.SerproCacheCAEPF(
+                    cpf=cpf_clean,
+                    data=_json.dumps(data),
+                    cached_at=datetime.utcnow(),
+                    expires_at=datetime.utcnow() + timedelta(days=90),
+                    cached_by=current_user.username
                 )
-                logging.info(f"SERPRO CAEPF {cpf_clean[:3]}***: SALVO NO CACHE MongoDB")
-            except Exception as cache_err:
-                logging.warning(f"Erro ao salvar cache CAEPF: {cache_err}")
+                db.add(new_cache)
+            db.commit()
+            logging.info(f"SERPRO CAEPF {cpf_clean[:3]}***: SALVO NO CACHE SQLite")
+        except Exception as cache_err:
+            logging.warning(f"Erro ao salvar cache CAEPF: {cache_err}")
         
         # TAMBÉM SALVAR NA TABELA DE FUNCIONÁRIOS (SQL)
         if salvar_funcionario:
@@ -5436,18 +5059,20 @@ def get_certificado_ativo(
     Retorna informações do certificado ativo
     """
     try:
-        # Buscar empregador do usuário
+        # Buscar empregador do usuário (pode não existir em DB nova)
         empregador = db.query(models.IdeEmpregador).first()
-        if not empregador:
-            return {"success": False, "message": "Empregador não encontrado"}
         
-        # Buscar certificado ativo (primeiro por CNPJ, se não encontrar busca qualquer ativo)
-        certificado = db.query(models.Certificado).filter(
-            models.Certificado.cnpj == empregador.nrinsc,
-            models.Certificado.ativo == True
-        ).first()
+        certificado = None
         
-        # Se não encontrou por CNPJ, busca qualquer certificado ativo
+        # Se tem empregador, tentar match por CNPJ primeiro
+        if empregador and empregador.nrinsc:
+            nrinsc_limpo = empregador.nrinsc.replace('.', '').replace('/', '').replace('-', '')
+            certificado = db.query(models.Certificado).filter(
+                models.Certificado.cnpj == nrinsc_limpo,
+                models.Certificado.ativo == True
+            ).first()
+        
+        # Fallback: buscar qualquer certificado ativo (essencial para DB nova)
         if not certificado:
             certificado = db.query(models.Certificado).filter(
                 models.Certificado.ativo == True

@@ -76,7 +76,7 @@ export default function Step7Validation() {
   }, [validateForm]);
 
   // ============================================================================
-  // SALVAR NO MONGODB
+  // SALVAR DRAFT
   // ============================================================================
   const handleSave = async () => {
     setIsSaving(true);
@@ -610,7 +610,7 @@ export default function Step7Validation() {
           💾 Salvar no Repositório
         </h3>
         <p style={{ margin: '0 0 24px 0', color: '#666', fontSize: '14px' }}>
-          Os dados serão salvos no MongoDB e ficarão disponíveis no Repositório WebService S-2500
+          Os dados serão salvos e ficarão disponíveis no Repositório WebService S-2500
         </p>
         
         <button

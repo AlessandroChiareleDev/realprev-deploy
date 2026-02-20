@@ -4,11 +4,13 @@ Service para geração de relatórios no estilo DCTFWeb
 Relatório com layout similar à DCTFWeb da Receita Federal
 """
 
+import json as _json
 import logging
 from sqlalchemy.orm import Session, joinedload
 from models import (
     EvtContProc, CalcAuto100Correc, CalcAuto100CorrecDetalhe,
-    CalcAutoParcCorrec, CalcAutoParcCorrecDetalhe, IdeTrab
+    CalcAutoParcCorrec, CalcAutoParcCorrecDetalhe, IdeTrab,
+    S2500Draft
 )
 from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
@@ -20,7 +22,6 @@ from reportlab.pdfgen import canvas
 from io import BytesIO
 from decimal import Decimal
 from datetime import datetime
-from mongodb_config import get_sync_db
 import os
 
 logger = logging.getLogger(__name__)
@@ -90,18 +91,23 @@ def gerar_relatorio_dctfweb(db: Session, evt_cont_proc_id: int, logo_path: str =
         elif empresa.nome:
             razao_social = empresa.nome
         else:
+            # Se nao tem no SQLite, tentar buscar no S2500Draft
             try:
-                db_mongo = get_sync_db()
-                s2500_collection = db_mongo['s2500_drafts']
-                draft = s2500_collection.find_one({'nrProcTrab': processo.nrProcTrab})
-                
-                if draft and 'formData' in draft:
-                    form_data = draft['formData']
-                    if 'ideEmpregador' in form_data:
-                        ide_emp = form_data['ideEmpregador']
-                        razao_social = ide_emp.get('nmRazao', ide_emp.get('nmEmpresa', 'N/A'))
+                draft = db.query(S2500Draft).filter(S2500Draft.nr_proc_trab == processo.nrProcTrab).first()
+                if draft and draft.form_data:
+                    form_data = _json.loads(draft.form_data)
+                    ide_emp = form_data.get('ideEmpregador')
+                    if isinstance(ide_emp, list) and len(ide_emp) > 0:
+                        ide_emp = ide_emp[0]
+                    if ide_emp and isinstance(ide_emp, dict):
+                        for campo in ['nmRazao', 'nmEmpresa', 'nome', 'razao_social', 'nome_fantasia']:
+                            valor = ide_emp.get(campo)
+                            if valor:
+                                razao_social = valor
+                                logger.info(f"Razao social do S2500Draft: {razao_social}")
+                                break
             except Exception as e:
-                logger.error(f"Erro ao buscar empresa no MongoDB: {e}")
+                logger.error(f"Erro ao buscar empresa no S2500Draft: {e}")
     
     # Formatar CPF
     cpf_formatado = formatar_cpf(calc_auto100.cpf) if calc_auto100.cpf else 'N/A'
@@ -109,21 +115,20 @@ def gerar_relatorio_dctfweb(db: Session, evt_cont_proc_id: int, logo_path: str =
     # Buscar nome do trabalhador
     nome_trabalhador = 'N/A'
     try:
-        db_mongo = get_sync_db()
-        s2500_collection = db_mongo['s2500_drafts']
-        draft = s2500_collection.find_one({'nrProcTrab': processo.nrProcTrab})
-        
-        if draft and 'formData' in draft:
-            form_data = draft['formData']
-            if 'ideTrab' in form_data:
-                ide_trab = form_data['ideTrab']
-                # Suporta dict ou list
+        draft = db.query(S2500Draft).filter(S2500Draft.nr_proc_trab == processo.nrProcTrab).first()
+        if draft:
+            # Try direct column first
+            if draft.nm_trab:
+                nome_trabalhador = draft.nm_trab
+            elif draft.form_data:
+                form_data = _json.loads(draft.form_data)
+                ide_trab = form_data.get('ideTrab')
                 if isinstance(ide_trab, dict):
                     nome_trabalhador = ide_trab.get('nmTrab', 'N/A')
                 elif isinstance(ide_trab, list) and len(ide_trab) > 0:
                     nome_trabalhador = ide_trab[0].get('nmTrab', 'N/A')
     except Exception as e:
-        logger.error(f"Erro ao buscar trabalhador no MongoDB: {e}")
+        logger.error(f"Erro ao buscar trabalhador: {e}")
     
     # Criar PDF em memória
     buffer = BytesIO()

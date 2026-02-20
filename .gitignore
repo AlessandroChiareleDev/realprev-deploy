@@ -2,7 +2,10 @@
 node_modules/
 __pycache__/
 *.pyc
+
+# Environment variables (contain credentials)
 .env
+*.env
 
 # Build outputs
 build/
@@ -20,13 +23,17 @@ dist/
 Thumbs.db
 
 # SQLite database files (runtime)
+*.db
 *.db-shm
 *.db-wal
 
 # Logs
 *.log
-s5501_scheduler.log
-s5501_scheduler_resumo.json
+*.log.*
+
+# Scheduler output (runtime)
+*_scheduler_resumo.json
+*_scheduler.log
 
 # Test artifacts
 playwright-report/
@@ -45,8 +52,14 @@ e2e-tests/
 venv/
 .venv/
 
-# MongoDB backups
+# Python backend - runtime/debug files
+python-backend/Repositorio_XML/
+python-backend/debug/
+python-backend/_check_db.py
+python-backend/_fix_db_migration.py
+
+# Backups
 backups/
 
-# MongoDB backups
-backups/
+# Root-level orphaned files
+/package-lock.json

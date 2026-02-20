@@ -272,7 +272,7 @@ class SerpoCPFService:
 
 
 # ============================================================================
-# SERPRO Cache Service (uses MongoDB)
+# SERPRO Simples/CAEPF Service
 # ============================================================================
 
 class SerproSimplesCAEPFService:
@@ -477,109 +477,4 @@ class SerproSimplesCAEPFService:
         }
 
 
-class SerproCacheService:
-    """
-    Caches SERPRO responses in MongoDB for 90 days
-    """
-    
-    CACHE_DAYS = 90
-    
-    def __init__(self, mongo_db=None):
-        self.db = mongo_db
-        self.collection = mongo_db.serpro_cache if mongo_db else None
-    
-    async def get_cached_cnpj(self, cnpj: str) -> Optional[Dict[str, Any]]:
-        """Get cached CNPJ data if not expired"""
-        if not self.collection:
-            return None
-        
-        cnpj_clean = "".join(c for c in cnpj if c.isdigit())
-        
-        doc = await self.collection.find_one({
-            "cnpj": cnpj_clean,
-            "expires_at": {"$gt": datetime.utcnow()}
-        })
-        
-        if doc:
-            logger.info(f"Cache HIT for CNPJ {cnpj_clean}")
-            return doc.get("data")
-        
-        logger.info(f"Cache MISS for CNPJ {cnpj_clean}")
-        return None
-    
-    async def cache_cnpj(self, cnpj: str, data: Dict[str, Any], user_id: str = "system"):
-        """Cache CNPJ data for 90 days"""
-        if not self.collection:
-            logger.warning("MongoDB not configured, skipping cache")
-            return
-        
-        cnpj_clean = "".join(c for c in cnpj if c.isdigit())
-        
-        await self.collection.update_one(
-            {"cnpj": cnpj_clean},
-            {
-                "$set": {
-                    "cnpj": cnpj_clean,
-                    "data": data,
-                    "source": "SERPRO",
-                    "queried_at": datetime.utcnow(),
-                    "queried_by": user_id,
-                    "expires_at": datetime.utcnow() + timedelta(days=self.CACHE_DAYS)
-                }
-            },
-            upsert=True
-        )
-        
-        logger.info(f"Cached CNPJ {cnpj_clean} for {self.CACHE_DAYS} days")
-    
-    # Alias for backwards compatibility
-    async def save_cnpj_cache(self, cnpj: str, data: Dict[str, Any], user_id: str = "system"):
-        """Alias for cache_cnpj"""
-        return await self.cache_cnpj(cnpj, data, user_id)
-
-    async def get_cached_cpf(self, cpf: str) -> Optional[Dict[str, Any]]:
-        """Get cached CPF data if not expired"""
-        if not self.collection:
-            return None
-        
-        cpf_clean = "".join(c for c in cpf if c.isdigit())
-        
-        doc = await self.collection.find_one({
-            "cpf": cpf_clean,
-            "expires_at": {"$gt": datetime.utcnow()}
-        })
-        
-        if doc:
-            logger.info(f"Cache HIT for CPF")
-            return doc.get("data")
-        
-        return None
-    
-    async def cache_cpf(self, cpf: str, data: Dict[str, Any], user_id: str = "system"):
-        """Cache CPF data for 90 days"""
-        if not self.collection:
-            return
-        
-        cpf_clean = "".join(c for c in cpf if c.isdigit())
-        
-        await self.collection.update_one(
-            {"cpf": cpf_clean},
-            {
-                "$set": {
-                    "cpf": cpf_clean,
-                    "data": data,
-                    "source": "SERPRO",
-                    "queried_at": datetime.utcnow(),
-                    "queried_by": user_id,
-                    "expires_at": datetime.utcnow() + timedelta(days=self.CACHE_DAYS)
-                }
-            },
-            upsert=True
-        )
-        
-        logger.info(f"Cached CPF for {self.CACHE_DAYS} days")
-
-    # Alias for backwards compatibility
-    async def save_cpf_cache(self, cpf: str, data: Dict[str, Any], user_id: str = "system"):
-        """Alias for cache_cpf"""
-        return await self.cache_cpf(cpf, data, user_id)
+# NOTE: SerproCacheService removed - caching is now done directly in main.py endpoints using SQLAlchemy models

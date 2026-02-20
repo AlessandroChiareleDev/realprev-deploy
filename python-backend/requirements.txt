@@ -4,7 +4,7 @@ sqlalchemy
 pydantic
 python-jose[cryptography]
 passlib[bcrypt]
-bcrypt<5.0
+bcrypt==4.0.1
 python-multipart
 lxml
 signxml
@@ -16,5 +16,6 @@ APScheduler
 python-dateutil
 python-dotenv
 httpx
-motor
-pymongo
+beautifulsoup4
+reportlab
+openpyxl

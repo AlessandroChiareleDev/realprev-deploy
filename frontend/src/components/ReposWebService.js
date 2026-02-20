@@ -820,7 +820,7 @@ const ReposWebService = () => {
             logger.log('  latestS2500.status === ""?', latestS2500.status === '');
             logger.log('');
             
-            // Obter status do registro (campo status da coleção MongoDB)
+            // Obter status do registro (campo status do draft)
             // Backend usa: sent, rejected, error, processed, signed, generated, draft
             const status = (latestS2500.status || '').toLowerCase();
             
@@ -834,7 +834,7 @@ const ReposWebService = () => {
             
             // ❌ STATUS QUE BLOQUEIAM GERAÇÃO DO S-2501:
             // NÃO É "PS" (Processado com Sucesso) E NÃO É "RS" (Retificado com Sucesso)
-            // Mapeamento de status MongoDB → eSocial:
+            // Mapeamento de status draft → eSocial:
             // processed = PS (Processado com Sucesso)
             // Outros status bloqueiam: sent, rejected, error, draft, generated, signed
             
