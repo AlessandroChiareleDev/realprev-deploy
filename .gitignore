@@ -27,6 +27,9 @@ Thumbs.db
 *.db-shm
 *.db-wal
 
+# Exceção: S2501.db deve ser versionado
+!python-backend/s2501.db
+
 # Logs
 *.log
 *.log.*
