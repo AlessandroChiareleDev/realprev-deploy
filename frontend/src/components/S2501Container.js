@@ -227,7 +227,9 @@ const S2501Container = () => {
      * Data de Nascimento                  →  VIRTUAL FIELD (FORMATADO)
      * Bases de Cálculo (idePeriodo)       →  calculoTributos[].periodo
      * Base CP Mensal                      →  calculoTributos[].vrBcCpMensal
+     * INSS Salário                        →  calculoTributos[].vrinss
      * Base CP 13º                         →  calculoTributos[].vrBcCp13
+     * INSS 13º                            →  calculoTributos[].vrinss13
      */
     const mapS2500ToS2501 = (s2500Draft, companyData = null) => {
         console.log('🔧 Iniciando mapeamento S2500 → S2501');
@@ -394,6 +396,15 @@ const S2501Container = () => {
                 });
             }
             
+            // Extrair INSS do S-2500 (novos campos)
+            const vrInss = bc.vrInss || '';
+            const vrInss13 = bc.vrInss13 || '';
+            
+            // Log INSS nos primeiros 3 períodos
+            if (index < 3) {
+                console.log(`💰 INSS Período ${index + 1}: vrInss=${vrInss}, vrInss13=${vrInss13}`);
+            }
+            
             return {
                 // Período [mm/aaaa] - MainForm espera "perRef", não "periodo"
                 perRef: formatDateToMonthYear(periodo.perRef),
@@ -404,13 +415,17 @@ const S2501Container = () => {
                 // Base CP 13º (formatado para padrão brasileiro)
                 vrBcCp13: formatCurrency(vrBcCp13),
                 
+                // INSS Salário (vindo do S-2500)
+                vrinss: formatCurrency(vrInss),
+                
+                // INSS 13º (vindo do S-2500)
+                vrinss13: formatCurrency(vrInss13),
+                
                 // Outros campos zerados (usuário preenche depois)
                 vrBcCp13Final: '',
                 vrDescCP: '',
                 vrDescIRRF: '',
                 vlrIRRFPagar: '',
-                vrinss: '',
-                vrinss13: '',
                 infoCRContrib: []
             };
         });

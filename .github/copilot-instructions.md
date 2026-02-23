@@ -6,7 +6,7 @@ Este projeto usa o **Antigravity Kit** para desenvolvimento assistido por IA.
 
 - **Nome**: Sistema eSocial S-2500/S-2501
 - **Propósito**: Processar eventos trabalhistas (processos judiciais, decisões, tributos)
-- **Stack**: React 18 + Vite + Material-UI (Frontend) | FastAPI + Python (Backend) | MongoDB (Database) | Playwright (E2E)
+- **Stack**: React 19 + MUI 7 (Frontend) | FastAPI + Python 3.13 (Backend) | SQLite + SQLAlchemy (Database) | Playwright (E2E)
 - **Eventos**: 
   - **S-2500**: Processo Trabalhista (entrada de dados do processo judicial)
   - **S-2501**: Informações de Tributos (cálculos e pagamentos)
@@ -14,9 +14,9 @@ Este projeto usa o **Antigravity Kit** para desenvolvimento assistido por IA.
 ## 🏗️ Estrutura do Projeto
 
 ```
-frontend/           → React 18 + Vite + MUI
+frontend/           → React 19 + MUI 7 (CRA/react-scripts)
   src/components/wizard/  → Steps do Wizard S-2500 (8 steps)
-python-backend/     → FastAPI + MongoDB
+python-backend/     → FastAPI + SQLAlchemy + SQLite
 e2e-tests/          → Testes Playwright
   tests/            → Arquivos de teste .spec.js
 docs/               → Documentação técnica
@@ -26,10 +26,10 @@ docs/               → Documentação técnica
 
 ```bash
 # Frontend
-cd frontend && npm run dev          # Dev server :5173
+cd frontend && npm start            # Dev server :3001
 
 # Backend  
-cd python-backend && python main.py # API :8000
+cd python-backend && python main.py # API :8001
 
 # Testes E2E
 cd e2e-tests && npx playwright test # Rodar testes
@@ -53,7 +53,7 @@ npx playwright test --debug         # Debug mode
 | Testes E2E | `@test-engineer` | Playwright, assertions |
 | Bugs | `@debugger` | Investigação sistemática |
 | Performance | `@performance-optimizer` | Otimização |
-| Banco MongoDB | `@database-architect` | Schemas, queries |
+| Banco SQLite | `@database-architect` | Schemas, queries |
 
 ### Formato de Resposta com Agente:
 ```
@@ -80,7 +80,7 @@ npx playwright test --debug         # Debug mode
 ```javascript
 test('TC001 - Descrição clara', async ({ page }) => {
   // 1. Setup/Navegação
-  await page.goto('http://localhost:5173/s2500');
+  await page.goto('http://localhost:3001/s2500');
   
   // 2. Ação
   await page.fill('input[name="campo"]', 'valor');
@@ -125,7 +125,7 @@ test('TC001 - Descrição clara', async ({ page }) => {
 | `docs/ANALISE_XSD_S2500_COMPLETA.md` | Estrutura XML S-2500 |
 | `e2e-tests/DADOS_TESTE.md` | Dados de teste válidos |
 | `MEGA_PLANO_FINAL_1.0.md` | Plano geral do projeto |
-| `MONGODB_INTEGRATION.md` | Setup MongoDB |
+| `DOCUMENTACAO_TECNICA_ESOCIAL.md` | Documentação técnica completa v4.0 |
 
 ## 🔄 Workflows Úteis
 

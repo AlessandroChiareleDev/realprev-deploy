@@ -1,102 +1,121 @@
-# 🗃️ Arquitetura de Bancos de Dados - Sistema eSocial S-2500/S-2501
+# 🗃️ Arquitetura de Banco de Dados - Sistema eSocial S-2500/S-2501
 
-> **Versão**: 1.1.0  
-> **Data**: 29/01/2026  
+> **Versão**: 2.0.0  
+> **Data**: 21/02/2026  
 > **Status**: ✅ Documentação Oficial  
-> **Ambiente**: Local (sem Docker)
+> **Banco**: SQLite 3.x (único)
 
 ---
 
 ## 🚀 AMBIENTE DE EXECUÇÃO
 
-O sistema roda **LOCALMENTE sem Docker**:
+O sistema roda **LOCALMENTE sem Docker e sem serviços externos de banco**:
 
 ```powershell
 # Iniciar sistema completo
-.\start-local.ps1
+cd python-backend && python main.py   # Backend :8001
+cd frontend && npm start              # Frontend :3001
 ```
 
 | Componente | Como roda | Porta |
 |------------|-----------|-------|
-| MongoDB | Serviço Windows | 27017 |
 | Backend | Python venv | 8001 |
-| Frontend | npm (Node.js) | 5173 |
+| Frontend | npm (Node.js) | 3001 |
+| SQLite | Embutido (arquivo) | N/A |
 
 ---
 
 ## 📊 VISÃO GERAL
 
-O sistema eSocial S-2500/S-2501 utiliza **2 bancos de dados distintos**, cada um com responsabilidades específicas:
+O sistema eSocial S-2500/S-2501 utiliza **um único banco de dados SQLite** (`s2501.db`) com ~55 tabelas gerenciadas via SQLAlchemy ORM:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                    ARQUITETURA DE BANCOS DE DADOS                            │
+│                    ARQUITETURA DE BANCO DE DADOS                             │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                             │
 │   ┌──────────────────────────────────────────────────────────────────────┐  │
 │   │                          FastAPI Backend                              │  │
 │   │                           (Port 8001)                                 │  │
-│   └─────────────────────────┬──────────────────────┬─────────────────────┘  │
-│                             │                      │                        │
-│              ┌──────────────▼──────────┐ ┌────────▼───────────┐            │
-│              │       MongoDB           │ │      SQLite        │            │
-│              │    (Motor + PyMongo)    │ │   (SQLAlchemy)     │            │
-│              │                         │ │                    │            │
-│              │  ┌───────────────────┐  │ │  ┌──────────────┐  │            │
-│              │  │    S-2500         │  │ │  │   S-2501     │  │            │
-│              │  │  Wizard 8 Steps   │  │ │  │  13 Abas     │  │            │
-│              │  │  Processo Trab.   │  │ │  │  Tributos    │  │            │
-│              │  └───────────────────┘  │ │  └──────────────┘  │            │
-│              │                         │ │                    │            │
-│              │  ┌───────────────────┐  │ │  ┌──────────────┐  │            │
-│              │  │  Cache SERPRO     │  │ │  │  Usuários    │  │            │
-│              │  │  CPF, CNPJ,       │  │ │  │  Login/Auth  │  │            │
-│              │  │  Simples, CAEPF   │  │ │  │  Permissões  │  │            │
-│              │  └───────────────────┘  │ │  └──────────────┘  │            │
-│              │                         │ │                    │            │
-│              │  ┌───────────────────┐  │ │  ┌──────────────┐  │            │
-│              │  │  Empresas/Func.   │  │ │  │  Certificado │  │            │
-│              │  │  (S-2500 context) │  │ │  │  Digital A1  │  │            │
-│              │  └───────────────────┘  │ │  └──────────────┘  │            │
-│              │                         │ │                    │            │
-│              │ 📍 localhost:27017      │ │ 📁 s2501.db       │            │
-│              └─────────────────────────┘ └────────────────────┘            │
+│   │                    + 3 Schedulers (APScheduler)                        │  │
+│   └─────────────────────────────────┬────────────────────────────────────┘  │
+│                                     │                                       │
+│                      ┌──────────────▼──────────────┐                       │
+│                      │     SQLite + SQLAlchemy      │                       │
+│                      │       (s2501.db)             │                       │
+│                      │       WAL mode               │                       │
+│                      │       ~55 tabelas            │                       │
+│                      │                              │                       │
+│                      │  ┌────────────────────────┐  │                       │
+│                      │  │  S-2500 (Wizard)       │  │                       │
+│                      │  │  Drafts, Empregadores  │  │                       │
+│                      │  │  Processos, XMLs       │  │                       │
+│                      │  └────────────────────────┘  │                       │
+│                      │                              │                       │
+│                      │  ┌────────────────────────┐  │                       │
+│                      │  │  S-2501 (Tributos)     │  │                       │
+│                      │  │  Cálculos, 13 Abas     │  │                       │
+│                      │  │  Retornos S-5501       │  │                       │
+│                      │  └────────────────────────┘  │                       │
+│                      │                              │                       │
+│                      │  ┌────────────────────────┐  │                       │
+│                      │  │  Infraestrutura        │  │                       │
+│                      │  │  Usuários, Certificados│  │                       │
+│                      │  │  Cache SERPRO, CBO     │  │                       │
+│                      │  │  Empresas, Funcionários│  │                       │
+│                      │  │  Procurações           │  │                       │
+│                      │  └────────────────────────┘  │                       │
+│                      │                              │                       │
+│                      │  📁 python-backend/s2501.db  │                       │
+│                      └──────────────────────────────┘                       │
 │                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 🔷 1. SQLite (`s2501.db`)
+## 🔷 SQLite (`s2501.db`)
 
 ### 📍 Localização
 ```
 python-backend/s2501.db
 ```
 
-### 📋 Responsabilidades
+### 📋 Categorias de Tabelas
 
-| Categoria | Descrição |
-|-----------|-----------|
-| **Sistema S-2501** | Todos os dados de eventos de tributos |
-| **Autenticação** | Login, usuários, permissões |
-| **Cálculos** | Resultados de cálculos tributários |
-| **Certificados** | Certificados digitais A1 |
-| **Logs** | Auditoria de ações de usuários |
-| **Tabelas Auxiliares** | CNAE, FPAS, FAE, TipoDepen, etc |
+| Categoria | Descrição | Qtd Tabelas |
+|-----------|-----------|-------------|
+| **S-2500** | Drafts, empregadores, processos, XMLs | ~10 |
+| **S-2501** | Eventos de tributos (13 abas) | ~20 |
+| **Cálculos** | Resultados tributários, parcelamento | ~5 |
+| **Repositório** | Histórico de envios/retornos WebService | ~5 |
+| **Infraestrutura** | Usuários, certificados, empresas, funcionários | ~8 |
+| **Cache** | SERPRO, CBO, tabelas eSocial | ~5 |
+| **Tabelas Auxiliares** | CNAE, FPAS, FAE, CBO, códigos de receita | ~7 |
 
 ### 📊 Tabelas Principais
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                         TABELAS SQLite (s2501.db)                            │
+│                         TABELAS SQLite (s2501.db) — ~55 tabelas              │
 ├─────────────────────────────────────────────────────────────────────────────┤
 
-🔐 AUTENTICAÇÃO E SISTEMA
-├── users                  # Usuários (Lobo, Xande, etc)
-├── user_logs              # Logs de auditoria
+📋 S-2500 (PROCESSO TRABALHISTA)
+├── s2500_drafts           # Rascunhos S-2500 (Wizard 8 Steps)
+├── s2500_ide_empregador   # Dados do empregador (ideResp_tpInsc, ideResp_nrInsc)
+├── s2500_processes        # Processos trabalhistas
+├── s2500_workers          # Dados do trabalhador
+├── s2500_contracts        # Informações contratuais
+├── s2500_base_calc        # Bases de cálculo por competência
+├── s2500_xmls             # XMLs gerados/assinados/enviados
+├── s2500_retornos         # Retornos do eSocial
 
-📋 DADOS DO EVENTO S-2501 (13 ABAS)
+🔐 AUTENTICAÇÃO E SISTEMA
+├── users                  # Usuários (admin, operador, auditor, guest)
+├── user_logs              # Logs de auditoria
+├── user_roles             # Roles RBAC (4 níveis)
+
+📋 S-2501 (TRIBUTOS — 13 ABAS)
 ├── ide_empregadors        # Aba 1: Empregador
 ├── evt_cont_procs         # Aba 2: Processo
 ├── ide_procs              # Dados do processo
@@ -133,8 +152,18 @@ python-backend/s2501.db
 ├── retorno_s5501_contrib  # Contribuições do retorno
 ├── retorno_s5501_irrf     # IRRF do retorno
 
-🔐 CERTIFICADO DIGITAL
-├── certificados           # Certificados A1 (.pfx)
+🔐 CERTIFICADO DIGITAL E PROCURAÇÕES
+├── certificados           # Certificados A1 (.pfx) — senha criptografada Fernet
+├── procuracoes            # Procurações eletrônicas eSocial
+
+🏢 CADASTROS
+├── companies              # Empresas (CNPJ, razão social)
+├── employees              # Funcionários (CPF, nome, vínculo)
+
+🔍 CACHE
+├── serpro_cache            # Cache consultas SERPRO (CPF, CNPJ, Simples, CAEPF)
+├── cbo_occupations         # Tabela CBO (2.719 ocupações — atualização mensal)
+├── tabelas_esocial_meta    # Metadados de tabelas eSocial
 
 📋 TABELAS AUXILIARES (Lookup)
 ├── tabCRPrev              # Códigos de receita (Tabela 29)
@@ -148,13 +177,15 @@ python-backend/s2501.db
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### 🔧 Configuração
+---
+
+## 🔧 Configuração
 
 **Arquivo:** `python-backend/database.py`
 
 ```python
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import create_engine, event
+from sqlalchemy.orm import sessionmaker, declarative_base
 
 SQLALCHEMY_DATABASE_URL = "sqlite:///./s2501.db"
 
@@ -169,6 +200,9 @@ def set_sqlite_pragma(dbapi_connection, connection_record):
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA journal_mode=WAL")
     cursor.close()
+
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+Base = declarative_base()
 ```
 
 ### ⚠️ REGRAS IMPORTANTES
@@ -186,268 +220,127 @@ def set_sqlite_pragma(dbapi_connection, connection_record):
 
 ---
 
-## 🍃 2. MongoDB (`esocial_system`)
-
-### 📍 Conexão
-```
-mongodb://localhost:27017
-Database: esocial_system
-```
-
-### 📋 Responsabilidades
-
-| Categoria | Descrição |
-|-----------|-----------|
-| **Sistema S-2500** | Rascunhos, eventos, processos trabalhistas |
-| **Cache SERPRO** | CPF, CNPJ, Simples Nacional, CAEPF |
-| **Empresas** | Cadastro (contexto S-2500) |
-| **Funcionários** | Cadastro (contexto S-2500) |
-| **Autenticação** | Fallback/alternativo para users |
-
-### 📊 Collections Principais
+## 🔄 FLUXO DE DADOS
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                       COLLECTIONS MongoDB (esocial_system)                   │
-├─────────────────────────────────────────────────────────────────────────────┤
-
-📋 EVENTOS S-2500
-├── esocial_events         # Eventos S-2500 enviados
-├── s2500_drafts           # Rascunhos S-2500 (Wizard)
-├── s2500_worker_cache     # Cache trabalhador S-2500 → S-2501
-│                          │  Chave: CPF + company_id
-│                          │  Expira: 90 dias
-
-📋 EVENTOS S-2501 (BACKUP/ALTERNATIVO)
-├── s2501_events           # Eventos S-2501 processados
-├── s2501_drafts           # Rascunhos S-2501
-
-🏢 CADASTROS
-├── companies              # Empresas (contexto S-2500)
-├── employees              # Funcionários (contexto S-2500)
-├── employee_registrations # Registros simplificados
-├── employer_registrations # Registros simplificados
-
-🔍 CACHE SERPRO (TTL: 90 dias)
-├── certified_companies    # Cache empresas certificadas
-├── serpro_cache           # Cache geral SERPRO
-├── serpro_cpf_cache       # Cache consultas CPF
-├── serpro_caepf_cache     # Cache consultas CAEPF  
-├── serpro_simples_cache   # Cache Simples Nacional
-
-🔐 AUTENTICAÇÃO (ALTERNATIVO)
-├── users                  # Usuários (fallback do SQLite)
-
-📝 AUDITORIA
-├── audit_logs             # Logs de auditoria
-
-🔑 CREDENCIAIS
-├── api_credentials        # Credenciais de API
-
-└─────────────────────────────────────────────────────────────────────────────┘
-```
-
-### 🔧 Configuração
-
-**Arquivo:** `python-backend/mongodb_config.py`
-
-```python
-from motor.motor_asyncio import AsyncIOMotorClient
-from pymongo import MongoClient
-
-# Timeout curto para não travar sistema se MongoDB offline
-MONGO_TIMEOUT_MS = 2000  # 2 segundos
-
-def get_mongo_url():
-    return os.environ.get('MONGODB_URL', 'mongodb://localhost:27017')
-
-def get_db_name():
-    return os.environ.get('DATABASE_NAME', 'esocial_system')
-
-# Cliente ASYNC (para FastAPI async)
-async def get_async_client():
-    return AsyncIOMotorClient(
-        mongo_url,
-        serverSelectionTimeoutMS=MONGO_TIMEOUT_MS,
-        connectTimeoutMS=MONGO_TIMEOUT_MS
-    )
-
-# Cliente SYNC (para operações síncronas)
-def get_sync_client():
-    return MongoClient(
-        mongo_url,
-        serverSelectionTimeoutMS=MONGO_TIMEOUT_MS
-    )
-```
-
-### 📊 Índices Importantes
-
-```javascript
-// esocial_events (S-2500)
-db.esocial_events.createIndex({"event_id": 1}, {unique: true})
-db.esocial_events.createIndex({"ideTrab.cpfTrab": 1})
-db.esocial_events.createIndex({"ideEmpregador.nrInsc": 1})
-db.esocial_events.createIndex({"infoProcesso.nrProcTrab": 1})
-db.esocial_events.createIndex({"status": 1})
-
-// s2500_worker_cache (Cache S-2500 → S-2501)
-db.s2500_worker_cache.createIndex({"cpf": 1, "company_id": 1}, {unique: true})
-db.s2500_worker_cache.createIndex({"expires_at": 1}, {expireAfterSeconds: 0})
-
-// certified_companies (Cache SERPRO - 90 dias)
-db.certified_companies.createIndex({"cnpj": 1}, {unique: true})
-db.certified_companies.createIndex({"cached_at": 1}, {expireAfterSeconds: 7776000})
-```
-
----
-
-## 🔄 3. FLUXO DE DADOS ENTRE BANCOS
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                        FLUXO DE DADOS ENTRE BANCOS                           │
+│                           FLUXO DE DADOS                                     │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                             │
-│  SISTEMA S-2500 (Wizard)              SISTEMA S-2501 (13 Abas)             │
+│  S-2500 (Wizard 8 Steps)             S-2501 (Tributos 13 Abas)            │
 │  ─────────────────────────            ─────────────────────────            │
 │                                                                             │
 │  ┌─────────────────┐                  ┌─────────────────┐                  │
-│  │ Wizard Step 1-8 │                  │ MainForm.js     │                  │
-│  │ (processo trab.)│                  │ (13 abas)       │                  │
+│  │ WizardS2500.js  │                  │ MainForm.js     │                  │
+│  │ (8 etapas)      │                  │ (13 abas)       │                  │
 │  └────────┬────────┘                  └────────┬────────┘                  │
 │           │                                    │                            │
 │           ▼                                    ▼                            │
-│  ┌─────────────────┐                  ┌─────────────────┐                  │
-│  │    MongoDB      │    ───────▶      │     SQLite      │                  │
-│  │  esocial_events │   via cache      │   s2501.db      │                  │
-│  │  s2500_drafts   │   trabalhador    │  evt_cont_procs │                  │
+│  ┌─────────────────┐   herança        ┌─────────────────┐                  │
+│  │ SQLite          │  ───────────▶    │ SQLite          │                  │
+│  │ s2500_drafts    │  ideResp +       │ evt_cont_procs  │                  │
+│  │ s2500_ide_emp.  │  assinante       │ calc_tribs      │                  │
 │  └─────────────────┘                  └─────────────────┘                  │
 │                                                                             │
 │  ────────────────────────────────────────────────────────────────────────  │
 │                                                                             │
-│  CACHE SERPRO                         AUTENTICAÇÃO                         │
+│  INTEGRAÇÕES EXTERNAS                 SCHEDULERS AUTOMÁTICOS               │
 │  ─────────────────                    ─────────────────                    │
 │                                                                             │
 │  ┌─────────────────┐                  ┌─────────────────┐                  │
-│  │    MongoDB      │                  │     SQLite      │  ← PRINCIPAL     │
-│  │  serpro_*_cache │                  │     users       │                  │
-│  │  certified_     │                  └────────┬────────┘                  │
-│  │    companies    │                           │                            │
-│  └─────────────────┘                           ▼                            │
-│           │                           ┌─────────────────┐                  │
-│           │                           │    MongoDB      │  ← FALLBACK      │
-│           └─────────────────────────▶ │     users       │                  │
-│              TTL: 90 dias             └─────────────────┘                  │
+│  │ SERPRO APIs     │                  │ 3 Schedulers    │                  │
+│  │ CPF, CNPJ       │─▶ serpro_cache  │ S-2500 retornos │                  │
+│  │ Simples, CAEPF  │                  │ S-5501 retornos │                  │
+│  └─────────────────┘                  │ CBO/Tabelas     │                  │
+│                                       └─────────────────┘                  │
+│  ┌─────────────────┐                                                       │
+│  │ eSocial WebSvc  │─▶ repos_web_service + retorno_s5501                  │
+│  │ SOAP + REST     │                                                       │
+│  └─────────────────┘                                                       │
 │                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## ⚡ 4. COMPORTAMENTO DO SISTEMA
+## 📋 RESUMO POR FUNCIONALIDADE
 
-### 🟢 MongoDB ONLINE
-
-```
-✅ S-2500 Wizard funciona normalmente
-✅ Cache SERPRO acelera consultas CPF/CNPJ
-✅ Empresas e funcionários acessíveis
-✅ Login tenta MongoDB primeiro, depois SQLite
-```
-
-### 🔴 MongoDB OFFLINE
-
-```
-✅ S-2501 funciona 100% (usa SQLite)
-✅ Login funciona (fallback para SQLite)
-✅ Cálculos e XMLs funcionam
-⚠️ S-2500 Wizard não funciona
-⚠️ Cache SERPRO não disponível (consulta API direto)
-⚠️ Cadastro empresas/funcionários limitado
-```
-
-### 📝 Log de Startup
-
-```
-🚀 MongoDB pronto para uso (S-2500)
-   OU
-⚠️ MongoDB indisponível - Sistema funcionará apenas com SQLite (S-2501)
-```
+| Funcionalidade | Tabela Principal | Índices |
+|----------------|------------------|---------|
+| **Login/Autenticação** | `users` | `username` (único) |
+| **S-2500 Wizard (Drafts)** | `s2500_drafts` | `company_id`, `employee_id`, `status` |
+| **S-2500 Empregador** | `s2500_ide_empregador` | `draft_id` |
+| **S-2501 Tributos** | `evt_cont_procs` + relacionadas | `cpf_trab`, `nr_proc_trab` |
+| **Cálculos Tributários** | `ResultCalc`, `parcelamento` | `s2500_draft_id` |
+| **Certificado Digital** | `certificados` | `company_id` |
+| **Procurações** | `procuracoes` | `company_id` |
+| **Repositório XML** | `repos_web_service` | `status`, `tipo_evento` |
+| **Retorno S-5501** | `retorno_s5501` + relacionadas | `nr_rec` |
+| **Cache SERPRO** | `serpro_cache` | `tipo`, `documento` |
+| **CBO** | `cbo_occupations` | `codigo` |
+| **Empresas** | `companies` | `cnpj` |
+| **Funcionários** | `employees` | `cpf`, `company_id` |
 
 ---
 
-## 📋 5. RESUMO POR FUNCIONALIDADE
-
-| Funcionalidade | Banco | Tabela/Collection |
-|----------------|-------|-------------------|
-| **Login/Autenticação** | SQLite | `users` |
-| **Logs de Auditoria** | SQLite | `user_logs` |
-| **Evento S-2501 completo** | SQLite | `evt_cont_procs` + relacionadas |
-| **Cálculo de tributos** | SQLite | `ResultCalc`, `parcelamento` |
-| **Certificado digital** | SQLite | `certificados` |
-| **Repositório XML** | SQLite | `repos_web_service` |
-| **Retorno S-5501** | SQLite | `retorno_s5501` + relacionadas |
-| **Tabelas auxiliares** | SQLite | `cnae`, `fpas`, `fae`, etc |
-| **Evento S-2500 (Wizard)** | MongoDB | `esocial_events` |
-| **Rascunhos S-2500** | MongoDB | `s2500_drafts` |
-| **Cache trabalhador** | MongoDB | `s2500_worker_cache` |
-| **Cache SERPRO** | MongoDB | `serpro_*_cache` |
-| **Empresas (S-2500)** | MongoDB | `companies` |
-| **Funcionários (S-2500)** | MongoDB | `employees` |
-
----
-
-## 🔧 6. MANUTENÇÃO
+## 🔧 MANUTENÇÃO
 
 ### Backup SQLite
 
 ```powershell
-# Copiar arquivo diretamente
+# Copiar arquivo diretamente (simples e seguro)
 Copy-Item "python-backend/s2501.db" "backup/s2501_$(Get-Date -Format 'yyyyMMdd_HHmmss').db"
-```
-
-### Backup MongoDB
-
-```powershell
-# Usando mongodump
-mongodump --db esocial_system --out backup/mongo_$(Get-Date -Format 'yyyyMMdd_HHmmss')
-```
-
-### Verificar MongoDB
-
-```powershell
-# Via mongosh
-mongosh
-> use esocial_system
-> db.getCollectionNames()
-> db.esocial_events.countDocuments()
 ```
 
 ### Verificar SQLite
 
 ```powershell
-# Via Python
+# Listar todas as tabelas
 python -c "
 import sqlite3
 conn = sqlite3.connect('python-backend/s2501.db')
-cursor = conn.execute(\"SELECT name FROM sqlite_master WHERE type='table'\")
+cursor = conn.execute(\"SELECT name FROM sqlite_master WHERE type='table' ORDER BY name\")
 for row in cursor: print(row[0])
+"
+```
+
+### Verificar integridade
+
+```powershell
+python -c "
+import sqlite3
+conn = sqlite3.connect('python-backend/s2501.db')
+result = conn.execute('PRAGMA integrity_check').fetchone()
+print(f'Integridade: {result[0]}')
+result = conn.execute('PRAGMA journal_mode').fetchone()
+print(f'Journal mode: {result[0]}')
 "
 ```
 
 ---
 
-## 📚 7. ARQUIVOS DE CONFIGURAÇÃO
+## 📚 ARQUIVOS DE CONFIGURAÇÃO
 
 | Arquivo | Descrição |
 |---------|-----------|
-| `python-backend/database.py` | Conexão SQLite + SQLAlchemy |
-| `python-backend/mongodb_config.py` | Conexão MongoDB (Motor + PyMongo) |
-| `python-backend/models.py` | Models SQLAlchemy (~30 tabelas) |
-| `database_s2500.py` | Collections MongoDB S-2500 |
-| `python-backend/.env` | Variáveis de ambiente |
+| `python-backend/database.py` | Conexão SQLite + SQLAlchemy + WAL mode |
+| `python-backend/models.py` | Models SQLAlchemy (~55 tabelas, ~1400 linhas) |
+| `python-backend/schemas.py` | Schemas Pydantic (validação) |
+| `python-backend/main.py` | Endpoints API (~8500 linhas, 110+ rotas) |
+| `python-backend/scheduler_tabelas.py` | Scheduler atualização CBO |
+| `python-backend/scheduler_s5501.py` | Scheduler retornos S-5501 |
 
 ---
 
-*Documento gerado em 29/01/2026 - Sistema eSocial S-2500/S-2501*
-*Revisado e validado contra código fonte real*
+## 📝 HISTÓRICO
+
+| Versão | Data | Mudança |
+|--------|------|---------|
+| 2.0.0 | 21/02/2026 | Reescrito: SQLite único, removido MongoDB |
+| 1.1.0 | 29/01/2026 | Arquitetura dual MongoDB + SQLite |
+| 1.0.0 | Jan/2026 | Documento inicial |
+
+---
+
+*Documento atualizado em 21/02/2026 - Sistema eSocial S-2500/S-2501*  
+*100% SQLite — Zero dependência MongoDB*

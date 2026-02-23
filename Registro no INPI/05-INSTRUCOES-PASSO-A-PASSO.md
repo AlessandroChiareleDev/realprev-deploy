@@ -194,10 +194,12 @@ const DB_PASSWORD = "senha_do_banco_de_dados";
 
 ```python
 # ❌ ANTES
-MONGODB_URI = "mongodb://admin:senha123@localhost:27017/esocial"
+DATABASE_URL = "sqlite:///C:/Dev/Projeto/python-backend/s2501.db"
+SERPRO_TOKEN = "eyJ0eXAiOiJKV1QiLCJhbGciOi..."
 
 # ✅ DEPOIS
-MONGODB_URI = "mongodb://usuario:senha@localhost:27017/nome_do_banco"
+DATABASE_URL = "sqlite:///caminho/para/banco.db"
+SERPRO_TOKEN = "SEU_TOKEN_SERPRO_AQUI"
 ```
 
 ### 2.3 - Criar Arquivo .gitignore para Referência
@@ -528,7 +530,7 @@ Linguagem de Programação: (selecionar múltiplas)
   ☑ Python
   ☑ HTML
   ☑ CSS
-  ☑ SQL
+  ☑ SQL (SQLite)
 
 Campo de Aplicação: (selecionar)
   ☑ Gestão Empresarial
@@ -854,8 +856,8 @@ R: Sim, você pode registrar novas versões como "Registro de Versão Atualizada
 ---
 
 **Documento criado em:** 12/02/2026  
-**Versão:** 1.0  
-**Última atualização:** ___/___/2026
+**Versão:** 4.0  
+**Última atualização:** 21/02/2026
 
 ---
 

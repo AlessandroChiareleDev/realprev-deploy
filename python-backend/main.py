@@ -37,6 +37,30 @@ from config import ESOCIAL_AMBIENTE, JWT_SECRET_KEY, JWT_ALGORITHM, JWT_EXPIRATI
 # Create all tables
 Base.metadata.create_all(bind=engine)
 
+# --- Lightweight schema migration (add missing columns) ---
+def _ensure_columns():
+    """Adiciona colunas que create_all não cria em tabelas existentes."""
+    import sqlite3
+    db_path = os.path.join(os.path.dirname(__file__), "s2501.db")
+    conn = sqlite3.connect(db_path)
+    cur = conn.cursor()
+    
+    _migrations = [
+        ("s2500_info_contr", "indUnic", "VARCHAR(1)"),
+    ]
+    
+    for table, column, col_type in _migrations:
+        try:
+            cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {col_type}")
+            logging.info(f"Coluna {table}.{column} adicionada com sucesso.")
+        except sqlite3.OperationalError:
+            pass  # Coluna já existe
+    
+    conn.commit()
+    conn.close()
+
+_ensure_columns()
+
 app = FastAPI()
 
 # --- Rotas Modulares ---
@@ -74,6 +98,15 @@ from scheduler_s2500 import iniciar_scheduler as iniciar_scheduler_s2500
 from scheduler_s2500 import parar_scheduler as parar_scheduler_s2500
 from scheduler_s2500 import status_scheduler as status_scheduler_s2500
 
+# --- Scheduler de Tabelas eSocial (CBO, etc) ---
+from scheduler_tabelas import (
+    iniciar_scheduler_tabelas,
+    parar_scheduler_tabelas,
+    status_scheduler_tabelas,
+    obter_logs_tabelas,
+    forcar_atualizacao as forcar_atualizacao_tabelas,
+)
+
 @app.on_event("startup")
 async def startup_event():
     """Iniciar schedulers ao subir o backend (SQLite-only)"""
@@ -83,6 +116,9 @@ async def startup_event():
     # Iniciar scheduler S-2500 (S-2500 retornos)
     iniciar_scheduler_s2500()
     
+    # Iniciar scheduler de tabelas eSocial (CBO mensal)
+    iniciar_scheduler_tabelas()
+    
     logger.info("✅ Sistema pronto! Modo: SQLite-only")
 
 @app.on_event("shutdown")
@@ -90,6 +126,7 @@ async def shutdown_event():
     """Parar schedulers ao desligar o backend"""
     parar_scheduler_s5501()
     parar_scheduler_s2500()
+    parar_scheduler_tabelas()
 
 # --- Database Session Dependency ---
 def get_db():
@@ -2391,7 +2428,9 @@ def get_companies(
             "items": [
                 {
                     "id": c.id,
-                    "cnpj": c.nrinsc,
+                    "tp_insc": c.tplnsc or 1,  # 1=CNPJ, 2=CPF
+                    "cnpj": c.nrinsc,  # campo legado (CNPJ ou CPF)
+                    "nrinsc": c.nrinsc,  # campo canônico
                     "nome": c.nome or c.nome_fantasia or c.razao_social or '',
                     "razao_social": c.razao_social or '',
                     "nome_fantasia": c.nome_fantasia or '',
@@ -2425,18 +2464,32 @@ def create_company(
     Cria uma nova empresa
     """
     try:
+        # Determinar tipo de inscrição: 1=CNPJ (PJ), 2=CPF (PF/doméstico)
+        tp_insc = int(company.get('tp_insc', 1))
+        
+        # Limpar número de inscrição
+        nrinsc = ''.join(filter(str.isdigit, company.get('cnpj', '') or company.get('nrinsc', '')))
+        
+        if tp_insc == 2 and len(nrinsc) != 11:
+            raise HTTPException(status_code=400, detail="CPF deve ter 11 dígitos")
+        elif tp_insc == 1 and len(nrinsc) not in (8, 14):
+            raise HTTPException(status_code=400, detail="CNPJ deve ter 14 dígitos")
+        
         # Verificar se já existe
-        cnpj = company.get('cnpj', '').replace('.', '').replace('/', '').replace('-', '')
-        existing = db.query(models.IdeEmpregador).filter(models.IdeEmpregador.nrinsc == cnpj).first()
+        existing = db.query(models.IdeEmpregador).filter(models.IdeEmpregador.nrinsc == nrinsc).first()
         if existing:
-            raise HTTPException(status_code=400, detail="CNPJ já cadastrado")
+            tipo_label = 'CPF' if tp_insc == 2 else 'CNPJ'
+            raise HTTPException(status_code=400, detail=f"{tipo_label} já cadastrado")
         
         # Nome para frontend: prioridade nome > nome_fantasia > razao_social
         nome = company.get('nome', '') or company.get('nome_fantasia', '') or company.get('razao_social', '')
         
+        # Manter compatibilidade: variável cnpj usada abaixo
+        cnpj = nrinsc
+        
         new_company = models.IdeEmpregador(
-            tplnsc=1,  # CNPJ
-            nrinsc=cnpj,
+            tplnsc=tp_insc,  # 1=CNPJ, 2=CPF
+            nrinsc=nrinsc,
             nome=nome,
             razao_social=company.get('razao_social', ''),
             nome_fantasia=company.get('nome_fantasia', ''),
@@ -2747,6 +2800,7 @@ def get_company_by_id(
         return {
             "id": company.id,
             "cnpj": company.nrinsc,
+            "tp_insc": company.tplnsc or 1,  # 1=CNPJ, 2=CPF
             "nome": company.nome or company.nome_fantasia or company.razao_social or '',
             "razao_social": company.razao_social or '',
             "nome_fantasia": company.nome_fantasia or '',
@@ -2763,17 +2817,27 @@ def get_company_by_id(
 # ==================== RASCUNHOS S-2500 (SQLite) ====================
 
 def _draft_to_dict(d):
-    """Converte S2500Draft ORM para dict"""
+    """Converte S2500Draft ORM para dict — SEM formData (table-centric)"""
     import json as json_lib
     form_data = json_lib.loads(d.form_data) if d.form_data else {}
+
+    # Buscar dados de S2500InfoProcesso (via backref)
+    info_proc = d.info_processo_s2500[0] if d.info_processo_s2500 else None
+
+    # Buscar dados de assinatura (ideResp) do S2500IdeEmpregador
+    ide_emp = d.ide_empregador_s2500[0] if d.ide_empregador_s2500 else None
+
     return {
         "id": str(d.id),
         "company_id": d.company_id,
         "employee_id": d.employee_id,
         "cpfTrab": d.cpf_trab,
+        "nmTrab": d.nm_trab or form_data.get("ideTrab", {}).get("nmTrab"),
         "nrProcTrab": d.nr_proc_trab,
-        "formData": form_data,
-        "xmlContent": form_data.get("xmlGerado"),
+        "cnpj": d.nr_insc or form_data.get("ideEmpregador", {}).get("nrInsc"),
+        "origem": info_proc.origem if info_proc else None,
+        "dtSentenca": info_proc.dtSent if info_proc else None,
+        "xmlContent": d.xml_gerado or form_data.get("xmlGerado"),
         "status": d.status,
         "createdAt": d.created_at.isoformat() if d.created_at else None,
         "updatedAt": d.updated_at.isoformat() if d.updated_at else None,
@@ -2804,6 +2868,9 @@ def _draft_to_dict(d):
         "esocial_protocol": d.esocial_protocol,
         "send_error": d.send_error,
         "error_message": d.error_message,
+        # Dados de assinatura (ideResp) para herança S-2501
+        "ideResp_tpInsc": ide_emp.ideResp_tpInsc if ide_emp else None,
+        "ideResp_nrInsc": ide_emp.ideResp_nrInsc if ide_emp else None,
     }
 
 def _get_form_data(draft):
@@ -2915,6 +2982,8 @@ def save_s2500_draft(
             existing.form_data = json_lib.dumps(form_data, ensure_ascii=False)
             existing.cpf_trab = cpf_trab
             existing.nr_proc_trab = nr_proc_trab
+            existing.nm_trab = form_data.get("ideTrab", {}).get("nmTrab") or existing.nm_trab
+            existing.nr_insc = form_data.get("ideEmpregador", {}).get("nrInsc") or existing.nr_insc
             existing.status = status_to_save
             existing.periodos = periodos
             existing.updated_at = datetime.utcnow()
@@ -2926,6 +2995,8 @@ def save_s2500_draft(
                 employee_id=str(employee_id),
                 cpf_trab=cpf_trab,
                 nr_proc_trab=nr_proc_trab,
+                nm_trab=form_data.get("ideTrab", {}).get("nmTrab", ""),
+                nr_insc=form_data.get("ideEmpregador", {}).get("nrInsc", ""),
                 form_data=json_lib.dumps(form_data, ensure_ascii=False),
                 status=status_to_save,
                 username=current_user.username,
@@ -2998,12 +3069,217 @@ def save_s2500_draft(
             except Exception as cache_err:
                 logging.warning(f"Erro ao atualizar cache S-2500->S-2501: {cache_err}")
         
+        # SINCRONIZAR para tabelas normalizadas S-2500
+        try:
+            _sync_s2500_draft_to_tables(db, int(draft_id), form_data)
+            logging.info(f"Tabelas normalizadas S-2500 atualizadas para draft {draft_id}")
+        except Exception as sync_err:
+            logging.warning(f"Erro ao sincronizar tabelas S-2500: {sync_err}", exc_info=True)
+        
         return {"success": True, "id": draft_id, "message": "Rascunho salvo com sucesso"}
     except HTTPException:
         raise
     except Exception as e:
         logging.error(f"Erro ao salvar rascunho: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Erro ao salvar rascunho: {str(e)}")
+
+
+def _extract_grau_exp(info_ag_nocivo):
+    """Extrai grauExp de infoAgNocivo (pode ser string, dict ou None)."""
+    if not info_ag_nocivo:
+        return None
+    if isinstance(info_ag_nocivo, dict):
+        return str(info_ag_nocivo.get("grauExp", "")) or None
+    return str(info_ag_nocivo)
+
+
+def _sync_s2500_draft_to_tables(db: Session, draft_id: int, form_data: dict):
+    """
+    Sincroniza os dados do form_data JSON do S-2500 para tabelas normalizadas.
+    Limpa dados anteriores do draft e recria (upsert simples).
+    """
+    from sqlalchemy import delete
+
+    # 1. Limpar dados anteriores deste draft (cascade não limpa tudo automaticamente)
+    # IMPORTANTE: IdeEstab NÃO tem draft_id (tem info_contr_id FK) — deletar via subquery ANTES de InfoContr
+    info_contr_ids = [c.id for c in db.query(models.S2500InfoContr.id).filter(
+        models.S2500InfoContr.draft_id == draft_id
+    ).all()]
+    if info_contr_ids:
+        db.query(models.S2500IdeEstab).filter(
+            models.S2500IdeEstab.info_contr_id.in_(info_contr_ids)
+        ).delete(synchronize_session=False)
+    db.query(models.S2500IdePeriodo).filter(models.S2500IdePeriodo.draft_id == draft_id).delete()
+    db.query(models.S2500InfoContr).filter(models.S2500InfoContr.draft_id == draft_id).delete()
+    db.query(models.S2500IdeTrab).filter(models.S2500IdeTrab.draft_id == draft_id).delete()
+    db.query(models.S2500InfoProcesso).filter(models.S2500InfoProcesso.draft_id == draft_id).delete()
+    db.query(models.S2500IdeEmpregador).filter(models.S2500IdeEmpregador.draft_id == draft_id).delete()
+    db.query(models.S2500IdeEvento).filter(models.S2500IdeEvento.draft_id == draft_id).delete()
+    db.flush()
+
+    # 2. ideEvento
+    ide_evento = form_data.get("ideEvento", {})
+    db_ide_evento = models.S2500IdeEvento(
+        draft_id=draft_id,
+        indRetif=ide_evento.get("indRetif"),
+        nrRecibo=ide_evento.get("nrRecibo") or None,
+        tpAmb=ide_evento.get("tpAmb"),
+        procEmi=ide_evento.get("procEmi"),
+        verProc=ide_evento.get("verProc"),
+    )
+    db.add(db_ide_evento)
+
+    # 3. ideEmpregador
+    ide_empregador = form_data.get("ideEmpregador", {})
+    ide_resp = ide_empregador.get("ideResp") or {}
+    db_ide_empregador = models.S2500IdeEmpregador(
+        draft_id=draft_id,
+        tpInsc=ide_empregador.get("tpInsc"),
+        nrInsc=ide_empregador.get("nrInsc"),
+        ideResp_tpInsc=ide_resp.get("tpInsc") if ide_resp else None,
+        ideResp_nrInsc=ide_resp.get("nrInsc") if ide_resp else None,
+    )
+    db.add(db_ide_empregador)
+
+    # 4. infoProcesso + dadosCompl
+    info_processo = form_data.get("infoProcesso", {})
+    dados_compl = info_processo.get("dadosCompl", {})
+    info_proc_jud = dados_compl.get("infoProcJud", {}) if dados_compl else {}
+    info_ccp = dados_compl.get("infoCCP", {}) if dados_compl else {}
+    db_info_processo = models.S2500InfoProcesso(
+        draft_id=draft_id,
+        origem=info_processo.get("origem"),
+        nrProcTrab=info_processo.get("nrProcTrab"),
+        obsProcTrab=info_processo.get("obsProcTrab") or None,
+        dtSent=info_proc_jud.get("dtSent") if info_proc_jud else None,
+        ufVara=info_proc_jud.get("ufVara") if info_proc_jud else None,
+        codMunic=info_proc_jud.get("codMunic") if info_proc_jud else None,
+        idVara=info_proc_jud.get("idVara") if info_proc_jud else None,
+        dtCCP=info_ccp.get("dtCCP") if info_ccp else None,
+        tpCCP=info_ccp.get("tpCCP") if info_ccp else None,
+        cnpjCCP=info_ccp.get("cnpjCCP") if info_ccp else None,
+    )
+    db.add(db_info_processo)
+
+    # 5. ideTrab
+    ide_trab = form_data.get("ideTrab", {})
+    db_ide_trab = models.S2500IdeTrab(
+        draft_id=draft_id,
+        cpfTrab=(ide_trab.get("cpfTrab") or "").replace(".", "").replace("-", ""),
+        nmTrab=ide_trab.get("nmTrab"),
+        dtNascto=ide_trab.get("dtNascto"),
+    )
+    db.add(db_ide_trab)
+    db.flush()  # Gera db_ide_trab.id
+
+    # 6. infoContr (pode ter até 99 contratos, mas normalmente 1)
+    info_contr = form_data.get("infoContr", {})
+    # Se for dict único (Wizard atual), tratar como lista de 1
+    contratos_list = [info_contr] if isinstance(info_contr, dict) else (info_contr or [])
+
+    for contr in contratos_list:
+        if not contr:
+            continue
+        info_compl = contr.get("infoCompl", {}) or {}
+        info_vinc = info_compl.get("infoVinc", {}) or {}
+        duracao = info_vinc.get("duracao", {}) or {}
+        info_deslig = info_vinc.get("infoDeslig", {}) or {}
+
+        db_contr = models.S2500InfoContr(
+            draft_id=draft_id,
+            ide_trab_id=db_ide_trab.id,
+            tpContr=contr.get("tpContr"),
+            indContr=contr.get("indContr"),
+            indUnic=contr.get("indUnic") or None,
+            dtAdmOrig=contr.get("dtAdmOrig") or None,
+            indReint=contr.get("indReint") or None,
+            indCateg=contr.get("indCateg") or None,
+            indNatAtiv=contr.get("indNatAtiv") or None,
+            indMotDeslig=contr.get("indMotDeslig") or None,
+            matricula=contr.get("matricula") or None,
+            codCateg=contr.get("codCateg") or None,
+            dtInicio=contr.get("dtInicio") or None,
+            codCBO=info_compl.get("codCBO") or None,
+            natAtividade=info_compl.get("natAtividade") or None,
+            tpRegTrab=info_vinc.get("tpRegTrab") or None,
+            tpRegPrev=info_vinc.get("tpRegPrev") or None,
+            dtAdm=info_vinc.get("dtAdm") or None,
+            tmpParc=info_vinc.get("tmpParc") or None,
+            dur_tpContr=duracao.get("tpContr") or None,
+            dur_dtTerm=duracao.get("dtTerm") or None,
+            dur_clauAssec=duracao.get("clauAssec") or None,
+            dur_objDet=duracao.get("objDet") or None,
+            dtDeslig=info_deslig.get("dtDeslig") or None,
+            mtvDeslig=info_deslig.get("mtvDeslig") or None,
+            dtProjFimAPI=info_deslig.get("dtProjFimAPI") or None,
+            pensAlim=info_deslig.get("pensAlim") or None,
+            percAliment=info_deslig.get("percAliment") or None,
+            vrAlim=info_deslig.get("vrAlim") or None,
+        )
+        db.add(db_contr)
+        db.flush()  # Gera db_contr.id
+
+        # 7. ideEstab + infoVlr
+        ide_estab = contr.get("ideEstab", {}) or {}
+        info_vlr = ide_estab.get("infoVlr", {}) or {}
+        if ide_estab:
+            import json as _json_sync
+            abono_data = info_vlr.get("abono", [])
+            # BUG4 FIX: Se nrInsc do ideEstab vazio, usar nrInsc do ideEmpregador
+            estab_nr_insc = (ide_estab.get("nrInsc") or "").replace(".", "").replace("/", "").replace("-", "")
+            if not estab_nr_insc:
+                estab_nr_insc = (ide_empregador.get("nrInsc") or "").replace(".", "").replace("/", "").replace("-", "")
+                logging.info(f"ideEstab.nrInsc vazio — usando ideEmpregador.nrInsc: {estab_nr_insc[:6]}***")
+            # XSD: ideEstab.tpInsc só aceita 1(CNPJ), 3(CAEPF), 4(CNO)
+            # Se empregador PF (tpInsc=2), converter para 3 (CAEPF)
+            estab_tp_insc = ide_estab.get("tpInsc") or ide_empregador.get("tpInsc")
+            if estab_tp_insc == "2":
+                estab_tp_insc = "3"  # CAEPF
+                # Converter CPF (11dig) para formato CAEPF (14dig): CPF[:9] + "00000"
+                if len(estab_nr_insc) == 11:
+                    estab_nr_insc = estab_nr_insc[:9] + "00000"
+                logging.info(f"ideEstab sync: tpInsc 2→3 (CAEPF), nrInsc={estab_nr_insc[:6]}***")
+            db_estab = models.S2500IdeEstab(
+                info_contr_id=db_contr.id,
+                tpInsc=estab_tp_insc,
+                nrInsc=estab_nr_insc,
+                compIni=info_vlr.get("compIni"),
+                compFim=info_vlr.get("compFim"),
+                indReperc=info_vlr.get("indReperc"),
+                indenSD=info_vlr.get("indenSD"),
+                indenAbono=info_vlr.get("indenAbono"),
+                abono=_json_sync.dumps(abono_data) if abono_data else None,
+            )
+            db.add(db_estab)
+
+        # 8. idePeriodo (até 999 períodos)
+        periodos = info_vlr.get("idePeriodo", []) or []
+        for per in periodos:
+            if not per:
+                continue
+            base_calc = per.get("baseCalculo", {}) or {}
+            info_fgts = per.get("infoFGTS", {}) or {}
+            base_mud = per.get("baseMudCateg", {}) or {}
+
+            db_periodo = models.S2500IdePeriodo(
+                draft_id=draft_id,
+                info_contr_id=db_contr.id,
+                perRef=per.get("perRef"),
+                vrBcCpMensal=base_calc.get("vrBcCpMensal") or None,
+                vrInss=base_calc.get("vrInss") or None,
+                vrBcCp13=base_calc.get("vrBcCp13") or None,
+                vrInss13=base_calc.get("vrInss13") or None,
+                infoAgNocivo=_extract_grau_exp(base_calc.get("infoAgNocivo")),
+                vrBcFGTSProcTrab=info_fgts.get("vrBcFGTSProcTrab") if info_fgts else None,
+                vrBcFGTSSefip=info_fgts.get("vrBcFGTSSefip") if info_fgts else None,
+                vrBcFGTSDecAnt=info_fgts.get("vrBcFGTSDecAnt") if info_fgts else None,
+                vrBcCPrev=base_mud.get("vrBcCPrev") if base_mud else None,
+            )
+            db.add(db_periodo)
+
+    db.commit()
+    logging.info(f"S-2500 tabelas normalizadas sincronizadas para draft {draft_id}: "
+                 f"{len(periodos)} períodos")
 
 
 @app.get("/api/s2500/draft/{draft_id}")
@@ -3024,7 +3300,10 @@ def get_s2500_draft(
         if not draft:
             raise HTTPException(status_code=404, detail="Rascunho não encontrado")
         
-        return _draft_to_dict(draft)
+        result = _draft_to_dict(draft)
+        # BUG3 FIX: Incluir formData no endpoint individual (S2501Container precisa da estrutura aninhada)
+        result["formData"] = _get_form_data(draft)
+        return result
     except HTTPException:
         raise
     except Exception as e:
@@ -3058,7 +3337,9 @@ def get_s2500_draft_by_cpf(
         
         logging.info(f"Draft encontrado para CPF {cpf_clean}: {draft.id}")
         
-        return {"found": True, "draft": _draft_to_dict(draft)}
+        result = _draft_to_dict(draft)
+        result["formData"] = _get_form_data(draft)
+        return {"found": True, "draft": result}
         
     except HTTPException:
         raise
@@ -3179,18 +3460,34 @@ def delete_s2500_draft(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Remove um rascunho de S-2500
+    Remove um rascunho de S-2500 e todas as tabelas normalizadas associadas
     """
     try:
-        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == int(draft_id)).first()
+        did = int(draft_id)
+        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == did).first()
         
         if not draft:
             raise HTTPException(status_code=404, detail="Rascunho não encontrado")
         
+        # Limpar tabelas normalizadas S-2500 (ordem: filhas primeiro)
+        db.query(models.S2500IdePeriodo).filter(models.S2500IdePeriodo.draft_id == did).delete()
+        # IdeEstab vinculada via info_contr_id - buscar IDs primeiro
+        contr_ids = [c.id for c in db.query(models.S2500InfoContr.id).filter(models.S2500InfoContr.draft_id == did).all()]
+        if contr_ids:
+            db.query(models.S2500IdeEstab).filter(models.S2500IdeEstab.info_contr_id.in_(contr_ids)).delete(synchronize_session=False)
+        db.query(models.S2500InfoContr).filter(models.S2500InfoContr.draft_id == did).delete()
+        db.query(models.S2500IdeTrab).filter(models.S2500IdeTrab.draft_id == did).delete()
+        db.query(models.S2500InfoProcesso).filter(models.S2500InfoProcesso.draft_id == did).delete()
+        db.query(models.S2500IdeEmpregador).filter(models.S2500IdeEmpregador.draft_id == did).delete()
+        db.query(models.S2500IdeEvento).filter(models.S2500IdeEvento.draft_id == did).delete()
+        # Limpar cache worker
+        db.query(models.S2500WorkerCache).filter(models.S2500WorkerCache.draft_id == str(did)).delete()
+        
         db.delete(draft)
         db.commit()
+        logging.info(f"Draft S-2500 {did} e tabelas normalizadas removidos por {current_user.username}")
         
-        return {"success": True, "message": "Rascunho removido com sucesso"}
+        return {"success": True, "message": "Rascunho e dados normalizados removidos com sucesso"}
     except HTTPException:
         raise
     except Exception as e:
@@ -3254,61 +3551,102 @@ def generate_s2500_xml(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Gera XML S-2500 a partir do rascunho
+    Gera XML S-2500 a partir das tabelas normalizadas (table-centric)
     """
     try:
-        import json as json_lib
-        
+        from datetime import datetime
         draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == int(draft_id)).first()
         
         if not draft:
             raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
         
-        form_data = _get_form_data(draft)
-        
         # Extrair ideTransmissor do request se fornecido
         ide_transmissor = None
         if request and isinstance(request, dict):
             ide_transmissor = request.get("ideTransmissor")
+            
+            # Se informado ideResp (procuração), salvar na tabela S2500IdeEmpregador
+            ide_resp = request.get("ideResp")
+            if ide_resp and isinstance(ide_resp, dict):
+                ide_emp_db = db.query(models.S2500IdeEmpregador).filter(
+                    models.S2500IdeEmpregador.draft_id == int(draft_id)
+                ).first()
+                if ide_emp_db:
+                    ide_emp_db.ideResp_tpInsc = ide_resp.get("tpInsc")
+                    ide_emp_db.ideResp_nrInsc = ide_resp.get("nrInsc")
+                    db.flush()
+                    logging.info(f"ideResp atualizado: tpInsc={ide_resp.get('tpInsc')}, nrInsc={ide_resp.get('nrInsc')}")
         
-        logging.info(f"Gerando XML S-2500 (forcando regeneracao)...")
+        # =============================================================
+        # VALIDAÇÃO: campos obrigatórios do XSD antes de gerar XML
+        # =============================================================
+        info_proc_val = db.query(models.S2500InfoProcesso).filter(
+            models.S2500InfoProcesso.draft_id == int(draft_id)
+        ).first()
         
-        from esocial.xml_generator import generate_s2500_xml_from_draft
+        campos_faltantes = []
+        if info_proc_val:
+            if info_proc_val.origem == "1":
+                # Processo Judicial: dadosCompl > infoProcJud é obrigatório
+                if not info_proc_val.dtSent:
+                    campos_faltantes.append("Data da Sentença (dtSent)")
+                if not info_proc_val.ufVara:
+                    campos_faltantes.append("UF da Vara (ufVara)")
+                if not info_proc_val.codMunic:
+                    campos_faltantes.append("Código do Município (codMunic)")
+                if not info_proc_val.idVara:
+                    campos_faltantes.append("Código da Vara (idVara)")
+            elif info_proc_val.origem == "2":
+                if not info_proc_val.dtCCP:
+                    campos_faltantes.append("Data da CCP (dtCCP)")
+        
+        if campos_faltantes:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Campos obrigatórios faltando no Processo Trabalhista: {', '.join(campos_faltantes)}. "
+                       f"Edite o evento no Wizard (Step 3) e preencha os campos."
+            )
+        
+        logging.info(f"Gerando XML S-2500 a partir das tabelas normalizadas (draft_id={draft_id})...")
+        
+        from esocial.xml_generator import generate_s2500_xml_from_tables
         
         try:
-            # Passar dict para xml_generator
-            draft_dict = _draft_to_dict(draft)
-            xml_gerado, dados_dict = generate_s2500_xml_from_draft(
-                draft_dict, 
+            xml_gerado, dados_dict = generate_s2500_xml_from_tables(
+                draft_id=int(draft_id),
+                db=db,
                 ide_transmissor=ide_transmissor
             )
             
-            # Salvar XML gerado de volta no rascunho e atualizar status
-            form_data["xmlGerado"] = xml_gerado
-            _save_form_data(draft, form_data)
+            # Salvar XML na coluna dedicada (não mais no form_data JSON)
+            draft.xml_gerado = xml_gerado
             draft.status = "generated"
+            draft.updated_at = datetime.utcnow()
             db.commit()
             db.refresh(draft)
-            form_data = _get_form_data(draft)
         except Exception as e:
+            logging.error(f"Erro ao gerar XML S-2500: {e}", exc_info=True)
             raise HTTPException(
                 status_code=500,
                 detail=f"Erro ao gerar XML: {str(e)}"
             )
         
-        # Extrair informações para resposta
-        ide_trab = form_data.get("ideTrab", {})
-        info_processo = form_data.get("infoProcesso", {})
+        # Extrair informações para resposta (das tabelas)
+        ide_trab_db = db.query(models.S2500IdeTrab).filter(
+            models.S2500IdeTrab.draft_id == int(draft_id)
+        ).first()
+        info_proc_db = db.query(models.S2500InfoProcesso).filter(
+            models.S2500InfoProcesso.draft_id == int(draft_id)
+        ).first()
         
-        cpf_trab = ide_trab.get("cpfTrab", "")
+        cpf_trab = (ide_trab_db.cpfTrab if ide_trab_db else "") or ""
         import re
         cpf_trab = re.sub(r'\D', '', cpf_trab)
-        nr_proc_trab = info_processo.get("nrProcTrab", "")
+        nr_proc_trab = (info_proc_db.nrProcTrab if info_proc_db else "") or ""
         
-        evento_id_match = re.search(r'<evtProcTrab Id="([^"]+)">', xml_gerado)
-        evento_id = evento_id_match.group(1) if evento_id_match else "N/A"
+        evento_id = dados_dict.get("evento_id", "N/A")
         
-        logging.info(f"S2500 XML consultado: draft_id={draft_id}, cpf={cpf_trab}, user={current_user.username}")
+        logging.info(f"S2500 XML gerado via tabelas: draft_id={draft_id}, cpf={cpf_trab}, user={current_user.username}")
         
         return {
             "success": True,
@@ -3346,9 +3684,13 @@ def sign_s2500_xml(
         if not draft:
             raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
         
-        # Extrair XML do formData
-        form_data = _get_form_data(draft)
-        xml_gerado = form_data.get("xmlGerado")
+        # Extrair XML da coluna dedicada (não mais do form_data JSON)
+        xml_gerado = draft.xml_gerado
+        
+        if not xml_gerado:
+            # Fallback: tentar ler do form_data para compatibilidade
+            form_data = _get_form_data(draft)
+            xml_gerado = form_data.get("xmlGerado")
         
         if not xml_gerado:
             raise HTTPException(
@@ -3427,11 +3769,18 @@ def sign_s2500_xml(
         xml_dir = os.path.join(os.path.dirname(__file__), "Repositorio_XML", "S2500")
         os.makedirs(xml_dir, exist_ok=True)
         
-        # Gerar nome do arquivo
-        cpf_trab = (form_data.get("ideTrab", {}).get("cpfTrab") or 
-                    draft.cpf_trab or "000").replace(".", "").replace("-", "")
-        nr_proc = (form_data.get("infoProcesso", {}).get("nrProcTrab") or 
-                   draft.nr_proc_trab or "000").replace("/", "-").replace(".", "-")
+        # Gerar nome do arquivo usando dados das tabelas normalizadas
+        ide_trab_sign = db.query(models.S2500IdeTrab).filter(
+            models.S2500IdeTrab.draft_id == int(draft_id)
+        ).first()
+        info_proc_sign = db.query(models.S2500InfoProcesso).filter(
+            models.S2500InfoProcesso.draft_id == int(draft_id)
+        ).first()
+        
+        cpf_trab = (ide_trab_sign.cpfTrab if ide_trab_sign else None) or draft.cpf_trab or "000"
+        cpf_trab = cpf_trab.replace(".", "").replace("-", "")
+        nr_proc = (info_proc_sign.nrProcTrab if info_proc_sign else None) or draft.nr_proc_trab or "000"
+        nr_proc = nr_proc.replace("/", "-").replace(".", "-")
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         xml_filename = f"S2500_{cpf_trab}_{nr_proc}_{timestamp}.xml"
         xml_path = os.path.join(xml_dir, xml_filename)
@@ -3495,7 +3844,7 @@ def sign_s2500_xml(
                 os.remove(xml_path)
             raise HTTPException(status_code=400, detail=f"Erro ao assinar: {str(e)}")
         
-        # Atualizar draft no SQLite
+        # Atualizar draft no SQLite - limpar dados stale de envios anteriores
         signed_filename = os.path.basename(signed_xml_path)
         draft.status = "signed"
         draft.xml_path = f"S2500/{signed_filename}"
@@ -3504,6 +3853,16 @@ def sign_s2500_xml(
         draft.signed_by = current_user.username
         draft.certificado_usado = certificado.nome_titular
         draft.updated_at = datetime.utcnow()
+        # Limpar ocorrências e erros de envios anteriores ao re-assinar
+        draft.ocorrencias = None
+        draft.send_error = None
+        draft.error_message = None
+        draft.error_at = None
+        draft.consulta_status = None
+        draft.consulta_codigo = None
+        draft.consulta_descricao = None
+        draft.consulta_at = None
+        draft.consulta_erro = None
         db.commit()
         
         logging.info(f"S2500 XML assinado: draft_id={draft_id}, user={current_user.username}")
@@ -3628,14 +3987,22 @@ def send_s2500_esocial(
         if not os.path.exists(cert_full_path):
             raise HTTPException(status_code=404, detail=f"Certificado não encontrado: {cert_filename}. Faça upload novamente.")
         
-        # 7. Buscar dados do empregador do formData do draft
-        form_data = _get_form_data(draft)
-        ide_empregador = form_data.get("ideEmpregador", {})
+        # 7. Buscar dados do empregador das tabelas normalizadas
+        ide_empregador_db = db.query(models.S2500IdeEmpregador).filter(
+            models.S2500IdeEmpregador.draft_id == int(draft_id)
+        ).first()
         
-        tp_insc_empregador = ide_empregador.get("tpInsc", "1")
-        nr_insc_empregador = ''.join(filter(str.isdigit, ide_empregador.get("nrInsc", "")))
+        if ide_empregador_db and ide_empregador_db.nrInsc:
+            tp_insc_empregador = ide_empregador_db.tpInsc or "1"
+            nr_insc_empregador = ''.join(filter(str.isdigit, ide_empregador_db.nrInsc or ""))
+        else:
+            # Fallback: tentar formData para compatibilidade
+            form_data = _get_form_data(draft)
+            ide_empregador = form_data.get("ideEmpregador", {})
+            tp_insc_empregador = ide_empregador.get("tpInsc", "1")
+            nr_insc_empregador = ''.join(filter(str.isdigit, ide_empregador.get("nrInsc", "")))
         
-        # Se não tem no draft, buscar do banco SQLite
+        # Se ainda não tem, buscar do banco SQLite (tabela S-2501)
         if not nr_insc_empregador:
             empregador = db.query(models.IdeEmpregador).first()
             if empregador:
@@ -3686,7 +4053,7 @@ def send_s2500_esocial(
             xml_assinado_path=xml_full_path,
             cert_path=cert_full_path,
             cert_password=senha_certificado,
-            grupo='1',  # Grupo 1 para eventos não periódicos (S-2500)
+            grupo='2',  # Grupo 2 = Eventos Não Periódicos (S-2500 Processo Trabalhista)
             tp_insc_empregador=tp_insc_empregador,
             nr_insc_empregador=nr_insc_empregador,
             tp_insc_transmissor=tp_insc_transmissor,
@@ -3699,18 +4066,33 @@ def send_s2500_esocial(
         if not resultado.get('sucesso'):
             erro_msg = resultado.get('erro') or resultado.get('descricao') or 'Erro desconhecido'
             ocorrencias = resultado.get('ocorrencias')
+            ocorrencias_estruturadas = resultado.get('ocorrencias_estruturadas')
+            
             if ocorrencias:
                 erro_msg += f" - Ocorrencias: {'; '.join(ocorrencias)}"
             
-            # Atualizar draft com erro
+            # Atualizar draft com erro (salvar ocorrencias como JSON estruturado se disponível)
             draft.status = "error"
             draft.send_error = erro_msg
             draft.send_attempted_at = now
             draft.ambiente = ambiente
             draft.updated_at = datetime.utcnow()
+            
+            # Salvar ocorrencias no formato estruturado para o debug panel
+            if ocorrencias_estruturadas:
+                draft.ocorrencias = json_lib.dumps(ocorrencias_estruturadas, ensure_ascii=False)
+            elif ocorrencias:
+                draft.ocorrencias = "; ".join(ocorrencias)
+            
             db.commit()
             
-            raise HTTPException(status_code=400, detail=erro_msg)
+            # Retornar erro com dados estruturados
+            error_detail = {
+                "message": erro_msg,
+                "ocorrencias": ocorrencias_estruturadas or ocorrencias or [],
+                "codigo_resposta": resultado.get('codigo_resposta')
+            }
+            raise HTTPException(status_code=400, detail=error_detail)
         
         # 11. Sucesso - atualizar draft
         protocolo = resultado.get('protocolo')
@@ -3800,16 +4182,9 @@ def send_s2500_esocial(
             elif resultado_s5501.get('rejeitado'):
                 logging.warning(f"[S2500 ENVIO] Lote REJEITADO pelo eSocial")
                 
-                # Atualizar com rejeicao
-                ocorrencias_texto = ""
-                if resultado_s5501.get('ocorrencias'):
-                    ocorrencias_texto = "\n".join([
-                        f"Tipo {oc['tipo']} - Codigo {oc['codigo']}: {oc['descricao'][:200]}"
-                        for oc in resultado_s5501['ocorrencias']
-                    ])
-                
+                # Atualizar com rejeicao - salvar como JSON estruturado
                 draft.status = "rejected"
-                draft.ocorrencias = f"REJEITADO\n\n{ocorrencias_texto}"
+                draft.ocorrencias = json_lib.dumps(resultado_s5501.get('ocorrencias', []), ensure_ascii=False)
                 draft.updated_at = datetime.utcnow()
                 db.commit()
                 
@@ -4091,9 +4466,11 @@ async def baixar_retorno_s5501_s2500(
         if not os.path.exists(cert_path):
             raise HTTPException(status_code=404, detail=f"Certificado não encontrado: {cert_filename}")
         
-        # 6. Caminho do XML original
-        form_data = _get_form_data(draft)
-        xml_gerado = form_data.get("xmlGerado")
+        # 6. Caminho do XML original (coluna dedicada, com fallback)
+        xml_gerado = draft.xml_gerado
+        if not xml_gerado:
+            form_data = _get_form_data(draft)
+            xml_gerado = form_data.get("xmlGerado")
         if not xml_gerado:
             raise HTTPException(status_code=400, detail="Draft não possui XML gerado")
         
@@ -4104,9 +4481,19 @@ async def baixar_retorno_s5501_s2500(
             xml_temp_path = tmp.name
         
         try:
-            # 7. Buscar dados do empregador
-            tp_insc = form_data.get("ideEmpregador", {}).get("tpInsc", "1")
-            nr_insc = form_data.get("ideEmpregador", {}).get("nrInsc", "")
+            # 7. Buscar dados do empregador das tabelas normalizadas
+            ide_empregador_ret = db.query(models.S2500IdeEmpregador).filter(
+                models.S2500IdeEmpregador.draft_id == int(draft_id)
+            ).first()
+            
+            if ide_empregador_ret and ide_empregador_ret.nrInsc:
+                tp_insc = ide_empregador_ret.tpInsc or "1"
+                nr_insc = ide_empregador_ret.nrInsc or ""
+            else:
+                # Fallback: form_data
+                form_data_fb = _get_form_data(draft)
+                tp_insc = form_data_fb.get("ideEmpregador", {}).get("tpInsc", "1")
+                nr_insc = form_data_fb.get("ideEmpregador", {}).get("nrInsc", "")
             
             if not nr_insc:
                 empregador = db.query(models.IdeEmpregador).first()
@@ -4134,16 +4521,12 @@ async def baixar_retorno_s5501_s2500(
             if not resultado['sucesso']:
                 # Verificar se foi rejeitado
                 if resultado.get('rejeitado'):
-                    ocorrencias_texto = ""
-                    if resultado.get('ocorrencias'):
-                        ocorrencias_texto = "\n".join([
-                            f"Tipo {oc['tipo']} - Codigo {oc['codigo']}: {oc['descricao'][:200]}"
-                            for oc in resultado['ocorrencias']
-                        ])
+                    # Salvar ocorrencias como JSON estruturado (consistente com send route)
+                    ocorrencias_json = json_lib.dumps(resultado.get('ocorrencias', []), ensure_ascii=False)
                     
                     # Atualizar draft com rejeicao
                     draft.status = "rejected"
-                    draft.ocorrencias = ocorrencias_texto
+                    draft.ocorrencias = ocorrencias_json
                     draft.updated_at = datetime.utcnow()
                     db.commit()
                     
@@ -4442,8 +4825,13 @@ async def consultar_cpf_serpro(
             "from_cache": False
         }
     except Exception as e:
-        logging.error(f"Erro ao consultar CPF no SERPRO: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Erro SERPRO: {str(e)}")
+        error_msg = str(e)
+        logging.error(f"Erro ao consultar CPF no SERPRO: {error_msg}", exc_info=True)
+        if "inválido" in error_msg.lower() or "invalido" in error_msg.lower():
+            raise HTTPException(status_code=400, detail="CPF inválido. Verifique os dígitos e tente novamente.")
+        elif "não encontrado" in error_msg.lower():
+            raise HTTPException(status_code=404, detail="CPF não encontrado no SERPRO.")
+        raise HTTPException(status_code=500, detail=f"Erro SERPRO: {error_msg}")
 
 
 @app.get("/api/serpro/cnpj/{cnpj}")
@@ -4905,6 +5293,94 @@ async def criar_empresa_serpro(
     except Exception as e:
         logging.error(f"Erro ao criar empresa via SERPRO: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Erro ao criar empresa via SERPRO: {str(e)}")
+
+
+@app.post("/api/companies/from-serpro-cpf/{cpf}")
+async def criar_empregador_pf_serpro(
+    cpf: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.user]))
+):
+    """
+    Cria empregador Pessoa Física usando dados do SERPRO CPF.
+    Usado para empregador doméstico ou PF que é parte em processo trabalhista.
+    """
+    try:
+        from services.serpro_service import SerpoCPFService
+        import json as _json
+        
+        cpf_clean = "".join(c for c in cpf if c.isdigit())
+        if len(cpf_clean) != 11:
+            raise HTTPException(status_code=400, detail="CPF deve ter 11 dígitos")
+        
+        # Verificar se já existe
+        existing = db.query(models.IdeEmpregador).filter(
+            models.IdeEmpregador.nrinsc == cpf_clean
+        ).first()
+        
+        if existing:
+            # Atualizar com dados do SERPRO
+            try:
+                service = SerpoCPFService()
+                data = await service.query(cpf_clean)
+                existing.nome = data.get("nome", existing.nome)
+                existing.razao_social = data.get("nome", existing.razao_social)  # PF: nome = razao_social
+                db.commit()
+                return {"message": "Empregador PF atualizado com dados do SERPRO", "id": existing.id}
+            except Exception as api_err:
+                logging.warning(f"Erro ao consultar SERPRO CPF para atualização: {api_err}")
+                return {"message": "Empregador PF já cadastrado (sem atualização SERPRO)", "id": existing.id}
+        
+        # Consultar SERPRO CPF
+        service = SerpoCPFService()
+        data = await service.query(cpf_clean)
+        
+        nome = data.get("nome", "")
+        
+        # Criar empregador PF
+        new_company = models.IdeEmpregador(
+            tplnsc=2,  # CPF
+            nrinsc=cpf_clean,
+            nome=nome,
+            razao_social=nome,  # PF: razao_social = nome da pessoa
+            nome_fantasia="",   # PF não tem nome fantasia
+            codCNAE="",         # PF não tem CNAE
+            natJur="",          # PF não tem natureza jurídica
+            user_id=current_user.id
+        )
+        db.add(new_company)
+        db.commit()
+        db.refresh(new_company)
+        
+        # Salvar no cache CPF
+        try:
+            existing_cache = db.query(models.SerproCacheCPF).filter(
+                models.SerproCacheCPF.cpf == cpf_clean
+            ).first()
+            if not existing_cache:
+                new_cache = models.SerproCacheCPF(
+                    cpf=cpf_clean,
+                    data=_json.dumps(data),
+                    cached_at=datetime.utcnow(),
+                    expires_at=datetime.utcnow() + timedelta(days=90),
+                    cached_by=current_user.username
+                )
+                db.add(new_cache)
+                db.commit()
+        except Exception as cache_err:
+            logging.warning(f"Erro ao salvar cache CPF: {cache_err}")
+        
+        return {
+            "message": "Empregador PF criado com dados do SERPRO",
+            "id": new_company.id,
+            "nome": nome,
+            "data_nascimento": data.get("nascimento", "")
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao criar empregador PF via SERPRO: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao criar empregador PF: {str(e)}")
 
 
 @app.get("/api/processes")
@@ -6233,6 +6709,51 @@ async def obter_logs_scheduler_s5501():
 
 
 # ============================================================================
+# SCHEDULER DE TABELAS eSOCIAL (CBO, etc) - ATUALIZAÇÃO MENSAL
+# ============================================================================
+
+@app.get("/api/esocial/tabelas/scheduler/status")
+async def obter_status_scheduler_tabelas():
+    """
+    Retorna o status do scheduler de atualização de tabelas eSocial.
+    Verifica mensalmente se houve CBOs novos ou encerrados.
+    """
+    return status_scheduler_tabelas()
+
+
+@app.get("/api/esocial/tabelas/scheduler/logs")
+async def obter_logs_scheduler_tabelas_endpoint():
+    """
+    Retorna o histórico de verificações de tabelas eSocial.
+    Inclui detalhes de CBOs adicionados, removidos e alterados.
+    """
+    logs = obter_logs_tabelas()
+    return {
+        'sucesso': True,
+        'execucoes': logs,
+        'total_execucoes': len(logs),
+    }
+
+
+@app.post("/api/esocial/tabelas/atualizar")
+async def forcar_atualizacao_tabelas_endpoint():
+    """
+    Força uma verificação/atualização imediata das tabelas eSocial.
+    Baixa a versão mais recente da Tabela 50 (CBO) e compara com a atual.
+    Atualiza automaticamente se houver diferenças.
+    """
+    try:
+        resultado = forcar_atualizacao_tabelas()
+        return {
+            'sucesso': True,
+            'resultado': resultado,
+        }
+    except Exception as e:
+        logger.error(f"Erro ao forçar atualização de tabelas: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ============================================================================
 # SCHEDULER S-2500 - CONSULTA AUTOMÁTICA DE RETORNOS
 # ============================================================================
 
@@ -6601,7 +7122,7 @@ async def enviar_esocial(
             xml_assinado_path=xml_full_path,
             cert_path=cert_full_path,
             cert_password=senha_certificado,
-            grupo='1',  # Grupo 1 para eventos não periódicos
+            grupo='2',  # Grupo 2 = Eventos Não Periódicos (S-2501 Tributos)
             tp_insc_empregador=str(empregador.tplnsc) if empregador.tplnsc else '1',
             nr_insc_empregador=nr_insc_empregador_limpo,
             tp_insc_transmissor=tp_insc_transmissor,

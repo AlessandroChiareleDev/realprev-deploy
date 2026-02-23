@@ -12,11 +12,12 @@ const formatCPF = (cpf) => {
     return `${cleaned.slice(0, 3)}.${cleaned.slice(3, 6)}.${cleaned.slice(6, 9)}-${cleaned.slice(9)}`;
 };
 
-// Função para formatar CNPJ
-const formatCNPJ = (cnpj) => {
-    if (!cnpj) return '-';
-    const cleaned = cnpj.replace(/\D/g, '');
-    if (cleaned.length !== 14) return cnpj;
+// Função para formatar CNPJ ou CPF (detecta automaticamente pelo tamanho)
+const formatCNPJ = (value) => {
+    if (!value) return '-';
+    const cleaned = value.replace(/\D/g, '');
+    if (cleaned.length === 11) return formatCPF(cleaned);
+    if (cleaned.length !== 14) return value;
     return `${cleaned.slice(0, 2)}.${cleaned.slice(2, 5)}.${cleaned.slice(5, 8)}/${cleaned.slice(8, 12)}-${cleaned.slice(12)}`;
 };
 
@@ -127,7 +128,7 @@ const ReposWebServiceS2500 = () => {
             
             const allDrafts = response.data.drafts || response.data || [];
             const cpfs = [...new Set(allDrafts
-                .map(d => d.formData?.ideTrab?.cpfTrab || d.cpfTrab)
+                .map(d => d.cpfTrab)
                 .filter(Boolean)
             )];
             setAvailableCpfs(cpfs);
@@ -148,14 +149,14 @@ const ReposWebServiceS2500 = () => {
             const allDrafts = response.data.drafts || response.data || [];
             
             let filteredDrafts = allDrafts.filter(d => 
-                d.formData?.xmlGerado || d.status !== 'draft'
+                d.xmlContent || d.status !== 'draft'
             );
             
             const cpfToFilter = cpfFilter !== null ? cpfFilter : filterCpf;
             if (cpfToFilter) {
                 const cpfClean = cpfToFilter.replace(/\D/g, '');
                 filteredDrafts = filteredDrafts.filter(d => {
-                    const draftCpf = d.formData?.ideTrab?.cpfTrab || d.cpfTrab || '';
+                    const draftCpf = d.cpfTrab || '';
                     return draftCpf.includes(cpfClean);
                 });
             }
@@ -253,7 +254,7 @@ const ReposWebServiceS2500 = () => {
 
     // Visualizar XML
     const handleViewXml = (draft) => {
-        const xml = reconstructXml(draft.formData?.xmlGerado);
+        const xml = reconstructXml(draft.xmlContent);
         setXmlContent(xml || 'XML não disponível');
         setSelectedDraft(draft);
         setShowXmlModal(true);
@@ -261,14 +262,14 @@ const ReposWebServiceS2500 = () => {
 
     // Baixar XML
     const handleDownloadXml = (draft) => {
-        const xml = reconstructXml(draft.formData?.xmlGerado);
+        const xml = reconstructXml(draft.xmlContent);
         if (!xml) {
             alert('XML não disponível');
             return;
         }
         
-        const cpf = draft.formData?.ideTrab?.cpfTrab || 'unknown';
-        const processo = (draft.formData?.infoProcesso?.nrProcTrab || 'processo').replace(/\//g, '-');
+        const cpf = draft.cpfTrab || 'unknown';
+        const processo = (draft.nrProcTrab || 'processo').replace(/\//g, '-');
         const filename = `S2500_${cpf}_${processo}.xml`;
         
         const blob = new Blob([xml], { type: 'application/xml' });
@@ -302,8 +303,8 @@ const ReposWebServiceS2500 = () => {
             return;
         }
         
-        const cpf = draft.formData?.ideTrab?.cpfTrab || 'unknown';
-        const processo = (draft.formData?.infoProcesso?.nrProcTrab || 'processo').replace(/\//g, '-');
+        const cpf = draft.cpfTrab || 'unknown';
+        const processo = (draft.nrProcTrab || 'processo').replace(/\//g, '-');
         const filename = `S5501_${cpf}_${processo}_RETORNO.xml`;
         
         const blob = new Blob([s5501_xml], { type: 'application/xml' });
@@ -408,6 +409,27 @@ const ReposWebServiceS2500 = () => {
             const s5501Info = response.data.s5501_automatico;
             let mensagemS5501 = '';
             
+            // VERIFICAR REJEIÇÃO antes de mostrar sucesso
+            if (s5501Info?.rejeitado) {
+                // Evento foi rejeitado pelo eSocial após envio!
+                let ocorrenciasTexto = '';
+                if (s5501Info?.ocorrencias && Array.isArray(s5501Info.ocorrencias)) {
+                    ocorrenciasTexto = s5501Info.ocorrencias.map(oc => {
+                        if (typeof oc === 'object') {
+                            return `• Tipo ${oc.tipo || '?'} - Código ${oc.codigo || '?'}: ${oc.descricao || 'Sem descrição'}`;
+                        }
+                        return `• ${oc}`;
+                    }).join('\n');
+                }
+                
+                alert(`❌ Evento REJEITADO pelo eSocial!\n\nProtocolo: ${response.data.protocolo || 'N/A'}\n\nMotivo(s):\n${ocorrenciasTexto || s5501Info?.mensagem || 'Verifique o portal eSocial'}\n\n⚠️ Corrija os erros e reenvie.`);
+                
+                await loadDrafts();
+                setActionLoading(null);
+                setSendDraftId(null);
+                return; // NÃO redirecionar para S-2501
+            }
+            
             if (s5501Info?.baixado) {
                 mensagemS5501 = '\n\n✅ Retorno S-5501 baixado automaticamente!\n📋 Use os botões na coluna XML para visualizar.';
             } else if (s5501Info?.mensagem) {
@@ -420,10 +442,10 @@ const ReposWebServiceS2500 = () => {
             // Redirecionar automaticamente para S-2501 
             if (draftData) {
                 // Usar o company_id que vem do draft (ID numérico do SQLite)
-                // O company_id está na raiz do draft, não em formData
+                // O company_id está na raiz do draft (campo direto)
                 const companyId = draftData.company_id || 'default';
-                const cpfTrab = draftData.formData?.ideTrab?.cpfTrab?.replace(/\D/g, '') || '';
-                const nrProcTrab = draftData.formData?.ideProcTrab?.nrProcTrab?.replace(/\D/g, '') || '';
+                const cpfTrab = draftData.cpfTrab?.replace(/\D/g, '') || '';
+                const nrProcTrab = draftData.nrProcTrab?.replace(/\D/g, '') || '';
                 
                 // Verificar se já preencheu S-2501 anteriormente (veio da correção no Step 8)
                 const s2501JaPreenchido = sessionStorage.getItem(`s2501_preenchido_${cpfTrab}_${nrProcTrab}`);
@@ -458,10 +480,25 @@ const ReposWebServiceS2500 = () => {
             // Formatar mensagem de erro corretamente
             let errorMessage = 'Erro desconhecido';
             if (err.response?.data?.detail) {
-                if (typeof err.response.data.detail === 'object') {
-                    errorMessage = JSON.stringify(err.response.data.detail, null, 2);
+                const detail = err.response.data.detail;
+                if (typeof detail === 'object' && detail.ocorrencias) {
+                    // Erro estruturado do backend com ocorrencias SERPRO
+                    const ocorrList = detail.ocorrencias;
+                    if (Array.isArray(ocorrList) && ocorrList.length > 0) {
+                        const formattedOcorr = ocorrList.map(oc => {
+                            if (typeof oc === 'object') {
+                                return `• Tipo ${oc.tipo || '?'} - Código ${oc.codigo || '?'}: ${oc.descricao || 'Sem descrição'}`;
+                            }
+                            return `• ${oc}`;
+                        }).join('\n');
+                        errorMessage = `${detail.message || 'Erro ao enviar'}\n\nOcorrências SERPRO:\n${formattedOcorr}`;
+                    } else {
+                        errorMessage = detail.message || JSON.stringify(detail, null, 2);
+                    }
+                } else if (typeof detail === 'object') {
+                    errorMessage = JSON.stringify(detail, null, 2);
                 } else {
-                    errorMessage = err.response.data.detail;
+                    errorMessage = detail;
                 }
             } else if (err.response?.data?.message) {
                 errorMessage = err.response.data.message;
@@ -571,7 +608,6 @@ const ReposWebServiceS2500 = () => {
 
     // Extrair dados do draft (igual formato S-2501)
     const extractDraftInfo = (draft) => {
-        const formData = draft.formData || {};
         const status = draft.status || 'draft';
         const recibo = draft.nrRecArqBase || draft.recibo || '-';
         
@@ -582,17 +618,17 @@ const ReposWebServiceS2500 = () => {
         
         return {
             id: draft.id || draft._id,
-            cnpj: formData.ideEmpregador?.nrInsc || draft.cnpj || '-',
-            cpfTrab: formData.ideTrab?.cpfTrab || draft.cpfTrab || '-',
-            nmTrab: formData.ideTrab?.nmTrab || draft.nmTrab || '-',
-            nrProcTrab: formData.infoProcesso?.nrProcTrab || draft.nrProcTrab || '-',
+            cnpj: draft.cnpj || '-',
+            cpfTrab: draft.cpfTrab || '-',
+            nmTrab: draft.nmTrab || '-',
+            nrProcTrab: draft.nrProcTrab || '-',
             status: status,
             recibo: recibo,
             dtEnvio: draft.dtEnvio || draft.sent_at || draft.createdAt,
             dtRecep: draft.dtRecep || draft.dh_recepcao || draft.updatedAt,
             ocorrencias: shouldClearOcorrencias ? '-' : (draft.ocorrencias || '-'),
-            hasXml: !!(formData.xmlGerado),
-            hasS5501: !!(draft.s5501_xml), // Adicionar flag para saber se tem S-5501
+            hasXml: !!(draft.xmlContent),
+            hasS5501: !!(draft.s5501_xml),
             protocolo: draft.protocolo || null
         };
     };
@@ -654,15 +690,55 @@ const ReposWebServiceS2500 = () => {
                 else result.infos.push(item);
             });
         } else if (typeof ocorrencias === 'string') {
-            // Se for string, tentar extrair códigos de erro
-            const item = parseOcorrenciaItem(ocorrencias);
+            // Tentar parsear como JSON first (DB pode guardar como JSON string)
+            let parsed = null;
+            try {
+                parsed = JSON.parse(ocorrencias);
+            } catch (e) { /* not JSON */ }
             
-            if (ocorrencias.toLowerCase().includes('erro') || ocorrencias.toLowerCase().includes('rejeit')) {
-                result.errors.push(item);
-            } else if (ocorrencias.toLowerCase().includes('aviso') || ocorrencias.toLowerCase().includes('atenção')) {
-                result.warnings.push(item);
+            if (Array.isArray(parsed)) {
+                // Era JSON array — parsear cada item
+                parsed.forEach(oc => {
+                    const item = parseOcorrenciaItem(
+                        typeof oc === 'object' 
+                            ? `Tipo ${oc.tipo || '?'} - Codigo ${oc.codigo || '?'}: ${oc.descricao || ''}` 
+                            : oc
+                    );
+                    if (item.tipo === 'erro') result.errors.push(item);
+                    else if (item.tipo === 'aviso') result.warnings.push(item);
+                    else result.infos.push(item);
+                });
             } else {
-                result.infos.push(item);
+                // String — dividir por linhas "Tipo X - Codigo Y:" para extrair múltiplos itens
+                const tipoCodigoRegex = /Tipo\s*\d+\s*-\s*Codigo\s*\d+/gi;
+                const matches = ocorrencias.match(tipoCodigoRegex);
+                
+                if (matches && matches.length > 1) {
+                    // Múltiplos erros — dividir por padrão "Tipo X - Codigo Y:"
+                    const parts = ocorrencias.split(/(Tipo\s*\d+\s*-\s*Codigo\s*\d+:\s*)/gi).filter(p => p.trim());
+                    
+                    for (let i = 0; i < parts.length; i++) {
+                        // Recombinar prefix + content: "Tipo 1 - Codigo 401:" + " texto..."
+                        if (parts[i].match(/^Tipo\s*\d+\s*-\s*Codigo\s*\d+/i)) {
+                            const fullItem = parts[i] + (parts[i + 1] || '');
+                            i++; // skip content part
+                            const item = parseOcorrenciaItem(fullItem.trim());
+                            if (item.tipo === 'erro') result.errors.push(item);
+                            else if (item.tipo === 'aviso') result.warnings.push(item);
+                            else result.infos.push(item);
+                        }
+                    }
+                } else {
+                    // Uma única ocorrência ou formato desconhecido
+                    const item = parseOcorrenciaItem(ocorrencias);
+                    if (ocorrencias.toLowerCase().includes('erro') || ocorrencias.toLowerCase().includes('rejeit')) {
+                        result.errors.push(item);
+                    } else if (ocorrencias.toLowerCase().includes('aviso') || ocorrencias.toLowerCase().includes('atenção')) {
+                        result.warnings.push(item);
+                    } else {
+                        result.infos.push(item);
+                    }
+                }
             }
         }
 
@@ -674,14 +750,18 @@ const ReposWebServiceS2500 = () => {
         
         // Catálogo de códigos de erro conhecidos do eSocial
         const catalogoErros = {
+            '130': { desc: 'Empregador não cadastrado para o período', solucao: 'É necessário enviar o evento S-1000 (Informações do Empregador) antes de enviar S-2500. Verifique se a procuração eletrônica no e-CAC cobre "Eventos de Tabela" (grupo 1) para este CNPJ, e envie o S-1000 primeiro.' },
             '201': { desc: 'Registro já existe na base', solucao: 'Verifique se o evento já foi enviado anteriormente. Use retificação se necessário.' },
             '202': { desc: 'Dados obrigatórios não preenchidos', solucao: 'Revise o XML e preencha todos os campos obrigatórios marcados.' },
             '301': { desc: 'CPF inválido ou não encontrado', solucao: 'Verifique se o CPF está correto e se o trabalhador está cadastrado no eSocial.' },
             '302': { desc: 'CNPJ inválido', solucao: 'Verifique se o CNPJ do empregador está correto.' },
-            '401': { desc: 'Processo trabalhista não localizado', solucao: 'Confirme o número do processo no sistema judiciário.' },
-            '402': { desc: 'Data de sentença inválida', solucao: 'A data da sentença deve ser anterior à data de envio do evento.' },
+            '401': { desc: 'Conteúdo do evento inválido', solucao: 'O XML possui erros de validação. Verifique as ocorrências detalhadas abaixo. Erro comum: empregador não cadastrado (envie S-1000 primeiro) ou campos obrigatórios ausentes.' },
+            '402': { desc: 'Schema do evento inválido', solucao: 'O XML contém campos vazios ou com formato inválido. Verifique se os períodos com base de cálculo vazia foram removidos e gere o XML novamente.' },
+            '411': { desc: 'Assinante inválido / Procuração não autorizada', solucao: 'O certificado digital usado não possui procuração eletrônica no e-CAC para enviar este tipo de evento neste CNPJ. Acesse o e-CAC e configure a procuração para cobrir os grupos de eventos necessários (Tabela, Não Periódicos).' },
             '501': { desc: 'Categoria do trabalhador incompatível', solucao: 'Verifique se o código de categoria está correto para o tipo de contrato.' },
+            '555': { desc: 'ID do evento do lote não confere', solucao: 'O Id do evento no lote deve ser idêntico ao Id do evtProcTrab. Regenere o XML.' },
             '601': { desc: 'Período de apuração inconsistente', solucao: 'Os períodos informados devem ser válidos e consecutivos.' },
+            '609': { desc: 'Código inválido no Id do evento ou grupo', solucao: 'O Id do evento deve seguir formato: ID{tpInsc}{nrInsc(14)}{YYYYMMDDHHMMSS}{seq(5)}. Grupo deve ser 2 para S-2500.' },
             '701': { desc: 'Certificado digital inválido ou expirado', solucao: 'Renove ou importe um certificado digital válido.' },
             '801': { desc: 'Ambiente incorreto', solucao: 'Verifique se está enviando para o ambiente correto (produção/homologação).' },
         };
@@ -733,8 +813,8 @@ const ReposWebServiceS2500 = () => {
             // Agrupar por CPF e pegar o nome do trabalhador
             const workersMap = new Map();
             allDrafts.forEach(draft => {
-                const cpf = draft.formData?.ideTrab?.cpfTrab || draft.cpfTrab;
-                const nome = draft.formData?.ideTrab?.nmTrab || 'Trabalhador';
+                const cpf = draft.cpfTrab;
+                const nome = draft.nmTrab || 'Trabalhador';
                 if (cpf && !workersMap.has(cpf)) {
                     workersMap.set(cpf, { cpf, nome });
                 }
@@ -760,7 +840,7 @@ const ReposWebServiceS2500 = () => {
         const cpfClean = cpf.replace(/\D/g, '');
         
         const workerDrafts = draftsToUse.filter(d => {
-            const draftCpf = (d.formData?.ideTrab?.cpfTrab || d.cpfTrab || '').replace(/\D/g, '');
+            const draftCpf = (d.cpfTrab || '').replace(/\D/g, '');
             return draftCpf === cpfClean;
         });
         
@@ -799,7 +879,7 @@ const ReposWebServiceS2500 = () => {
             console.log('2️⃣ Total de drafts encontrados:', allDrafts.length);
             
             const draft = allDrafts.find(d => {
-                const draftCpf = d.formData?.ideTrab?.cpfTrab || d.cpfTrab || '';
+                const draftCpf = d.cpfTrab || '';
                 return draftCpf.replace(/\D/g, '') === cpfClean;
             });
 
@@ -812,49 +892,24 @@ const ReposWebServiceS2500 = () => {
             console.log('3️⃣ Draft encontrado:', draft._id || draft.id);
             console.log('Draft data:', draft);
 
-            // ✅ Adicionar ideResp ao formData se for Procuração Eletrônica
-            if (assinanteData.tipo === 'procuracao') {
-                console.log('📝 Procuração detectada - adicionando ideResp ao draft...');
-                
-                // Atualizar draft com ideResp
-                const updatedDraft = {
-                    ...draft,
-                    formData: {
-                        ...draft.formData,
-                        ideEmpregador: {
-                            ...draft.formData.ideEmpregador,
-                            ideResp: {
-                                tpInsc: assinanteData.tpInsc,
-                                nrInsc: assinanteData.nrInsc
-                            }
-                        }
-                    }
-                };
-                
-                // Salvar draft atualizado
-                await axios.post(
-                    'http://localhost:8001/api/s2500/draft',
-                    {
-                        company_id: draft.company_id,
-                        employee_id: draft.employee_id,
-                        formData: updatedDraft.formData,
-                        status: draft.status
-                    },
-                    { headers: { Authorization: `Bearer ${token}` } }
-                );
-                
-                console.log('✅ ideResp adicionado ao draft');
-            } else {
-                console.log('ℹ️ Titular do certificado - ideResp não necessário');
-            }
-
             // Gerar XML via endpoint com dados do assinante
+            // Se for procuração, incluir ideResp no request — o backend salva na tabela
             const requestData = {
                 ideTransmissor: {
                     tpInsc: assinanteData.tpInsc,
                     nrInsc: assinanteData.nrInsc
                 }
             };
+
+            if (assinanteData.tipo === 'procuracao') {
+                console.log('📝 Procuração detectada - incluindo ideResp no request...');
+                requestData.ideResp = {
+                    tpInsc: assinanteData.tpInsc,
+                    nrInsc: assinanteData.nrInsc
+                };
+            } else {
+                console.log('ℹ️ Titular do certificado - ideResp não necessário');
+            }
             
             console.log('4️⃣ Enviando requisição para gerar XML...');
             console.log('URL:', `http://localhost:8001/api/s2500/generate/${draft._id || draft.id}`);
@@ -870,8 +925,8 @@ const ReposWebServiceS2500 = () => {
 
             if (generateResponse.data) {
                 const data = generateResponse.data;
-                const nmTrab = draft.formData?.ideTrab?.nmTrab || '';
-                const nrProcTrab = draft.formData?.infoProcesso?.nrProcTrab || '';
+                const nmTrab = draft.nmTrab || '';
+                const nrProcTrab = draft.nrProcTrab || '';
                 
                 console.log('✅ XML gerado com sucesso!');
                 
@@ -956,7 +1011,7 @@ const ReposWebServiceS2500 = () => {
             
             // Filtrar por CPF e status enviado com recibo
             const registrosComRecibo = allDrafts.filter(d => {
-                const draftCpf = d.formData?.ideTrab?.cpfTrab || '';
+                const draftCpf = d.cpfTrab || '';
                 return draftCpf.includes(cpf) && 
                        (d.status === 'sent' || d.status === 'processed') && 
                        d.nrRecArqBase;
@@ -980,10 +1035,10 @@ const ReposWebServiceS2500 = () => {
             setS3500FormData(prev => ({
                 ...prev,
                 nr_rec_evt: ultimoRegistro.nrRecArqBase,
-                nr_proc_trab: ultimoRegistro.formData?.infoProcesso?.nrProcTrab || ''
+                nr_proc_trab: ultimoRegistro.nrProcTrab || ''
             }));
             
-            alert(`✅ Último recibo encontrado!\n\nRecibo: ${ultimoRegistro.nrRecArqBase}\nProcesso: ${ultimoRegistro.formData?.infoProcesso?.nrProcTrab || 'N/A'}`);
+            alert(`✅ Último recibo encontrado!\n\nRecibo: ${ultimoRegistro.nrRecArqBase}\nProcesso: ${ultimoRegistro.nrProcTrab || 'N/A'}`);
             
         } catch (err) {
             alert('❌ Erro ao buscar último recibo: ' + (err.response?.data?.detail || err.message));
@@ -1249,7 +1304,7 @@ const ReposWebServiceS2500 = () => {
                     }}>
                         <tr>
                             <th style={{ fontSize: '12px', padding: '10px 8px', width: '60px' }}>ID</th>
-                            <th style={{ fontSize: '12px', padding: '10px 8px', width: '130px' }}>CNPJ</th>
+                            <th style={{ fontSize: '12px', padding: '10px 8px', width: '130px' }}>CNPJ / CPF</th>
                             <th style={{ fontSize: '12px', padding: '10px 8px', width: '120px' }}>CPF</th>
                             <th style={{ fontSize: '12px', padding: '10px 8px', width: '160px' }}>Processo</th>
                             <th style={{ fontSize: '12px', padding: '10px 8px', width: '120px' }}>Recibo</th>
@@ -1720,7 +1775,7 @@ const ReposWebServiceS2500 = () => {
                             <div className="repos-modal-header-left">
                                 <div className="repos-modal-icon">📄</div>
                                 <h2 className="repos-modal-title">
-                                    XML S-2500 - {selectedDraft?.formData?.ideTrab?.nmTrab || 'Visualização'}
+                                    XML S-2500 - {selectedDraft?.nmTrab || 'Visualização'}
                                 </h2>
                             </div>
                             <button className="repos-modal-close" onClick={() => setShowXmlModal(false)}>
@@ -1978,9 +2033,9 @@ const ReposWebServiceS2500 = () => {
                                         backgroundColor: '#f9f9f9'
                                     }}>
                                         {selectedWorkerProcesses.map((draft, idx) => {
-                                            const nrProcTrab = draft.formData?.ideProc?.nrProcTrab || draft.nrProcTrab || 'N/A';
-                                            const origem = draft.formData?.ideProc?.origem || draft.origem;
-                                            const dtSentenca = draft.formData?.ideProc?.dtSentenca || draft.dtSentenca;
+                                            const nrProcTrab = draft.nrProcTrab || 'N/A';
+                                            const origem = draft.origem;
+                                            const dtSentenca = draft.dtSentenca;
                                             const status = draft.status || 'draft';
                                             const createdAt = draft.createdAt;
                                             
@@ -2467,7 +2522,7 @@ const ReposWebServiceS2500 = () => {
                                     }}>
                                         <strong>✅ Último registro encontrado:</strong><br/>
                                         Recibo: {lastRecibo.nrRecArqBase}<br/>
-                                        Trabalhador: {lastRecibo.formData?.ideTrab?.nmTrab || 'N/A'}
+                                        Trabalhador: {lastRecibo.nmTrab || 'N/A'}
                                     </div>
                                 )}
                             </div>

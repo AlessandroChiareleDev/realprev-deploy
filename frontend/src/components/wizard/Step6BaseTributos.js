@@ -232,8 +232,10 @@ export default function Step6BaseTributos() {
         perRef: m.perRef,
         baseCalculo: {
           vrBcCpMensal: '',
+          vrInss: '',
           vrBcCp13: '',
-          infoAgNocivo: null  // Não incluir por padrão - só se grauExp > 1
+          vrInss13: '',
+          infoAgNocivo: { grauExp: '1' }  // Padrão: 1 (não enseja aposentadoria especial)
         },
         infoFGTS: null,
         baseMudCateg: null,
@@ -337,8 +339,8 @@ export default function Step6BaseTributos() {
         ...p,
         baseCalculo: {
           ...p.baseCalculo,
-          // Só incluir infoAgNocivo se grauExp > 1 (ensejador de aposentadoria especial)
-          infoAgNocivo: (value === '1' || !value) ? null : { grauExp: value }
+          // Sempre incluir infoAgNocivo - grauExp=1 é obrigatório no XSD para categorias 1XX/2XX/3XX
+          infoAgNocivo: { grauExp: value || '1' }
         }
       } : p
     ));
@@ -463,7 +465,9 @@ export default function Step6BaseTributos() {
         ...p,
         baseCalculo: {
           vrBcCpMensal: '0.00',
+          vrInss: '0.00',
           vrBcCp13: '0.00',
+          vrInss13: '0.00',
           infoAgNocivo: { grauExp: p.baseCalculo?.infoAgNocivo?.grauExp || '1' }
         },
         infoFGTS: fgtsIsActive ? { vrBcFGTSProcTrab: '0.00', vrBcFGTSSefip: '0.00', vrBcFGTSDecAnt: '0.00' } : p.infoFGTS
@@ -539,9 +543,11 @@ export default function Step6BaseTributos() {
   const totals = useMemo(() => {
     return periodos.reduce((acc, p) => ({
       bcCpMensal: acc.bcCpMensal + (parseFloat(p.baseCalculo?.vrBcCpMensal) || 0),
+      inss: acc.inss + (parseFloat(p.baseCalculo?.vrInss) || 0),
       bcCp13: acc.bcCp13 + (parseFloat(p.baseCalculo?.vrBcCp13) || 0),
+      inss13: acc.inss13 + (parseFloat(p.baseCalculo?.vrInss13) || 0),
       bcFgts: acc.bcFgts + (parseFloat(p.infoFGTS?.vrBcFGTSProcTrab) || 0)
-    }), { bcCpMensal: 0, bcCp13: 0, bcFgts: 0 });
+    }), { bcCpMensal: 0, inss: 0, bcCp13: 0, inss13: 0, bcFgts: 0 });
   }, [periodos]);
 
   const formatCurrency = (value) => {
@@ -1121,8 +1127,8 @@ export default function Step6BaseTributos() {
                     </div>
                   </div>
 
-                  {/* Campos principais - Bases de Cálculo CP */}
-                  <div style={styles.grid}>
+                  {/* Campos principais - Bases de Cálculo CP + INSS */}
+                  <div style={styles.grid4}>
                     <div style={styles.formGroup}>
                       <label style={styles.label}>
                         Base de Cálculo CP (Mensal) <span style={styles.required}>*</span>
@@ -1139,6 +1145,20 @@ export default function Step6BaseTributos() {
                     </div>
                     <div style={styles.formGroup}>
                       <label style={styles.label}>
+                        INSS Salário
+                      </label>
+                      <div style={{ position: 'relative' }}>
+                        <span style={styles.currencyPrefix}>R$</span>
+                        <CurrencyInput
+                          style={styles.inputCurrency}
+                          value={currentPeriod.baseCalculo?.vrInss || ''}
+                          onChange={(val) => updatePeriodField(currentPeriodIndex, 'vrInss', val)}
+                          placeholder="0,00"
+                        />
+                      </div>
+                    </div>
+                    <div style={styles.formGroup}>
+                      <label style={styles.label}>
                         Base de Cálculo CP (13º)
                       </label>
                       <div style={{ position: 'relative' }}>
@@ -1147,6 +1167,20 @@ export default function Step6BaseTributos() {
                           style={styles.inputCurrency}
                           value={currentPeriod.baseCalculo?.vrBcCp13 || ''}
                           onChange={(val) => updatePeriodField(currentPeriodIndex, 'vrBcCp13', val)}
+                          placeholder="0,00"
+                        />
+                      </div>
+                    </div>
+                    <div style={styles.formGroup}>
+                      <label style={styles.label}>
+                        INSS 13º
+                      </label>
+                      <div style={{ position: 'relative' }}>
+                        <span style={styles.currencyPrefix}>R$</span>
+                        <CurrencyInput
+                          style={styles.inputCurrency}
+                          value={currentPeriod.baseCalculo?.vrInss13 || ''}
+                          onChange={(val) => updatePeriodField(currentPeriodIndex, 'vrInss13', val)}
                           placeholder="0,00"
                         />
                       </div>
@@ -1400,14 +1434,22 @@ export default function Step6BaseTributos() {
                   <h4 style={{ margin: '0 0 16px 0', fontSize: '14px', fontWeight: '600', color: '#2e7d32' }}>
                     📈 Resumo dos Totais ({periodos.filter(p => isMonthFilled(p.perRef)).length} de {periodos.length} períodos preenchidos)
                   </h4>
-                  <div style={styles.summaryGrid}>
+                  <div style={{ ...styles.summaryGrid, gridTemplateColumns: 'repeat(5, 1fr)' }}>
                     <div style={styles.summaryItem}>
                       <div style={styles.summaryLabel}>Total Base CP Mensal</div>
                       <div style={styles.summaryValue}>{formatCurrency(totals.bcCpMensal)}</div>
                     </div>
                     <div style={styles.summaryItem}>
+                      <div style={styles.summaryLabel}>Total INSS Salário</div>
+                      <div style={styles.summaryValue}>{formatCurrency(totals.inss)}</div>
+                    </div>
+                    <div style={styles.summaryItem}>
                       <div style={styles.summaryLabel}>Total Base CP 13º</div>
                       <div style={styles.summaryValue}>{formatCurrency(totals.bcCp13)}</div>
+                    </div>
+                    <div style={styles.summaryItem}>
+                      <div style={styles.summaryLabel}>Total INSS 13º</div>
+                      <div style={styles.summaryValue}>{formatCurrency(totals.inss13)}</div>
                     </div>
                     <div style={styles.summaryItem}>
                       <div style={styles.summaryLabel}>Total Base FGTS</div>

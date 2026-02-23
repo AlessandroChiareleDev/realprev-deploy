@@ -1263,3 +1263,163 @@ class EsocialEvent(database.Base):
     data_processamento = Column(String(100), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+# ============================================================================
+# TABELAS NORMALIZADAS S-2500 (Processo Trabalhista)
+# Estrutura espelha XSD evtProcTrab - separadas da S-2501
+# ============================================================================
+
+class S2500IdeEvento(database.Base):
+    """S-2500 > ideEvento - Identificação do evento"""
+    __tablename__ = "s2500_ide_evento"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    draft_id = Column(Integer, ForeignKey("s2500_drafts.id", ondelete="CASCADE"), nullable=False, index=True)
+    indRetif = Column(String(1))       # 1=Original, 2=Retificação
+    nrRecibo = Column(String(40))      # Obrigatório se indRetif=2
+    tpAmb = Column(String(1))          # 1=Produção, 2=Produção restrita
+    procEmi = Column(String(2))        # 1,2,3,4,22
+    verProc = Column(String(20))       # Versão processo emissão
+
+    draft = relationship("S2500Draft", backref="ide_evento_s2500")
+
+
+class S2500IdeEmpregador(database.Base):
+    """S-2500 > ideEmpregador - Identificação do empregador"""
+    __tablename__ = "s2500_ide_empregador"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    draft_id = Column(Integer, ForeignKey("s2500_drafts.id", ondelete="CASCADE"), nullable=False, index=True)
+    tpInsc = Column(String(1))         # 1=CNPJ, 2=CPF
+    nrInsc = Column(String(14))        # CNPJ/CPF
+    # ideResp (condicional)
+    ideResp_tpInsc = Column(String(1), nullable=True)
+    ideResp_nrInsc = Column(String(14), nullable=True)
+
+    draft = relationship("S2500Draft", backref="ide_empregador_s2500")
+
+
+class S2500InfoProcesso(database.Base):
+    """S-2500 > infoProcesso - Dados do processo trabalhista"""
+    __tablename__ = "s2500_info_processo"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    draft_id = Column(Integer, ForeignKey("s2500_drafts.id", ondelete="CASCADE"), nullable=False, index=True)
+    origem = Column(String(1))             # 1=Processo Judicial, 2=Demanda submetida à CCP/NINTER
+    nrProcTrab = Column(String(50), index=True)
+    obsProcTrab = Column(Text, nullable=True)
+    # infoProcJud (se origem=1)
+    dtSent = Column(String(10), nullable=True)     # Data da sentença
+    ufVara = Column(String(2), nullable=True)       # UF da Vara
+    codMunic = Column(String(7), nullable=True)     # Código do município
+    idVara = Column(String(4), nullable=True)       # Identificação da Vara
+    # infoCCP (se origem=2)
+    dtCCP = Column(String(10), nullable=True)
+    tpCCP = Column(String(1), nullable=True)
+    cnpjCCP = Column(String(14), nullable=True)
+
+    draft = relationship("S2500Draft", backref="info_processo_s2500")
+
+
+class S2500IdeTrab(database.Base):
+    """S-2500 > ideTrab - Identificação do trabalhador"""
+    __tablename__ = "s2500_ide_trab"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    draft_id = Column(Integer, ForeignKey("s2500_drafts.id", ondelete="CASCADE"), nullable=False, index=True)
+    cpfTrab = Column(String(11), nullable=False, index=True)
+    nmTrab = Column(String(200))
+    dtNascto = Column(String(10))
+
+    # Relacionamentos
+    draft = relationship("S2500Draft", backref="ide_trab_s2500")
+    contratos = relationship("S2500InfoContr", back_populates="trabalhador", cascade="all, delete-orphan")
+
+
+class S2500InfoContr(database.Base):
+    """S-2500 > ideTrab > infoContr - Informações do contrato"""
+    __tablename__ = "s2500_info_contr"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    draft_id = Column(Integer, ForeignKey("s2500_drafts.id", ondelete="CASCADE"), nullable=False, index=True)
+    ide_trab_id = Column(Integer, ForeignKey("s2500_ide_trab.id", ondelete="CASCADE"), nullable=False)
+    tpContr = Column(String(1))             # 1-7 (tipo do contrato)
+    indContr = Column(String(1))            # S/N (contrato reconhecido?)
+    indUnic = Column(String(1), nullable=True)      # S/N (indicativo de contrato único)
+    dtAdmOrig = Column(String(10), nullable=True)
+    indReint = Column(String(1), nullable=True)     # S/N
+    indCateg = Column(String(1), nullable=True)
+    indNatAtiv = Column(String(1), nullable=True)
+    indMotDeslig = Column(String(1), nullable=True)
+    matricula = Column(String(30), nullable=True)
+    codCateg = Column(String(3), nullable=True)      # Código da categoria
+    dtInicio = Column(String(10), nullable=True)
+    # infoCompl
+    codCBO = Column(String(6), nullable=True)
+    natAtividade = Column(String(1), nullable=True)
+    # infoVinc
+    tpRegTrab = Column(String(1), nullable=True)
+    tpRegPrev = Column(String(1), nullable=True)
+    dtAdm = Column(String(10), nullable=True)
+    tmpParc = Column(String(1), nullable=True)
+    # duracao
+    dur_tpContr = Column(String(1), nullable=True)
+    dur_dtTerm = Column(String(10), nullable=True)
+    dur_clauAssec = Column(String(1), nullable=True)
+    dur_objDet = Column(String(200), nullable=True)
+    # infoDeslig
+    dtDeslig = Column(String(10), nullable=True)
+    mtvDeslig = Column(String(2), nullable=True)
+    dtProjFimAPI = Column(String(10), nullable=True)
+    pensAlim = Column(String(1), nullable=True)
+    percAliment = Column(String(10), nullable=True)
+    vrAlim = Column(String(20), nullable=True)
+
+    # Relacionamentos
+    trabalhador = relationship("S2500IdeTrab", back_populates="contratos")
+    ide_estab = relationship("S2500IdeEstab", back_populates="contrato", uselist=False, cascade="all, delete-orphan")
+    periodos = relationship("S2500IdePeriodo", back_populates="contrato", cascade="all, delete-orphan")
+
+
+class S2500IdeEstab(database.Base):
+    """S-2500 > ideEstab + infoVlr - Estabelecimento e valores"""
+    __tablename__ = "s2500_ide_estab"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    info_contr_id = Column(Integer, ForeignKey("s2500_info_contr.id", ondelete="CASCADE"), nullable=False)
+    tpInsc = Column(String(1))          # 1=CNPJ, 2=CPF
+    nrInsc = Column(String(14))         # CNPJ/CPF do estabelecimento
+    # infoVlr
+    compIni = Column(String(7))         # Competência inicial (YYYY-MM)
+    compFim = Column(String(7))         # Competência final (YYYY-MM)
+    indReperc = Column(String(1))       # 1=Decisão com repercussão tributária/FGTS
+    indenSD = Column(String(1))         # S/N - indenização substitutiva seguro desemprego
+    indenAbono = Column(String(1))      # S/N - indenização substitutiva abono salarial
+    abono = Column(Text, nullable=True) # JSON array de abonos
+
+    contrato = relationship("S2500InfoContr", back_populates="ide_estab")
+
+
+class S2500IdePeriodo(database.Base):
+    """S-2500 > idePeriodo - Períodos com bases de cálculo, FGTS, etc."""
+    __tablename__ = "s2500_ide_periodo"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    draft_id = Column(Integer, ForeignKey("s2500_drafts.id", ondelete="CASCADE"), nullable=False, index=True)
+    info_contr_id = Column(Integer, ForeignKey("s2500_info_contr.id", ondelete="CASCADE"), nullable=False)
+    perRef = Column(String(7), nullable=False)   # YYYY-MM
+    # baseCalculo
+    vrBcCpMensal = Column(String(20), nullable=True)     # BC CP Mensal
+    vrInss = Column(String(20), nullable=True)            # INSS Salário
+    vrBcCp13 = Column(String(20), nullable=True)         # BC CP 13º
+    vrInss13 = Column(String(20), nullable=True)          # INSS 13º
+    infoAgNocivo = Column(String(1), nullable=True)      # Agente nocivo
+    # infoFGTS
+    vrBcFGTSProcTrab = Column(String(20), nullable=True) # BC FGTS proc trab
+    vrBcFGTSSefip = Column(String(20), nullable=True)    # BC FGTS SEFIP
+    vrBcFGTSDecAnt = Column(String(20), nullable=True)   # BC FGTS dec anterior
+    # baseMudCateg (se mudou categoria)
+    vrBcCPrev = Column(String(20), nullable=True)
+
+    contrato = relationship("S2500InfoContr", back_populates="periodos")

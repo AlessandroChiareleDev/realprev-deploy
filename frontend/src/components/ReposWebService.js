@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import '../App.css';
 import logger from '../utils/logger';
-import AssinanteSelector from './AssinanteSelector';
+// AssinanteSelector removido do S-2501 — herda automaticamente do S-2500
 
 // Função para validar CPF
 const validateCPF = (cpf) => {
@@ -119,7 +119,7 @@ const ReposWebService = () => {
     const [xmlFormData, setXmlFormData] = useState({ cpfTrab: '', processo: '' });
     const [availableWorkers, setAvailableWorkers] = useState([]);
     const [availableProcesses, setAvailableProcesses] = useState([]);
-    const [assinanteDataS2501, setAssinanteDataS2501] = useState(null);
+    // assinanteDataS2501 removido — S-2501 herda assinante do S-2500 automaticamente
     const [showS3500Modal, setShowS3500Modal] = useState(false);
     const [s3500FormData, setS3500FormData] = useState({
         tp_evento: 'S-2501',
@@ -610,11 +610,7 @@ const ReposWebService = () => {
     const handleXmlSubmit = async (e) => {
         e.preventDefault();
         
-        // Validar seleção do assinante
-        if (!assinanteDataS2501) {
-            alert('⚠️ Por favor, selecione quem assinará o evento (Titular ou Procuração).');
-            return;
-        }
+        // Assinante herdado do S-2500 — validação removida
         
         setLoading(true);
         
@@ -859,27 +855,32 @@ const ReposWebService = () => {
                 // Se não, redireciona para Step 8 do S-2500
                 const s2501JaPreenchido = sessionStorage.getItem(`s2501_preenchido_${cpfLimpo}_${processoLimpo}`);
                 
+                // Construir URL de redirecionamento para ambos os cenários
+                const companyId = latestS2500.companyId || latestS2500.company_id || 'default';
+                const employeeId = latestS2500.employeeId || latestS2500.employee_id;
+                const wizardUrl = `/wizard-s2500/company/${companyId}/employee/${employeeId}/draft/${draftId}#step8`;
+                
                 if (s2501JaPreenchido) {
-                    logger.log('✅ S-2501 já foi preenchido anteriormente. Aguardando apenas status PS/RS do S-2500.');
+                    logger.log('✅ S-2501 já foi preenchido anteriormente. Redirecionando para Step 8 do S-2500...');
                     
                     alert(
                         '⏳ S-2500 AINDA NÃO PROCESSADO COM SUCESSO\n\n' +
                         `Status atual: ${status.toUpperCase()}\n` +
                         'Status necessário: PS (Processado com Sucesso) ou RS (Retificado com Sucesso)\n\n' +
                         'O formulário S-2501 já foi preenchido anteriormente.\n' +
-                        'Aguarde o processamento do S-2500 ou verifique/corrija o evento.\n\n' +
-                        'Consulte o status no Repositório WebService S-2500.\n\n' +
-                        'Quando o status for PS ou RS, retorne aqui para gerar o XML S-2501.'
+                        'Verifique/corrija o evento S-2500 e reenvie.\n\n' +
+                        'Você será redirecionado para o Step 8 do S-2500.'
                     );
                     
                     setShowXmlModal(false);
                     setLoading(false);
+                    
+                    // REDIRECIONAR para Step 8 (antes faltava este redirect!)
+                    window.location.href = wizardUrl;
                     return;
                 }
                 
                 // Primeira vez: redirecionar para Step 8 do S-2500
-                const companyId = latestS2500.companyId || latestS2500.company_id || 'default';
-                const employeeId = latestS2500.employeeId || latestS2500.employee_id;
                 
                 logger.log('🔍 DEBUG - Dados para redirecionamento:');
                 logger.log('  companyId:', companyId);
@@ -887,8 +888,6 @@ const ReposWebService = () => {
                 logger.log('  draftId:', draftId);
                 logger.log('  latestS2500.company_id:', latestS2500.company_id);
                 logger.log('  latestS2500.employee_id:', latestS2500.employee_id);
-                
-                const wizardUrl = `/wizard-s2500/company/${companyId}/employee/${employeeId}/draft/${draftId}#step8`;
                 
                 logger.log(`🔄 Redirecionando para ${wizardUrl} (S-2500 status: ${status})...`);
                 
@@ -937,12 +936,49 @@ const ReposWebService = () => {
             
             logger.log('✅ S-2500 validado com sucesso! Prosseguindo com geração do S-2501...');
             
+            // ============================================================
+            // HERANÇA AUTOMÁTICA: Assinante herdado do S-2500
+            // Se S-2500 usou procuração → ideResp_tpInsc/nrInsc existem
+            // Se S-2500 usou titular → ideResp é null, buscar certificado
+            // ============================================================
+            let tpInscS2501, nrInscS2501;
+            
+            if (latestS2500.ideResp_tpInsc && latestS2500.ideResp_nrInsc) {
+                // Procuração Eletrônica — usar mesmos dados do S-2500
+                tpInscS2501 = latestS2500.ideResp_tpInsc;
+                nrInscS2501 = latestS2500.ideResp_nrInsc;
+                logger.log('🔑 Assinante herdado do S-2500: PROCURAÇÃO ELETRÔNICA');
+                logger.log(`   tpInsc=${tpInscS2501}, nrInsc=${nrInscS2501}`);
+            } else {
+                // Titular do Certificado — buscar certificado ativo
+                logger.log('🔑 Assinante herdado do S-2500: TITULAR DO CERTIFICADO');
+                try {
+                    const certResp = await axios.get('http://localhost:8001/api/certificado/ativo', {
+                        headers: { Authorization: `Bearer ${token}` }
+                    });
+                    if (certResp.data && certResp.data.cpf_titular) {
+                        tpInscS2501 = '2'; // CPF
+                        nrInscS2501 = certResp.data.cpf_titular.replace(/\D/g, '');
+                        logger.log(`   tpInsc=${tpInscS2501}, nrInsc=${nrInscS2501} (${certResp.data.nome_titular})`);
+                    } else {
+                        alert('⚠️ Nenhum certificado ativo encontrado. Configure um certificado antes de gerar o S-2501.');
+                        setLoading(false);
+                        return;
+                    }
+                } catch (certError) {
+                    console.error('❌ Erro ao buscar certificado:', certError);
+                    alert('⚠️ Erro ao buscar certificado ativo. Verifique se há um certificado configurado.');
+                    setLoading(false);
+                    return;
+                }
+            }
+            
             // Continuar com geração normal do S-2501
             const formDataToSend = new FormData();
             formDataToSend.append('cpf_trab', cpfLimpo);
             formDataToSend.append('processo', processoComTipo); // Usar processo COM formatação (sem "Tipo: X")
-            formDataToSend.append('tpInsc', assinanteDataS2501.tpInsc);
-            formDataToSend.append('nrInsc', assinanteDataS2501.nrInsc);
+            formDataToSend.append('tpInsc', tpInscS2501);
+            formDataToSend.append('nrInsc', nrInscS2501);
 
             const response = await axios.post('http://localhost:8001/api/esocial/s2501/generate', formDataToSend, {
                 headers: { 
@@ -2346,11 +2382,22 @@ const ReposWebService = () => {
                                 Selecione o trabalhador (CPF) para carregar automaticamente seus processos.
                             </p>
                             <form onSubmit={handleXmlSubmit}>
-                            {/* AssinanteSelector - quem assina o evento */}
-                            <AssinanteSelector 
-                                onChange={setAssinanteDataS2501}
-                                value={assinanteDataS2501}
-                            />
+                            {/* Info: Assinante herdado do S-2500 */}
+                            <div style={{
+                                backgroundColor: '#E8F5E9',
+                                padding: '12px 16px',
+                                borderRadius: '8px',
+                                marginBottom: '16px',
+                                border: '1px solid #A5D6A7',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '10px'
+                            }}>
+                                <span style={{ fontSize: '18px' }}>🔑</span>
+                                <div style={{ fontSize: '13px', color: '#2E7D32' }}>
+                                    <strong>Assinante do XML</strong> — herdado automaticamente do S-2500 já enviado.
+                                </div>
+                            </div>
                             
                             {/* Campo de busca de CPF com autocomplete */}
                             <div style={{ marginBottom: '15px', position: 'relative' }}>

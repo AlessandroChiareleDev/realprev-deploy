@@ -52,12 +52,7 @@ export default function Employees() {
     data_nascimento: ''
   });
 
-  // Modal de rascunhos S-2500/S-2501
-  const [showDraftsModal, setShowDraftsModal] = useState(false);
-  const [draftsModalType, setDraftsModalType] = useState('');
-  const [drafts, setDrafts] = useState([]);
-  const [loadingDrafts, setLoadingDrafts] = useState(false);
-  const [selectedEmployeeForDraft, setSelectedEmployeeForDraft] = useState(null);
+
 
   const getHeaders = () => {
     const token = localStorage.getItem('access_token');
@@ -257,28 +252,7 @@ export default function Employees() {
     }
   };
 
-  const loadDraftsForEmployee = async (emp, type) => {
-    setLoadingDrafts(true);
-    setSelectedEmployeeForDraft(emp);
-    setDraftsModalType(type);
-    setShowDraftsModal(true);
-    
-    try {
-      const resp = await axios.get(`${API_URL}/api/s2500/drafts`, { 
-        headers: getHeaders(),
-        params: { 
-          company_id: selectedCompany.id,
-          employee_id: emp.id
-        }
-      });
-      setDrafts(resp.data.drafts || []);
-    } catch (err) {
-      console.error('Erro ao carregar rascunhos:', err);
-      setDrafts([]);
-    } finally {
-      setLoadingDrafts(false);
-    }
-  };
+
 
   const handleStartS2500 = async (emp) => {
     try {
@@ -304,29 +278,7 @@ export default function Employees() {
     }
   };
 
-  const handleStartS2501 = (emp) => {
-    loadDraftsForEmployee(emp, 's2501');
-  };
 
-  const handleCreateNewDraft = () => {
-    setShowDraftsModal(false);
-    navigate(`/wizard-s2500/company/${selectedCompany.id}/employee/${selectedEmployeeForDraft.id}`);
-  };
-
-  const handleOpenDraft = (draft) => {
-    setShowDraftsModal(false);
-    if (draftsModalType === 's2500') {
-      navigate(`/wizard-s2500/company/${selectedCompany.id}/employee/${selectedEmployeeForDraft.id}/draft/${draft.id}`);
-    } else {
-      navigate(`/s2501/company/${selectedCompany.id}/employee/${selectedEmployeeForDraft.id}/from-s2500/${draft.id}`);
-    }
-  };
-
-  const closeDraftsModal = () => {
-    setShowDraftsModal(false);
-    setDrafts([]);
-    setSelectedEmployeeForDraft(null);
-  };
 
   // ============== RENDER: COMPANY SELECTION ==============
   if (!selectedCompany) {
@@ -501,9 +453,7 @@ export default function Employees() {
                           <button className="emp-btn emp-btn-primary emp-btn-sm" onClick={() => handleStartS2500(emp)}>
                             📝 S-2500
                           </button>
-                          <button className="emp-btn emp-btn-info emp-btn-sm" onClick={() => handleStartS2501(emp)}>
-                            📋 S-2501
-                          </button>
+
                         </div>
                       </td>
                       <td>
@@ -644,104 +594,7 @@ export default function Employees() {
         </div>
       )}
 
-      {/* Modal de Rascunhos S-2500/S-2501 */}
-      {showDraftsModal && selectedEmployeeForDraft && (
-        <div className="emp-modal-overlay">
-          <div className="emp-modal wide">
-            <div className="emp-modal-header">
-              <div className="emp-modal-icon">
-                {draftsModalType === 's2500' ? '📝' : '📋'}
-              </div>
-              <div>
-                <h2 className="emp-modal-title">
-                  {draftsModalType === 's2500' ? 'Processos S-2500' : 'Converter para S-2501'}
-                </h2>
-                <p className="emp-modal-subtitle">
-                  Funcionário: <strong>{selectedEmployeeForDraft.nome}</strong> ({formatCPF(selectedEmployeeForDraft.cpf)})
-                </p>
-              </div>
-            </div>
 
-            <div className="emp-modal-body">
-              {loadingDrafts ? (
-                <div className="emp-loading">
-                  <div className="emp-loading-spinner">⏳</div>
-                  <p>Carregando...</p>
-                </div>
-              ) : (
-                <>
-                  {drafts.length > 0 ? (
-                    <div className="employees-table-container">
-                      <table className="employees-table">
-                        <thead>
-                          <tr>
-                            <th>Nº Processo</th>
-                            <th>Status</th>
-                            <th>Períodos</th>
-                            <th>Data</th>
-                            <th>Ação</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {drafts.map(draft => (
-                            <tr key={draft.id}>
-                              <td>
-                                <span className="emp-cpf">{draft.nrProcTrab || '-'}</span>
-                              </td>
-                              <td>
-                                <span className={`emp-caepf-badge ${draft.status === 'completed' ? 'sim' : 'nc'}`}>
-                                  {draft.status === 'completed' ? '✅ Completo' : '📝 Rascunho'}
-                                </span>
-                              </td>
-                              <td>{draft.periodos || 0}</td>
-                              <td style={{ fontSize: '12px' }}>
-                                {draft.createdAt ? new Date(draft.createdAt).toLocaleDateString('pt-BR') : '-'}
-                              </td>
-                              <td>
-                                <button 
-                                  className={`emp-btn ${draftsModalType === 's2501' ? 'emp-btn-info' : 'emp-btn-primary'} emp-btn-sm`}
-                                  onClick={() => handleOpenDraft(draft)}
-                                >
-                                  {draftsModalType === 's2500' ? '📂 Abrir' : '🔄 Converter'}
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : (
-                    <div className="emp-empty-state">
-                      <div className="emp-empty-state-icon">📭</div>
-                      <p className="emp-empty-state-text">
-                        {draftsModalType === 's2500' 
-                          ? 'Nenhum processo S-2500 encontrado para este funcionário.'
-                          : 'Nenhum processo S-2500 completo para converter em S-2501.'}
-                      </p>
-                      {draftsModalType === 's2501' && (
-                        <p style={{ fontSize: '12px', color: '#888' }}>
-                          Complete primeiro um processo S-2500 para poder gerar o S-2501.
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-
-            <div className="emp-modal-footer">
-              {draftsModalType === 's2500' && (
-                <button className="emp-btn emp-btn-success" onClick={handleCreateNewDraft}>
-                  + Novo Processo S-2500
-                </button>
-              )}
-              <button className="emp-btn emp-btn-secondary" onClick={closeDraftsModal}>
-                Fechar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

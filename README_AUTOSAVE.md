@@ -176,7 +176,7 @@ docs/
 
 | Operação | Tempo Esperado |
 |----------|----------------|
-| Auto-save (MongoDB) | 50-200ms |
+| Auto-save (SQLite) | 10-50ms |
 | Busca por CPF | 10-50ms |
 | Renderizar modal | 5-10ms |
 | Carregar draft | 1-5ms |
@@ -212,7 +212,7 @@ docs/
 <details>
 <summary><b>O auto-save interfere na performance?</b></summary>
 
-Não. O salvamento é assíncrono e só acontece se houver mudanças. O MongoDB é otimizado para escritas rápidas (~50-200ms).
+Não. O salvamento é assíncrono e só acontece se houver mudanças. O SQLite com WAL mode é otimizado para escritas rápidas (~10-50ms).
 </details>
 
 <details>
@@ -233,7 +233,7 @@ useAutoSave(formData, companyId, employeeId, 0); // desabilitado
 <details>
 <summary><b>Funciona offline?</b></summary>
 
-Não no momento. Requer conexão com MongoDB. Para suporte offline, adicione fallback ao localStorage.
+Sim. O SQLite é um banco de dados local (arquivo s2501.db), não requer conexão de rede.
 </details>
 
 ➡️ **Mais perguntas**: [docs/README_DRAFT_AUTOSAVE.md#faq](docs/README_DRAFT_AUTOSAVE.md#faq)
@@ -242,9 +242,9 @@ Não no momento. Requer conexão com MongoDB. Para suporte offline, adicione fal
 
 ## 🛠️ Tecnologias
 
-- **Frontend**: React 18, Hooks customizados, Axios
-- **Backend**: FastAPI, Python 3.9+
-- **Database**: MongoDB (coleção `s2500_drafts`)
+- **Frontend**: React 19, Hooks customizados, Axios
+- **Backend**: FastAPI, Python 3.13
+- **Database**: SQLite + SQLAlchemy (tabela `s2500_drafts`)
 - **Autenticação**: JWT
 
 ---

@@ -56,7 +56,7 @@
 - [ ] Chaves de API removidas
 - [ ] Certificados digitais removidos (.pfx, .pem)
 - [ ] Dados de teste com CPF/CNPJ fictícios
-- [ ] Credenciais do MongoDB removidas
+- [ ] Credenciais de banco de dados/API removidas
 
 ### Verificação Final do Código
 

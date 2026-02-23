@@ -28,6 +28,20 @@ const formatCNPJ = (value) => {
     .replace(/(\d{4})(\d)/, '$1-$2');
 };
 
+// Formatação de CPF
+const formatCPF = (value) => {
+  const digits = (value || '').replace(/\D/g, '').slice(0, 11);
+  return digits
+    .replace(/^(\d{3})(\d)/, '$1.$2')
+    .replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3')
+    .replace(/\.(\d{3})(\d)/, '.$1-$2');
+};
+
+// Formata CNPJ ou CPF conforme tipo
+const formatInscricao = (value, tpInsc) => {
+  return tpInsc === 2 ? formatCPF(value) : formatCNPJ(value);
+};
+
 const unformatCNPJ = (value) => (value || '').replace(/\D/g, '');
 
 export default function Companies() {
@@ -53,6 +67,7 @@ export default function Companies() {
   
   // Form state
   const [formData, setFormData] = useState({
+    tp_insc: 1, // 1=CNPJ (PJ), 2=CPF (PF)
     cnpj: '', nome: '', razao_social: '', nome_fantasia: '', cod_cnae: '', nat_jur: '',
     ind_coop: '', ind_constr: '', logradouro: '', numero: '', complemento: '',
     bairro: '', cidade: '', uf: '', cep: '', telefone: '', email: ''
@@ -91,7 +106,7 @@ export default function Companies() {
 
   const resetForm = () => {
     setFormData({
-      cnpj: '', nome: '', razao_social: '', nome_fantasia: '', cod_cnae: '', nat_jur: '',
+      tp_insc: 1, cnpj: '', nome: '', razao_social: '', nome_fantasia: '', cod_cnae: '', nat_jur: '',
       ind_coop: '', ind_constr: '', logradouro: '', numero: '', complemento: '',
       bairro: '', cidade: '', uf: '', cep: '', telefone: '', email: ''
     });
@@ -103,15 +118,29 @@ export default function Companies() {
   const handleInputChange = (e) => {
     const { name, value } = e.target;
     if (name === 'cnpj') {
-      setFormData(prev => ({ ...prev, [name]: formatCNPJ(value) }));
+      if (formData.tp_insc === 2) {
+        setFormData(prev => ({ ...prev, [name]: formatCPF(value) }));
+      } else {
+        setFormData(prev => ({ ...prev, [name]: formatCNPJ(value) }));
+      }
+    } else if (name === 'tp_insc') {
+      // Ao trocar tipo, limpar campo de inscrição e dados SERPRO
+      setFormData(prev => ({ ...prev, tp_insc: parseInt(value), cnpj: '' }));
+      setSimplesData(null);
     } else {
       setFormData(prev => ({ ...prev, [name]: value }));
     }
   };
 
   const consultarSerpro = async () => {
-    const cnpj = unformatCNPJ(formData.cnpj);
-    if (cnpj.length !== 14) {
+    const digits = unformatCNPJ(formData.cnpj);
+    const isPF = formData.tp_insc === 2;
+    
+    if (isPF && digits.length !== 11) {
+      showToast('CPF deve ter 11 dígitos', 'error');
+      return;
+    }
+    if (!isPF && digits.length !== 14) {
       showToast('CNPJ deve ter 14 dígitos', 'error');
       return;
     }
@@ -120,41 +149,56 @@ export default function Companies() {
     setSimplesData(null);
     
     try {
-      // Consultar dados básicos do CNPJ
-      const resp = await axios.get(`${API_URL}/api/serpro/cnpj/${cnpj}`, { headers: getHeaders() });
-      const data = resp.data;
-      const nomeEmpresa = data.nome_fantasia || data.razao_social || '';
-      
-      setFormData(prev => ({
-        ...prev,
-        nome: nomeEmpresa || prev.nome,
-        razao_social: data.razao_social || prev.razao_social,
-        nome_fantasia: data.nome_fantasia || prev.nome_fantasia,
-        cod_cnae: data.cod_cnae || prev.cod_cnae,
-        nat_jur: data.nat_jur || prev.nat_jur,
-        logradouro: data.logradouro || prev.logradouro,
-        numero: data.numero || prev.numero,
-        complemento: data.complemento || prev.complemento,
-        bairro: data.bairro || prev.bairro,
-        cidade: data.cidade || prev.cidade,
-        uf: data.uf || prev.uf,
-        cep: data.cep || prev.cep
-      }));
-      
-      showToast(data.from_cache ? 'Dados carregados do cache SERPRO' : 'Dados obtidos do SERPRO!');
-      
-      // Consultar Simples Nacional em paralelo
-      try {
-        setSimplesLoading(true);
-        const simplesResp = await axios.get(`${API_URL}/api/serpro/simples/${cnpj}`, { headers: getHeaders() });
-        setSimplesData(simplesResp.data);
-      } catch (simplesErr) {
-        console.warn('Erro ao consultar Simples Nacional:', simplesErr);
-        // Não bloqueia o fluxo principal
-      } finally {
-        setSimplesLoading(false);
+      if (isPF) {
+        // Consultar CPF no SERPRO
+        const resp = await axios.get(`${API_URL}/api/serpro/cpf/${digits}`, { headers: getHeaders() });
+        const data = resp.data;
+        
+        setFormData(prev => ({
+          ...prev,
+          nome: data.nome || prev.nome,
+          razao_social: data.nome || prev.razao_social,  // PF: razão social = nome
+          nome_fantasia: '',  // PF não tem nome fantasia
+          cod_cnae: '',
+          nat_jur: ''
+        }));
+        
+        showToast(data.from_cache ? 'Dados carregados do cache SERPRO (CPF)' : `CPF consultado! Nome: ${data.nome}`);
+      } else {
+        // Consultar CNPJ no SERPRO (fluxo existente)
+        const resp = await axios.get(`${API_URL}/api/serpro/cnpj/${digits}`, { headers: getHeaders() });
+        const data = resp.data;
+        const nomeEmpresa = data.nome_fantasia || data.razao_social || '';
+        
+        setFormData(prev => ({
+          ...prev,
+          nome: nomeEmpresa || prev.nome,
+          razao_social: data.razao_social || prev.razao_social,
+          nome_fantasia: data.nome_fantasia || prev.nome_fantasia,
+          cod_cnae: data.cod_cnae || prev.cod_cnae,
+          nat_jur: data.nat_jur || prev.nat_jur,
+          logradouro: data.logradouro || prev.logradouro,
+          numero: data.numero || prev.numero,
+          complemento: data.complemento || prev.complemento,
+          bairro: data.bairro || prev.bairro,
+          cidade: data.cidade || prev.cidade,
+          uf: data.uf || prev.uf,
+          cep: data.cep || prev.cep
+        }));
+        
+        showToast(data.from_cache ? 'Dados carregados do cache SERPRO' : 'Dados obtidos do SERPRO!');
+        
+        // Consultar Simples Nacional em paralelo
+        try {
+          setSimplesLoading(true);
+          const simplesResp = await axios.get(`${API_URL}/api/serpro/simples/${digits}`, { headers: getHeaders() });
+          setSimplesData(simplesResp.data);
+        } catch (simplesErr) {
+          console.warn('Erro ao consultar Simples Nacional:', simplesErr);
+        } finally {
+          setSimplesLoading(false);
+        }
       }
-      
     } catch (err) {
       showToast(err?.response?.data?.detail || 'Erro ao consultar SERPRO', 'error');
     } finally {
@@ -164,16 +208,19 @@ export default function Companies() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const isPF = formData.tp_insc === 2;
     const payload = {
       ...formData,
+      tp_insc: formData.tp_insc,
       cnpj: unformatCNPJ(formData.cnpj),
-      ind_coop: formData.ind_coop ? parseInt(formData.ind_coop) : null,
-      ind_constr: formData.ind_constr ? parseInt(formData.ind_constr) : null,
-      // Incluir dados do Simples Nacional se foram consultados
-      optante_simples: simplesData?.optante_simples ?? null,
-      optante_mei: simplesData?.optante_mei ?? null,
-      data_opcao_simples: simplesData?.data_opcao_simples ?? null,
-      data_opcao_mei: simplesData?.data_opcao_mei ?? null
+      nrinsc: unformatCNPJ(formData.cnpj),
+      ind_coop: !isPF && formData.ind_coop ? parseInt(formData.ind_coop) : null,
+      ind_constr: !isPF && formData.ind_constr ? parseInt(formData.ind_constr) : null,
+      // Incluir dados do Simples Nacional se foram consultados (só PJ)
+      optante_simples: !isPF ? (simplesData?.optante_simples ?? null) : null,
+      optante_mei: !isPF ? (simplesData?.optante_mei ?? null) : null,
+      data_opcao_simples: !isPF ? (simplesData?.data_opcao_simples ?? null) : null,
+      data_opcao_mei: !isPF ? (simplesData?.data_opcao_mei ?? null) : null
     };
     
     try {
@@ -192,9 +239,11 @@ export default function Companies() {
   };
 
   const handleEdit = (company) => {
+    const tpInsc = company.tp_insc || 1;
     setEditingCompany(company);
     setFormData({
-      cnpj: formatCNPJ(company.cnpj),
+      tp_insc: tpInsc,
+      cnpj: tpInsc === 2 ? formatCPF(company.cnpj) : formatCNPJ(company.cnpj),
       nome: company.nome || '',
       razao_social: company.razao_social || '',
       nome_fantasia: company.nome_fantasia || '',
@@ -239,16 +288,26 @@ export default function Companies() {
   };
 
   const criarViaSerpro = async () => {
-    const cnpj = unformatCNPJ(formData.cnpj);
-    if (cnpj.length !== 14) {
+    const digits = unformatCNPJ(formData.cnpj);
+    const isPF = formData.tp_insc === 2;
+    
+    if (isPF && digits.length !== 11) {
+      showToast('CPF deve ter 11 dígitos', 'error');
+      return;
+    }
+    if (!isPF && digits.length !== 14) {
       showToast('CNPJ deve ter 14 dígitos', 'error');
       return;
     }
     
     setSerproLoading(true);
     try {
-      await axios.post(`${API_URL}/api/companies/from-serpro/${cnpj}`, {}, { headers: getHeaders() });
-      showToast('Empresa criada via SERPRO!');
+      const endpoint = isPF 
+        ? `${API_URL}/api/companies/from-serpro-cpf/${digits}`
+        : `${API_URL}/api/companies/from-serpro/${digits}`;
+      
+      await axios.post(endpoint, {}, { headers: getHeaders() });
+      showToast(isPF ? 'Empregador PF criado via SERPRO!' : 'Empresa criada via SERPRO!');
       resetForm();
       loadCompanies();
     } catch (err) {
@@ -274,13 +333,13 @@ export default function Companies() {
           <div className="companies-header-left">
             <div className="companies-icon">🏢</div>
             <div>
-              <h1 className="companies-title">Empresas</h1>
-              <p className="companies-subtitle">Gerencie o cadastro de empresas do sistema</p>
+              <h1 className="companies-title">Empregadores</h1>
+              <p className="companies-subtitle">Gerencie o cadastro de empregadores (PJ e PF)</p>
             </div>
           </div>
           <button className="btn-new-company" onClick={() => { resetForm(); setShowForm(true); }}>
             {Icons.plus}
-            Nova Empresa
+            Novo Empregador
           </button>
         </div>
       </div>
@@ -299,7 +358,7 @@ export default function Companies() {
             <div className="stat-icon total">📊</div>
             <div className="stat-info">
               <h3>{totalItems}</h3>
-              <p>Total de Empresas</p>
+              <p>Total de Empregadores</p>
             </div>
           </div>
           <div className="stat-card">
@@ -324,7 +383,7 @@ export default function Companies() {
             {Icons.search}
             <input
               className="search-input"
-              placeholder="Buscar por CNPJ, Razão Social ou Nome Fantasia..."
+              placeholder="Buscar por CNPJ, CPF, Razão Social ou Nome..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && loadCompanies()}
@@ -339,7 +398,7 @@ export default function Companies() {
         {/* Table */}
         <div className="companies-table-card">
           <div className="table-header">
-            <h2>{Icons.building} Lista de Empresas <span className="table-header-badge">{companies.length} registros</span></h2>
+            <h2>{Icons.building} Lista de Empregadores <span className="table-header-badge">{companies.length} registros</span></h2>
           </div>
 
           {loading ? (
@@ -350,16 +409,17 @@ export default function Companies() {
           ) : companies.length === 0 ? (
             <div className="empty-state">
               <div className="empty-icon">📭</div>
-              <h3>Nenhuma empresa encontrada</h3>
-              <p>Clique em "Nova Empresa" para adicionar</p>
+              <h3>Nenhum empregador encontrado</h3>
+              <p>Clique em "Novo Empregador" para adicionar</p>
             </div>
           ) : (
             <>
               <table className="companies-table">
                 <thead>
                   <tr>
-                    <th>Empresa</th>
-                    <th>CNPJ</th>
+                    <th>Empregador</th>
+                    <th>CNPJ/CPF</th>
+                    <th>Tipo</th>
                     <th>CNAE</th>
                     <th>Localização</th>
                     <th>Simples Nacional</th>
@@ -382,7 +442,12 @@ export default function Companies() {
                         </div>
                       </td>
                       <td>
-                        <span className="cnpj-cell">{formatCNPJ(company.cnpj)}</span>
+                        <span className="cnpj-cell">{company.tp_insc === 2 ? formatCPF(company.cnpj) : formatCNPJ(company.cnpj)}</span>
+                      </td>
+                      <td>
+                        <span className={`status-badge ${company.tp_insc === 2 ? 'type-pf' : 'type-pj'}`}>
+                          {company.tp_insc === 2 ? '👤 PF' : '🏢 PJ'}
+                        </span>
                       </td>
                       <td>{company.cod_cnae || '—'}</td>
                       <td>{company.cidade ? `${company.cidade}/${company.uf}` : '—'}</td>
@@ -461,7 +526,7 @@ export default function Companies() {
             <div className="modal-header">
               <h2>
                 {Icons.building}
-                {editingCompany ? 'Editar Empresa' : 'Nova Empresa'}
+                {editingCompany ? 'Editar Empregador' : 'Novo Empregador'}
               </h2>
               <button className="modal-close" onClick={resetForm}>
                 {Icons.close}
@@ -470,31 +535,64 @@ export default function Companies() {
 
             <form onSubmit={handleSubmit}>
               <div className="modal-body">
-                {/* CNPJ + SERPRO */}
+                {/* Tipo de Empregador (PJ/PF) */}
+                {!editingCompany && (
+                  <div className="form-section">
+                    <div className="form-section-title">📋 Tipo de Empregador</div>
+                    <div style={{ display: 'flex', gap: '12px', marginTop: '8px' }}>
+                      <label style={{
+                        display: 'flex', alignItems: 'center', gap: '8px', padding: '12px 20px',
+                        borderRadius: '8px', cursor: 'pointer', fontWeight: '600', fontSize: '14px',
+                        border: formData.tp_insc === 1 ? '2px solid #3b82f6' : '2px solid #e5e7eb',
+                        backgroundColor: formData.tp_insc === 1 ? '#eff6ff' : '#fff',
+                        color: formData.tp_insc === 1 ? '#1d4ed8' : '#6b7280',
+                        transition: 'all 0.2s'
+                      }}>
+                        <input type="radio" name="tp_insc" value="1" checked={formData.tp_insc === 1}
+                          onChange={handleInputChange} style={{ display: 'none' }} />
+                        🏢 Pessoa Jurídica (CNPJ)
+                      </label>
+                      <label style={{
+                        display: 'flex', alignItems: 'center', gap: '8px', padding: '12px 20px',
+                        borderRadius: '8px', cursor: 'pointer', fontWeight: '600', fontSize: '14px',
+                        border: formData.tp_insc === 2 ? '2px solid #8b5cf6' : '2px solid #e5e7eb',
+                        backgroundColor: formData.tp_insc === 2 ? '#f5f3ff' : '#fff',
+                        color: formData.tp_insc === 2 ? '#6d28d9' : '#6b7280',
+                        transition: 'all 0.2s'
+                      }}>
+                        <input type="radio" name="tp_insc" value="2" checked={formData.tp_insc === 2}
+                          onChange={handleInputChange} style={{ display: 'none' }} />
+                        👤 Pessoa Física (CPF)
+                      </label>
+                    </div>
+                  </div>
+                )}
+
+                {/* CNPJ/CPF + SERPRO */}
                 <div className="form-section">
                   <div className="form-section-title">
-                    {Icons.api} Dados do CNPJ
+                    {Icons.api} {formData.tp_insc === 2 ? 'Dados do CPF' : 'Dados do CNPJ'}
                   </div>
                   <div className="serpro-row">
                     <div className="form-group">
-                      <label className="form-label">CNPJ *</label>
+                      <label className="form-label">{formData.tp_insc === 2 ? 'CPF *' : 'CNPJ *'}</label>
                       <input
                         className="form-input"
                         name="cnpj"
                         value={formData.cnpj}
                         onChange={handleInputChange}
-                        placeholder="00.000.000/0000-00"
+                        placeholder={formData.tp_insc === 2 ? '000.000.000-00' : '00.000.000/0000-00'}
                         disabled={!!editingCompany}
                         required
                       />
                     </div>
                     {!editingCompany && (
                       <>
-                        <button type="button" className="btn-serpro" onClick={consultarSerpro} disabled={serproLoading}>
-                          {serproLoading ? '...' : '🔍 Consultar SERPRO'}
+                        <button type="button" className={`btn-serpro ${formData.tp_insc === 2 ? 'btn-serpro-cpf' : ''}`} onClick={consultarSerpro} disabled={serproLoading}>
+                          {serproLoading ? '...' : formData.tp_insc === 2 ? '🔍 Consultar SERPRO CPF' : '🔍 Consultar SERPRO'}
                         </button>
-                        <button type="button" className="btn-serpro btn-serpro-create" onClick={criarViaSerpro} disabled={serproLoading}>
-                          {serproLoading ? '...' : '⚡ Criar via SERPRO'}
+                        <button type="button" className={`btn-serpro btn-serpro-create ${formData.tp_insc === 2 ? 'btn-serpro-create-cpf' : ''}`} onClick={criarViaSerpro} disabled={serproLoading}>
+                          {serproLoading ? '...' : formData.tp_insc === 2 ? '⚡ Criar via SERPRO' : '⚡ Criar via SERPRO'}
                         </button>
                       </>
                     )}
@@ -561,48 +659,52 @@ export default function Companies() {
                   )}
                 </div>
 
-                {/* Dados da Empresa */}
+                {/* Dados do Empregador */}
                 <div className="form-section">
-                  <div className="form-section-title">🏢 Dados da Empresa</div>
+                  <div className="form-section-title">{formData.tp_insc === 2 ? '👤 Dados da Pessoa Física' : '🏢 Dados da Empresa'}</div>
                   <div className="form-grid">
                     <div className="form-group full-width">
-                      <label className="form-label">Nome da Empresa *</label>
-                      <input className="form-input" name="nome" value={formData.nome} onChange={handleInputChange} placeholder="Nome para exibição" required />
+                      <label className="form-label">{formData.tp_insc === 2 ? 'Nome Completo *' : 'Nome da Empresa *'}</label>
+                      <input className="form-input" name="nome" value={formData.nome} onChange={handleInputChange} placeholder={formData.tp_insc === 2 ? 'Nome completo da pessoa física' : 'Nome para exibição'} required />
                     </div>
-                    <div className="form-group">
-                      <label className="form-label">Razão Social</label>
-                      <input className="form-input" name="razao_social" value={formData.razao_social} onChange={handleInputChange} />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Nome Fantasia</label>
-                      <input className="form-input" name="nome_fantasia" value={formData.nome_fantasia} onChange={handleInputChange} />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">CNAE</label>
-                      <input className="form-input" name="cod_cnae" value={formData.cod_cnae} onChange={handleInputChange} maxLength={7} />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Natureza Jurídica</label>
-                      <input className="form-input" name="nat_jur" value={formData.nat_jur} onChange={handleInputChange} maxLength={4} />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Ind. Cooperativa</label>
-                      <select className="form-select" name="ind_coop" value={formData.ind_coop} onChange={handleInputChange}>
-                        <option value="">Selecione...</option>
-                        <option value="0">0 - Não é cooperativa</option>
-                        <option value="1">1 - Cooperativa central</option>
-                        <option value="2">2 - Cooperativa singular</option>
-                        <option value="3">3 - Cooperativa de produção</option>
-                      </select>
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Ind. Construtora</label>
-                      <select className="form-select" name="ind_constr" value={formData.ind_constr} onChange={handleInputChange}>
-                        <option value="">Selecione...</option>
-                        <option value="0">0 - Não é construtora</option>
-                        <option value="1">1 - Empresa construtora</option>
-                      </select>
-                    </div>
+                    {formData.tp_insc === 1 && (
+                      <>
+                        <div className="form-group">
+                          <label className="form-label">Razão Social</label>
+                          <input className="form-input" name="razao_social" value={formData.razao_social} onChange={handleInputChange} />
+                        </div>
+                        <div className="form-group">
+                          <label className="form-label">Nome Fantasia</label>
+                          <input className="form-input" name="nome_fantasia" value={formData.nome_fantasia} onChange={handleInputChange} />
+                        </div>
+                        <div className="form-group">
+                          <label className="form-label">CNAE</label>
+                          <input className="form-input" name="cod_cnae" value={formData.cod_cnae} onChange={handleInputChange} maxLength={7} />
+                        </div>
+                        <div className="form-group">
+                          <label className="form-label">Natureza Jurídica</label>
+                          <input className="form-input" name="nat_jur" value={formData.nat_jur} onChange={handleInputChange} maxLength={4} />
+                        </div>
+                        <div className="form-group">
+                          <label className="form-label">Ind. Cooperativa</label>
+                          <select className="form-select" name="ind_coop" value={formData.ind_coop} onChange={handleInputChange}>
+                            <option value="">Selecione...</option>
+                            <option value="0">0 - Não é cooperativa</option>
+                            <option value="1">1 - Cooperativa central</option>
+                            <option value="2">2 - Cooperativa singular</option>
+                            <option value="3">3 - Cooperativa de produção</option>
+                          </select>
+                        </div>
+                        <div className="form-group">
+                          <label className="form-label">Ind. Construtora</label>
+                          <select className="form-select" name="ind_constr" value={formData.ind_constr} onChange={handleInputChange}>
+                            <option value="">Selecione...</option>
+                            <option value="0">0 - Não é construtora</option>
+                            <option value="1">1 - Empresa construtora</option>
+                          </select>
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -675,9 +777,9 @@ export default function Companies() {
           <div className="modal-content delete-modal-content" onClick={e => e.stopPropagation()}>
             <div className="modal-body">
               <div className="delete-icon">⚠️</div>
-              <h3>Excluir Empresa</h3>
+              <h3>Excluir Empregador</h3>
               <p>
-                Você está prestes a excluir <strong>{companyToDelete?.nome || `CNPJ ${formatCNPJ(companyToDelete?.cnpj)}`}</strong>.
+                Você está prestes a excluir <strong>{companyToDelete?.nome || (companyToDelete?.tp_insc === 2 ? `CPF ${formatCPF(companyToDelete?.cnpj)}` : `CNPJ ${formatCNPJ(companyToDelete?.cnpj)}`)}</strong>.
                 Esta ação é <strong style={{color: '#ef4444'}}>irreversível</strong>.
               </p>
               <input

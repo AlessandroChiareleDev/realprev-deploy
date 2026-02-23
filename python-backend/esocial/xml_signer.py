@@ -124,26 +124,13 @@ class XMLSignatureManager:
             # Converter certificado para PEM
             cert_pem = certificate.public_bytes(Encoding.PEM)
             
-            # S-2500 exige URI vazio (assinatura sobre todo o documento)
-            # S-2501 usa referência ao ID do evento
-            is_s2500 = 'evtProcTrab' in evento_element.tag
-            
-            if is_s2500:
-                # Para S-2500: assinar todo o documento (sem reference_uri)
-                # Signature fica como IRMÃO de evtProcTrab dentro de eSocial (conforme XSD linha 974)
-                signed_root = signer.sign(
-                    root,
-                    key=private_key,
-                    cert=cert_pem
-                )
-            else:
-                # Para S-2501: assinar com referência ao ID
-                signed_root = signer.sign(
-                    root,
-                    key=private_key,
-                    cert=cert_pem,
-                    reference_uri='#' + evento_id
-                )
+            # eSocial exige URI vazio (assinatura sobre todo o documento)
+            # SERPRO erro 142: "A assinatura deverá ser realizada sobre todo documento Xml (Atributo URI deve ser vazio)"
+            signed_root = signer.sign(
+                root,
+                key=private_key,
+                cert=cert_pem
+            )
             
             # Gerar nome do arquivo assinado
             base_name = os.path.basename(xml_path)

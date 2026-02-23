@@ -96,9 +96,10 @@ export default function Step2EmployerInfo() {
       const company = companies.find(c => c.id === numericCompanyId);
       if (company) {
         setSelectedCompany(company);
+        const tpInsc = company.tp_insc === 2 ? '2' : '1';
         updateFormData('ideEmpregador', {
           ...data,
-          tpInsc: '1',
+          tpInsc,
           nrInsc: company.cnpj
         });
       }
@@ -119,9 +120,10 @@ export default function Step2EmployerInfo() {
     const company = companies.find(c => c.id === id);
     setSelectedCompany(company);
     if (company) {
+      const tpInsc = company.tp_insc === 2 ? '2' : '1';
       updateFormData('ideEmpregador', {
         ...data,
-        tpInsc: '1',
+        tpInsc,
         nrInsc: company.cnpj
       });
     }
@@ -232,22 +234,22 @@ export default function Step2EmployerInfo() {
   return (
     <div>
       <div style={styles.section}>
-        <h3 style={styles.sectionTitle}>🏢 Dados do Empregador</h3>
+        <h3 style={styles.sectionTitle}>📋 Dados do Empregador</h3>
 
         {/* Seleção de Empresa Cadastrada */}
         <div style={{ ...styles.formGroup, marginBottom: '20px' }}>
           <label style={styles.label}>
-            Selecionar Empresa Cadastrada
+            Selecionar Empregador Cadastrado
           </label>
           <select
             style={styles.select}
             value={selectedCompany?.id || ''}
             onChange={handleCompanySelect}
           >
-            <option value="">-- Selecione uma empresa --</option>
+            <option value="">-- Selecione um empregador --</option>
             {companies.map(c => (
               <option key={c.id} value={c.id}>
-                {c.razao_social} ({c.cnpj})
+                {c.tp_insc === 2 ? `${c.nome} (CPF: ${c.cnpj})` : `${c.razao_social || c.nome} (CNPJ: ${c.cnpj})`}
               </option>
             ))}
           </select>
@@ -255,10 +257,14 @@ export default function Step2EmployerInfo() {
 
         {selectedCompany && (
           <div style={styles.companyCard}>
-            <div style={styles.companyName}>{selectedCompany.razao_social}</div>
+            <div style={styles.companyName}>
+              {selectedCompany.tp_insc === 2 ? `👤 ${selectedCompany.nome}` : `🏢 ${selectedCompany.razao_social || selectedCompany.nome}`}
+            </div>
             <div style={styles.companyInfo}>
-              CNPJ: {selectedCompany.cnpj} | CNAE: {selectedCompany.cod_cnae || 'N/I'} | 
-              Nat.Jur: {selectedCompany.nat_jur || 'N/I'}
+              {selectedCompany.tp_insc === 2 ? 'CPF' : 'CNPJ'}: {selectedCompany.cnpj}
+              {selectedCompany.tp_insc !== 2 && (
+                <> | CNAE: {selectedCompany.cod_cnae || 'N/I'} | Nat.Jur: {selectedCompany.nat_jur || 'N/I'}</>
+              )}
             </div>
           </div>
         )}

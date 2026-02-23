@@ -200,7 +200,7 @@ class SerpoCPFService:
             environment=environment
         )
         
-        # Set base URL - v2 for production (same as sistema2500)
+        # Set base URL - v2 for CPF API (same as CNPJ)
         if environment == "trial":
             self.base_url = "https://gateway.apiserpro.serpro.gov.br/consulta-cpf-df-trial/v2"
         else:

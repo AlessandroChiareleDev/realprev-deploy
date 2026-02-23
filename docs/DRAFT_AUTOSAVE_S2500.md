@@ -158,9 +158,9 @@ const loadDraftData = (draft) => {
 };
 ```
 
-## 📊 Estrutura de Dados (MongoDB)
+## 📊 Estrutura de Dados (SQLite)
 
-### Coleção: `s2500_drafts`
+### Tabela: `s2500_drafts`
 
 ```javascript
 {
@@ -288,7 +288,7 @@ const showToast = (message, type = 'success') => {
 ## 📚 Referências
 
 - **Código**: `MainForm.js`, `main.py`
-- **Coleção**: `s2500_drafts` (MongoDB)
+- **Tabela**: `s2500_drafts` (SQLite / SQLAlchemy)
 - **Endpoints**:
   - `GET /api/s2500/drafts`
   - `POST /api/s2500/draft`

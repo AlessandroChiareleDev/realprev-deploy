@@ -1,6 +1,6 @@
 # 📋 Registro no INPI - Sistema eSocial S-2500/S-2501
 
-**Data de Preparação:** 12/02/2026  
+**Data de Preparação:** 21/02/2026  
 **Status:** 🔄 Em Preparação
 
 ---

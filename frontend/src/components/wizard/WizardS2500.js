@@ -29,9 +29,13 @@ function WizardContent({ company, employee, existingDraft }) {
     
     // Preencher dados automaticamente se empresa/funcionário vierem da URL (novo rascunho)
     if (company) {
+      // Determinar tipo de inscrição: 1=CNPJ (PJ), 2=CPF (PF/Doméstico)
+      const tpInsc = company.tp_insc === 2 ? '2' : '1';
+      const nrInsc = (company.cnpj || company.nrinsc || '').replace(/\D/g, '');
+      
       updateFormData('ideEmpregador', {
-        tpInsc: '1',
-        nrInsc: company.cnpj?.replace(/\D/g, '') || ''
+        tpInsc: tpInsc,
+        nrInsc: nrInsc
       });
     }
     if (employee) {

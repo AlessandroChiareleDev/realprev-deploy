@@ -1,8 +1,73 @@
 # 📚 Documentação Técnica - Sistema eSocial S-2500/S-2501
 
-> **Sistema de Gestão de Processos Trabalhistas e Tributos - Arquitetura Híbrida**  
-> Versão: 3.7 | Data: 03 de Fevereiro 2026  
-> **Última Atualização:** Correções Críticas S-2500 - CNPJ, tpTrib e Namespace (03/02/2026)
+> **Sistema de Gestão de Processos Trabalhistas e Tributos**  
+> Versão: 4.0 | Data: 21 de Fevereiro 2026  
+> **Última Atualização:** Herança automática de assinante S-2501, CBO Autocomplete, Scheduler de Tabelas eSocial (21/02/2026)
+
+---
+
+## 🆕 ATUALIZAÇÕES RECENTES (Fevereiro 2026)
+
+### ✅ Herança Automática de Assinante S-2501 (21/02/2026)
+
+**Problema:** O modal "Gerar XML S-2501" exigia selecionar o assinante (Titular ou Procuração Eletrônica) redundantemente, sendo que o S-2500 já obriga essa seleção no envio.
+
+**Solução:**
+- Removido `AssinanteSelector` do modal S-2501
+- S-2501 herda automaticamente o assinante utilizado no S-2500 vinculado
+- Se S-2500 usou procuração → `ideResp_tpInsc`/`ideResp_nrInsc` são herdados 
+- Se S-2500 usou titular → busca certificado ativo automaticamente
+- Banner informativo: "Assinante do XML — herdado automaticamente do S-2500"
+- Backend `_draft_to_dict()` agora retorna `ideResp_tpInsc`/`ideResp_nrInsc`
+
+**Arquivos:** `ReposWebService.js`, `main.py` (`_draft_to_dict`)
+
+### ✅ CBO Autocomplete Nativo (21/02/2026)
+
+**Implementação:** Campo CBO no Step 5 (Informações Contratuais) agora usa autocomplete customizado em HTML nativo, substituindo o MUI Autocomplete (incompatível com MUI 7).
+
+**Características:**
+- 2.719 ocupações do eSocial (Tabela 50) carregadas de `cbo_esocial.json`
+- Busca por código ou descrição
+- Navegação por teclado (↑↓ Enter Escape)
+- Máximo 50 resultados filtrados por performance
+- Botão limpar (✕) integrado
+- Estilo consistente com `styles.select` (+ `boxSizing: 'border-box'`)
+
+**Arquivo:** `Step5ContractInfo.js` (componente `CboAutocomplete`)
+
+### ✅ Scheduler Automático de Tabelas eSocial (21/02/2026)
+
+**Funcionalidade:** Verificação mensal automática de atualizações nas tabelas do eSocial (CBO - Tabela 50).
+
+**Arquitetura:**
+- Download da Tabela 50 via `frontend.esocial.gov.br/adm/` (anti-forgery token + POST)
+- Parse de CSV pipe-delimited (`Codigo|Descricao|DtInicio|DtFim`)
+- Filtragem de CBOs ativos (DtFim vazio)
+- Comparação com dados locais (novos/removidos/alterados)
+- Atualização automática de `cbo_esocial.json` (frontend + backend)
+- Intervalo padrão: 30 dias (`TABELAS_INTERVAL_DAYS` env)
+
+**Endpoints:**
+- `GET /api/esocial/tabelas/scheduler/status`
+- `GET /api/esocial/tabelas/scheduler/logs`
+- `POST /api/esocial/tabelas/atualizar` (forçar atualização)
+
+**Arquivo:** `scheduler_tabelas.py`, `main.py`
+
+### ✅ Migração Completa para SQLite (Fev/2026)
+
+**O sistema opera 100% com SQLite** (`s2501.db`). O MongoDB foi removido da arquitetura ativa. Tanto S-2500 quanto S-2501 usam tabelas normalizadas no SQLAlchemy.
+
+**Tabelas S-2500 normalizadas:**
+- `s2500_drafts` — rascunhos/status principal
+- `s2500_ide_evento` — identificação do evento
+- `s2500_ide_empregador` — dados do empregador + `ideResp` (procuração)
+- `s2500_info_processo` — dados do processo trabalhista
+- `s2500_ide_trab` — dados do trabalhador
+- `s2500_info_contr` — informações contratuais
+- `s2500_ide_estab` — estabelecimento
+- `s2500_ide_periodo` — períodos de cálculo
 
 ---
 
@@ -357,7 +422,7 @@ const isRejected = status.includes('REJEIT') ||
                   (Array.isArray(ocorrencias) && ocorrencias.length > 0);
 ```
 
-**Campos verificados no MongoDB:**
+**Campos verificados no banco de dados:**
 - `status`: "REJEITADO", "REJECTED", "sent" (pode ter erros mesmo com status "sent")
 - `ocorrencias`: Array de objetos com erros reportados pelo eSocial
 - `erros`: Campo alternativo para erros
@@ -426,7 +491,7 @@ window.location.href = wizardUrl;
 
 #### 5️⃣ **Busca Inteligente de Processo**
 
-**Problema:** Campo `nrProcTrab` pode estar em 3 localizações diferentes no MongoDB:
+**Problema:** Campo `nrProcTrab` pode estar em 3 localizações diferentes no banco:
 - `draft.nrProcTrab` (raiz)
 - `draft.formData.infoProcesso.nrProcTrab` (estrutura S-2500)
 - `draft.formData.ideProc.nrProcTrab` (estrutura alternativa)
@@ -441,7 +506,7 @@ const nrProcTrab = draft.nrProcTrab ||
 **Comparação sem formatação:**
 ```javascript
 // Entrada: "0001234-56.2025.5.01.0001"
-// MongoDB: "00012345620255010001" (pode estar sem formatação)
+// Banco: "00012345620255010001" (pode estar sem formatação)
 // Solução: Remove todos os caracteres não numéricos antes de comparar
 const processoLimpo = processo.replace(/\D/g, '');
 ```
@@ -510,24 +575,24 @@ Mapear estado atual do sistema antes de implementar integração automática S-2
 
 **Sistema de Rascunhos:** ✅ Implementado
 - Endpoint: `POST /api/s2500/draft`, `GET /api/s2500/drafts`
-- MongoDB Collection: `s2500_drafts`
+- SQLite tabela: `s2500_drafts`
 
 **⚠️ DESCOBERTA CRÍTICA:** 
 Rota de integração já existe: `/s2501/.../from-s2500/:draftId` (App.js linha 269)
 - Indica que **parte da integração S-2500 → S-2501 já foi iniciada**
 - Necessário investigar componente S2501 para verificar se recebe parâmetro `from-s2500`
 
-#### 2️⃣ **Estrutura MongoDB - MAPEADA** ✅
+#### 2️⃣ **Estrutura do Banco de Dados SQLite - MAPEADA** ✅
 
-**Collections Identificadas (mongodb_config.py):**
+**Tabelas Principais (models.py / SQLAlchemy):**
 
-| Collection | Propósito | Índices | Status |
-|------------|-----------|---------|--------|
-| `esocial_events` | Eventos S-2500 finalizados | `event_id` (único), `cpfTrab`, `nrInsc`, `nrProcTrab`, `status`, `created_at` | ✅ Ativo |
-| `s2500_drafts` | Rascunhos do Wizard S-2500 | `username`, `createdAt` | ✅ Ativo |
-| `s2501_events` | Eventos S-2501 processados | `event_id` (único), `cpf_trab`, `cnpj_empregador`, `created_at` | ✅ Ativo |
-| `s2501_drafts` | Rascunhos S-2501 | `username`, `createdAt` | ✅ Ativo |
-| **`s2500_worker_cache`** | **Cache S-2500 → S-2501** | CPF + company_id (chave), expires_at (90 dias) | **🔧 PENDENTE CRIAR** |
+| Tabela | Propósito | Índices | Status |
+|--------|-----------|---------|--------|
+| `s2500_drafts` | Rascunhos do Wizard S-2500 | `company_id`, `employee_id`, `status` | ✅ Ativo |
+| `s2500_ide_empregador` | Dados do empregador S-2500 | `draft_id` | ✅ Ativo |
+| `s2501_calculations` | Cálculos S-2501 | `s2500_draft_id`, `cpf_trab` | ✅ Ativo |
+| `serpro_cache` | Cache SERPRO (CPF/CNPJ) | `tipo`, `documento` | ✅ Ativo |
+| `certificates` | Certificados digitais A1 | `company_id` | ✅ Ativo |
 | `certified_companies` | Cache SERPRO (Simples/MEI) | `cnpj`, `expires_at` (90 dias) | ✅ Ativo |
 | `users` | Autenticação | `username` (único), `email` (único) | ✅ Ativo |
 | `audit_logs` | Logs de auditoria | `action`, `timestamp`, `user_id` | ✅ Ativo |
@@ -605,7 +670,7 @@ MEI detection via SERPRO é **obrigatória** para cálculo correto do S-2501:
              │ Draft auto-save a cada step
              v
       ┌────────────────────────┐
-      │ POST /api/s2500/draft  │ MongoDB: s2500_drafts
+      │ POST /api/s2500/draft  │ SQLite: s2500_drafts
       └────────────────────────┘
              │ Step 8: Finalizar
              v
@@ -616,8 +681,8 @@ MEI detection via SERPRO é **obrigatória** para cálculo correto do S-2501:
                  │ Salva evento final
                  v
           ┌──────────────────────┐
-          │ MongoDB Collection:  │
-          │ esocial_events       │
+          │ SQLite tabela:       │
+          │ s2500_drafts         │
           │ status: "sent"       │
           │ protocol: "1.2.xxx"  │
           └──────────────────────┘
@@ -646,10 +711,10 @@ MEI detection via SERPRO é **obrigatória** para cálculo correto do S-2501:
 
 #### 🟢 **Componentes Existentes (Reutilizáveis)**
 - ✅ Wizard S-2500 completo (8 steps)
-- ✅ Sistema de drafts MongoDB
+- ✅ Sistema de drafts SQLite/SQLAlchemy
 - ✅ Integração SERPRO (MEI detection)
 - ✅ Rota S-2501 com parâmetro `from-s2500`
-- ✅ Collections MongoDB preparadas
+- ✅ Tabelas SQLite preparadas
 
 #### 🟡 **Componentes Parciais (Necessitam Completar)**
 - ⚠️ Componente S2501 (verificar se recebe `from-s2500/:draftId`)
@@ -756,8 +821,8 @@ REACT_APP_DEBUG_MODE=true   # Debug (com logs)
 
 | Script | Propósito | Comando |
 |--------|-----------|---------|
-| **start-local.ps1** | ⭐ Inicia sistema completo (MongoDB + Backend + Frontend) | `.\start-local.ps1` |
-| **start-mongodb.ps1** | Inicia apenas MongoDB (Serviço Windows) | `.\start-mongodb.ps1` |
+| **start-local.ps1** | ⭐ Inicia sistema completo (Backend + Frontend) | `.\start-local.ps1` |
+| **start.ps1** | Inicia Backend + Frontend | `.\start.ps1` |
 | **start-frontend.ps1** | Inicia apenas Frontend React | `.\start-frontend.ps1` |
 | **validar-setup.ps1** | Valida configuração do ambiente | `.\validar-setup.ps1` |
 | **start-s2501.ps1** | Sistema Docker S-2501 (modo alternativo) | `.\start-s2501.ps1` |
@@ -768,9 +833,9 @@ REACT_APP_DEBUG_MODE=true   # Debug (com logs)
 #### 🎯 Script Principal: `start-local.ps1`
 
 **Funcionalidade:**
-1. ✅ Verifica e inicia MongoDB (Serviço Windows na porta 27017)
-2. ✅ Inicia Backend Python (porta 8001) em novo terminal
-3. ✅ Inicia Frontend React (porta 3000) em novo terminal
+1. ✅ Inicia Backend Python (porta 8001) em novo terminal
+2. ✅ Inicia Frontend React (porta 3001) em novo terminal
+3. ✅ SQLite inicializa automaticamente (arquivo s2501.db)
 4. ✅ Exibe URLs de acesso
 
 **Uso:**
@@ -783,14 +848,12 @@ cd C:\Dev\Projeto
 ```
 === Sistema eSocial S-2500/S-2501 ===
 
-[1/3] MongoDB...
-  ✓ OK MongoDB (27017)
-
-[2/3] Backend...
+[1/2] Backend...
   ✓ OK Backend iniciado (8001)
+  ✓ SQLite OK (s2501.db)
 
-[3/3] Frontend...
-  ✓ OK Frontend iniciado (3000)
+[2/2] Frontend...
+  ✓ OK Frontend iniciado (3001)
 
 === PRONTO ===
 Frontend: http://localhost:3000
@@ -848,7 +911,7 @@ Swagger:  http://localhost:8001/docs
 
 **Status Atual:**
 - ✅ **Modo LOCAL é o padrão** (sem Docker)
-- ✅ MongoDB como Serviço Windows
+- ✅ SQLite embutido (sem instalação adicional)
 - ✅ Backend e Frontend rodando nativamente
 - ⚠️ Docker disponível como **modo alternativo** (arquivos mantidos)
 
@@ -896,7 +959,7 @@ Swagger:  http://localhost:8001/docs
 - `@test-engineer` - Playwright, assertions
 - `@debugger` - Investigação bugs
 - `@performance-optimizer` - Otimização
-- `@database-architect` - MongoDB, schemas
+- `@database-architect` - SQLite, SQLAlchemy schemas
 
 **Status:** ⚠️ Mencionado no `.gitignore` mas pasta `.agent/` não existe no projeto
 
@@ -939,7 +1002,7 @@ from database import SessionLocal, engine
 
 ---
 
-## �📋 Índice
+## 📋 Índice
 
 1. [Visão Geral](#1-visão-geral)
 2. [Arquitetura do Sistema](#2-arquitetura-do-sistema)
@@ -947,17 +1010,14 @@ from database import SessionLocal, engine
 4. [Backend (Python/FastAPI)](#4-backend-pythonfastapi)
 5. [Banco de Dados](#5-banco-de-dados)
 6. [Módulo de Cálculos](#6-módulo-de-cálculos)
-   - 6.1.4.3 [Cálculo Especial para MEI](#6143-cálculo-especial-para-mei-microempreendedor-individual)
-   - 6.1.4.4 [Exceção para Empregadores DOMÉSTICOS (CNAE 9700500)](#6144-exceção-para-empregadores-domésticos-cnae-9700500)
 7. [Geração de XML eSocial](#7-geração-de-xml-esocial)
-   - 7.1 [S-2501: Informações de Tributos](#71-s-2501-informações-de-tributos-xml_generatorpy)
-   - 7.2 [S-2555: Consulta de Consolidação](#72-s-2555-consulta-de-consolidação-s2555_generatorpy)
-   - 7.3 [S-3500: Exclusão de Eventos](#73-s-3500-exclusão-de-eventos)
-   - 7.4 [Validação XSD](#74-validação-xsd-xml_validatorpy)
 8. [Comunicação com WebService eSocial](#8-comunicação-com-webservice-esocial)
-9. [Scheduler Automático S-5501](#9-scheduler-automático-s-5501)
-10. [Frontend (React)](#10-frontend-react)
-11. [API Endpoints](#11-api-endpoints)
+9. [Schedulers Automáticos](#9-schedulers-automáticos)
+   - 9.1 [Scheduler S-5501 (Retornos)](#91-scheduler-s-5501)
+   - 9.2 [Scheduler S-2500 (Retornos)](#92-scheduler-s-2500)
+   - 9.3 [Scheduler Tabelas eSocial (CBO)](#93-scheduler-tabelas-esocial)
+10. [Frontend (React 19 + MUI 7)](#10-frontend-react)
+11. [API Endpoints (~110 rotas)](#11-api-endpoints)
 12. [Fluxos de Trabalho](#12-fluxos-de-trabalho)
 13. [Configurações e Ambientes](#13-configurações-e-ambientes)
 14. [Segurança](#14-segurança)
@@ -977,76 +1037,100 @@ Sistema completo para gerenciamento de processos trabalhistas e tributos, integr
 - **S-3500**: Exclusão de Eventos
 - **S-5501**: Retorno de Tributos (resposta do governo)
 
-### 1.2 Arquitetura Híbrida
+### 1.2 Arquitetura
 
-O sistema utiliza **dois bancos de dados** trabalhando em conjunto:
+O sistema utiliza **SQLite** como banco de dados único via SQLAlchemy ORM:
 
-| Banco | Uso | Eventos | Observação |
-|-------|-----|---------|------------|
-| **MongoDB** | Processos Trabalhistas | S-2500 | Opcional - fallback automático |
-| **SQLite** | Tributos e Cálculos | S-2501, S-2555, S-5501 | Sempre ativo |
+| Banco | Arquivo | Eventos | Observação |
+|-------|---------|---------|------------|
+| **SQLite** | `s2501.db` | S-2500, S-2501, S-2555, S-3500, S-5501 | Banco principal, ~55 tabelas |
 
-#### 🔄 Modo Fallback Inteligente
+#### Características:
 
-- ✅ **MongoDB disponível**: Sistema híbrido completo (S-2500 + S-2501)
-- ⚠️ **MongoDB indisponível**: Sistema continua funcionando apenas com SQLite (S-2501)
-- ⚡ **Timeout rápido**: 2 segundos para detectar MongoDB ausente (antes: 30+ segundos)
-- 🚀 **Startup não-bloqueante**: Backend inicia mesmo sem MongoDB
+- ✅ **Banco único**: Todas as tabelas em `s2501.db` (SQLAlchemy + WAL mode)
+- ✅ **S-2500 normalizado**: 8 tabelas relacionais (`s2500_drafts`, `s2500_ide_*`, etc.)
+- ✅ **S-2501 completo**: 34 modelos com cálculos, tributos, parcelamento
+- ✅ **Cache SERPRO**: Tabelas de cache para CPF, CNPJ, Simples Nacional, CAEPF
+- 🚀 **Startup rápido**: Sem dependência de serviço externo de banco
 
 ### 1.3 Tecnologias Utilizadas
 
 | Componente | Tecnologia | Versão |
 |------------|-----------|--------|
-| Backend | Python + FastAPI | 3.13+ |
-| **Banco de Dados SQL** | **SQLite** | **3.x** |
-| **Banco de Dados NoSQL** | **MongoDB** | **7.x** |
-| **Driver MongoDB Async** | **Motor** | **3.x** |
-| **Driver MongoDB Sync** | **PyMongo** | **4.x** |
+| Backend | Python + FastAPI | 3.13 |
+| Banco de Dados | SQLite (WAL mode) | 3.x |
 | ORM | SQLAlchemy | 2.x |
-| Frontend | React | 18.x |
-| Autenticação | JWT + bcrypt | - |
-| Scheduler | APScheduler | 3.x |
-| XML | lxml | 5.x |
+| Frontend | React | 19.2 |
+| UI Framework | Material-UI (MUI) | 7.3.7 |
+| Router | React Router | 7.9.5 |
+| HTTP Client | Axios | 1.13.2 |
+| Build Tool | react-scripts (CRA) | 5.0.1 |
+| Relatórios | jsPDF + AutoTable | 3.0.4 |
+| Autenticação | JWT (python-jose) + bcrypt | - |
+| Scheduler | APScheduler (BackgroundScheduler) | 3.x |
+| XML | lxml + signxml | 5.x |
 | SOAP Client | Zeep | 4.x |
 | Criptografia | Fernet (cryptography) | - |
+| HTTP Server | Uvicorn | - |
+| APIs Externas | SERPRO (CPF/CNPJ/Simples/CAEPF) | - |
+| Testes E2E | Playwright | - |
 
 ### 1.4 Funcionalidades Principais
 
-#### Sistema S-2500 (MongoDB)
+#### Módulo S-2500 — Processo Trabalhista
 - ✅ Wizard de 8 etapas para criação de processos trabalhistas
-- ✅ Cadastro completo de processos judiciais
-- ✅ Armazenamento de dados de acordos e sentenças
-- ✅ Gestão de informações de trabalhadores e contratos
-- ✅ Geração de XML S-2500 validado
+- ✅ Cadastro completo com tabelas normalizadas (8 tabelas)
+- ✅ CBO Autocomplete nativo (2.719 ocupações da Tabela 50 eSocial)
+- ✅ Autocomplete de municípios IBGE
+- ✅ Geração, assinatura, envio e consulta de retorno XML S-2500
+- ✅ Cache de dados do trabalhador para compartilhamento com S-2501
+- ✅ Rascunhos com auto-save e múltiplos drafts por empresa/funcionário
 
-#### Sistema S-2501 (SQLite)
+#### Módulo S-2501 — Tributos Decorrentes
 - ✅ Cadastro de empregadores e trabalhadores
-- ✅ Cálculo automático de contribuições previdenciárias
+- ✅ Cálculo automático de contribuições previdenciárias (INSS)
 - ✅ Cálculo de IRRF com parcelamento (Art. 916 CPC e Judicial)
-- ✅ Geração de XML S-2501, S-2555, S-3500
-- ✅ Assinatura digital de XMLs com certificado A1
-- ✅ Envio automático para WebService eSocial
-- ✅ Download automático de retornos S-5501
-- ✅ Gestão de certificados digitais
+- ✅ Cálculo especial para MEI (3%) e empregadores domésticos
+- ✅ Geração de XML S-2501 com herança automática de assinante do S-2500
+- ✅ Geração de XML S-2555 (Consolidação) e S-3500 (Exclusão)
+- ✅ Detecção automática de retificação com comparação de XMLs
+
+#### Módulo eSocial — Integração Completa
+- ✅ Assinatura digital de XMLs com certificado A1 (ICP-Brasil)
+- ✅ Envio automático para WebService eSocial (SOAP/HTTPS)
+- ✅ Download automático de retornos S-5501 via scheduler
+- ✅ Procurações eletrônicas (cadastro manual + sincronização)
+- ✅ Seleção de assinante: Titular do Certificado ou Procuração Eletrônica
+
+#### Módulo de Infraestrutura
+- ✅ Gestão de certificados digitais A1 (.pfx)
+- ✅ Integração SERPRO — consulta CPF, CNPJ, Simples Nacional, CAEPF
+- ✅ 3 schedulers automáticos (S-2500 retornos, S-5501 retornos, Tabelas eSocial)
+- ✅ Correção monetária SELIC + Multa (manual, auto 100%, auto parcelamento)
+- ✅ Relatórios PDF/Excel/CSV + Exportação DCTFWeb
+- ✅ Monitoramento via Dashboard
 - ✅ Auditoria de ações (logs de usuário)
-- ✅ Controle de acesso por perfis (RBAC)
-- ✅ Integração SERPRO - Consulta Simples Nacional/MEI
-- ✅ Cálculo simplificado para empresas MEI (3%)
+- ✅ Controle de acesso RBAC (4 perfis: admin, operador, consulta, user)
+- ✅ Cadastro de empresas e funcionários com importação SERPRO
 
 ---
 
 ## 2. Arquitetura do Sistema
 
-### 2.1 Diagrama Geral - Arquitetura Híbrida
+### 2.1 Diagrama Geral
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│                         FRONTEND (React)                             │
-│                      http://localhost:3000                           │
-│  ┌──────────────────┐                  ┌──────────────────┐          │
-│  │  Wizard S-2500   │                  │   Form S-2501    │          │
-│  │   (8 Steps)      │                  │   (Tributos)     │          │
-│  └──────────────────┘                  └──────────────────┘          │
+│                         FRONTEND (React 19 + MUI 7)                  │
+│                      http://localhost:3001                           │
+│  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐   │
+│  │  Wizard S-2500   │  │   Form S-2501    │  │   Repositório    │   │
+│  │   (8 Steps)      │  │   (Tributos)     │  │   WebService     │   │
+│  └──────────────────┘  └──────────────────┘  └──────────────────┘   │
+│  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐   │
+│  │  Empresas/RH     │  │  Certificados    │  │  Monitoramento   │   │
+│  │  (SERPRO)        │  │  Procurações     │  │  Dashboard       │   │
+│  └──────────────────┘  └──────────────────┘  └──────────────────┘   │
 └──────────────────────────────────────────────────────────────────────┘
                                 │
                                 │ HTTP/REST (axios)
@@ -1054,48 +1138,28 @@ O sistema utiliza **dois bancos de dados** trabalhando em conjunto:
 ┌──────────────────────────────────────────────────────────────────────┐
 │                          BACKEND (FastAPI)                           │
 │                       http://localhost:8001                          │
-│  ┌────────────────────────────────────────────────────────────────┐  │
-│  │  MongoDB Config (mongodb_config.py)                            │  │
-│  │  • Timeout Protection: 2000ms                                  │  │
-│  │  • Graceful Fallback: SQLite-only mode                         │  │
-│  │  • Non-blocking Startup                                        │  │
-│  └────────────────────────────────────────────────────────────────┘  │
-│  ┌──────────────┬──────────────┬──────────────┬──────────────────┐   │
-│  │   Auth       │  Endpoints   │  Scheduler   │  XML Generator   │   │
-│  │   (JWT)      │  (CRUD)      │  (S-5501)    │  (S-2500/S-2501) │   │
-│  └──────────────┴──────────────┴──────────────┴──────────────────┘   │
+│  ┌──────────┬──────────┬──────────────┬──────────┬───────────────┐  │
+│  │  Auth    │ CRUD     │ Schedulers   │  XML     │  SERPRO API   │  │
+│  │  (JWT)   │ (110+    │ (3 robôs)    │ S-2500   │  CPF/CNPJ/   │  │
+│  │  RBAC    │ endpts)  │ S2500/S5501  │ S-2501   │  Simples/    │  │
+│  │          │          │ Tabelas      │ S-2555   │  CAEPF       │  │
+│  └──────────┴──────────┴──────────────┴──────────┴───────────────┘  │
 └──────────────────────────────────────────────────────────────────────┘
-         │                    │                         │
-         ▼                    ▼                         ▼
-┌─────────────────┐  ┌─────────────────┐  ┌─────────────────────────┐
-│  MongoDB (7.x)  │  │   SQLite DB     │  │   WebService eSocial    │
-│  esocial_system │  │   s2501.db      │  │     (SOAP/HTTPS)        │
-│                 │  │                 │  │                         │
-│  • S-2500 events│  │  • S-2501       │  │  • Envio XML            │
-│  • Drafts       │  │  • Cálculos     │  │  • Retorno S-5501       │
-│  • Cache SERPRO │  │  • Usuários     │  │  • Certificados A1      │
-│  [OPCIONAL]     │  │  [SEMPRE ATIVO] │  │                         │
-└─────────────────┘  └─────────────────┘  └─────────────────────────┘
-```
-
-### 2.2 Fluxo de Fallback MongoDB
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│  Backend Startup                                                 │
-│  1. Tentar conectar MongoDB (timeout: 2s)                       │
-│  2. Se conectado → Modo Híbrido (MongoDB + SQLite)             │
-│  3. Se timeout/erro → Modo SQLite apenas                        │
-│  4. Sistema SEMPRE funciona (graceful degradation)              │
-└─────────────────────────────────────────────────────────────────┘
-
-┌─────────────────────────────────────────────────────────────────┐
-│  Durante Execução                                                │
-│  • MongoDB disponível: S-2500 + S-2501 funcionam                │
-│  • MongoDB indisponível: Apenas S-2501 funciona                 │
-│  • Sem timeouts ou travamentos                                  │
-│  • Logs informativos sobre status                               │
-└─────────────────────────────────────────────────────────────────┘
+         │                              │
+         ▼                              ▼
+┌─────────────────┐        ┌─────────────────────────┐
+│   SQLite DB     │        │   WebService eSocial     │
+│   s2501.db      │        │     (SOAP/HTTPS)         │
+│                 │        │                          │
+│  • S-2500       │        │  • Envio XML assinado    │
+│  • S-2501       │        │  • Retorno S-5501        │
+│  • Cálculos     │        │  • Consulta de lote      │
+│  • Usuários     │        │                          │
+│  • Cache SERPRO │        │ ┌──────────────────────┐ │
+│  • Certificados │        │ │  SERPRO APIs Gov      │ │
+│  • Correção $   │        │ │  CPF/CNPJ/Simples    │ │
+│  (~55 tabelas)  │        │ └──────────────────────┘ │
+└─────────────────┘        └─────────────────────────┘
 ```
 
 ---
@@ -1130,8 +1194,8 @@ Projeto/
 │   ├── models.py                  # Modelos SQLAlchemy (~800 linhas)
 │   ├── schemas.py                 # Schemas Pydantic
 │   ├── database.py                # Configuração SQLite
-│   ├── mongodb_config.py          # ⚡ Configuração MongoDB (NOVO)
-│   ├── mongodb_safe.py            # ⚡ Operações MongoDB seguras (NOVO)
+│   ├── scheduler_tabelas.py       # Scheduler atualização CBO/Tabelas
+│   ├── scheduler_s2500.py         # Scheduler retornos S-2500
 │   ├── config.py                  # Configurações centralizadas
 │   ├── calculation_logic.py       # Cálculos previdenciários (~666 linhas)
 │   ├── calculation_imposto.py     # Cálculos IRRF parcelamento
@@ -1165,14 +1229,14 @@ Projeto/
 
 O arquivo `main.py` contém aproximadamente **3.900 linhas** com todos os endpoints da API.
 
-#### 4.1.1 Inicialização com MongoDB Híbrido
+#### 4.1.1 Inicialização com SQLite + Schedulers
 
 ```python
 import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from mongodb_config import startup_mongodb, shutdown_mongodb
 from scheduler_s5501 import iniciar_scheduler
+from scheduler_tabelas import iniciar_scheduler_tabelas
 
 logger = logging.getLogger(__name__)
 app = FastAPI()
@@ -1186,21 +1250,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ⚡ Startup com MongoDB não-bloqueante
 @app.on_event("startup")
 async def startup_event():
-    # Iniciar scheduler S-5501
-    iniciar_scheduler()
+    # Criar tabelas SQLite/SQLAlchemy
+    Base.metadata.create_all(bind=engine)
     
-    # ⚡ Tentar conectar MongoDB (timeout 2s)
-    try:
-        mongodb_connected = await startup_mongodb()
-        if mongodb_connected:
-            logger.info("🚀 Sistema híbrido: MongoDB + SQLite")
-        else:
-            logger.warning("⚠️ Modo SQLite apenas (S-2501) - MongoDB indisponível")
-    except Exception as e:
-        logger.warning(f"⚠️ MongoDB não inicializado: {e} - Usando apenas SQLite")
+    # Iniciar 3 schedulers
+    iniciar_scheduler()          # S-2500 retornos
+    iniciar_scheduler_s5501()    # S-5501 retornos
+    iniciar_scheduler_tabelas()  # CBO/Tabelas eSocial
+    logger.info("🚀 Sistema eSocial iniciado com SQLite + 3 Schedulers")
 
 # Shutdown limpo
 @app.on_event("shutdown")
@@ -3569,22 +3628,50 @@ Para dúvidas ou sugestões sobre esta documentação, consulte os arquivos READ
   - Prioridade máxima sobre MEI e outras regras
   - Mantém lógica de cálculo inalterada, apenas sobrescreve códigos de receita
 
+### Versão 4.0 - 21/02/2026
+**🆕 Herança Automática de Assinante S-2501:**
+- S-2501 herda automaticamente o assinante (Titular/Procuração) do S-2500 vinculado
+- Removido `AssinanteSelector` redundante do modal S-2501
+- Backend retorna `ideResp_tpInsc`/`ideResp_nrInsc` no dict de draft S-2500
+
+**🆕 CBO Autocomplete Nativo:**
+- Campo CBO no Step 5 com autocomplete HTML nativo (substitui MUI Autocomplete)
+- 2.719 ocupações da Tabela 50 eSocial com busca por código ou descrição
+- Navegação por teclado, máximo 50 resultados filtrados, botão limpar
+
+**🆕 Scheduler Automático de Tabelas eSocial:**
+- Verificação mensal automática de atualizações na Tabela CBO (Tabela 50)
+- Download via `frontend.esocial.gov.br/adm/` com anti-forgery token
+- Detecção de novos/removidos/alterados CBOs
+- 3 novos endpoints: `/api/esocial/tabelas/scheduler/status|logs`, `/api/esocial/tabelas/atualizar`
+
+**🔄 Migração Completa para SQLite:**
+- MongoDB removido da arquitetura ativa
+- S-2500 100% normalizado em SQLAlchemy (8 tabelas `s2500_*`)
+- ~55 tabelas total no banco `s2501.db`
+
+### Versão 3.7 - 03/02/2026
+**🔧 Correções Críticas S-2500 - Validação eSocial:**
+- Auto-completar CNPJ de 8 para 14 dígitos
+- Inclusão automática do campo `<tpTrib>` (obrigatório XSD S-1.3)
+- Remoção de namespace de `<evtProcTrab>`
+- Remoção de declaração XML dentro do envelope SOAP
+
+### Versão 3.5 - 31/01/2026
+- Logging inteligente com níveis configuráveis
+- Scripts PowerShell de automação
+- Integração com ferramentas IA
+- Melhorias de UI/UX
+
 ### Versão 3.0 - 25/01/2026
-**🔄 Arquitetura Híbrida:**
-- Implementada proteção contra timeout MongoDB (2s ao invés de 30s+)
-- Sistema funciona em modo fallback SQLite-only quando MongoDB indisponível
+**🔄 Arquitetura Híbrida (agora descontinuada):**
+- MongoDB + SQLite em modo fallback
 - Startup não-bloqueante do backend
-- Documentação completa da arquitetura híbrida MongoDB + SQLite
 
 **📊 Melhorias de Performance:**
 - Login rápido mesmo com MongoDB offline
-- Backend inicia em ~2 segundos (antes: 30+ segundos)
+- Backend inicia em ~2 segundos
 - Timeouts configuráveis por variável de ambiente
-
-**🔧 Correções:**
-- Sintaxe corrigida em `mongodb_config.py`
-- Endpoint `/status` adicionado para monitoramento
-- Logger configurado em `main.py`
 
 ### Versão 2.3 - Jan/2026
 - Porta alterada de 8001 para 8000
@@ -3602,6 +3689,6 @@ Para dúvidas ou sugestões sobre esta documentação, consulte os arquivos READ
 
 ---
 
-**📚 Sistema eSocial S-2500/S-2501 - Versão 3.5**  
-*Arquitetura Híbrida MongoDB + SQLite com Scripts de Automação e Logging Inteligente*  
-*Documentação atualizada em 31 de Janeiro de 2026*
+**📚 Sistema eSocial S-2500/S-2501 - Versão 4.0**  
+*Arquitetura SQLite com SQLAlchemy ORM, 3 Schedulers Automáticos, Integração eSocial Completa*  
+*Documentação atualizada em 21 de Fevereiro de 2026*

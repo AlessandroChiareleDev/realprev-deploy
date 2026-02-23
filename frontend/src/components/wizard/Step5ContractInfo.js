@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import cboData from '../../data/cbo_esocial.json';
 import { useWizard } from './WizardContext';
 import {
   TP_CONTR_OPTIONS,
@@ -14,7 +15,6 @@ import {
   MTV_DESLIG_TSV_OPTIONS,
   PENS_ALIM_OPTIONS,
   UND_SAL_FIXO_OPTIONS,
-  CBO_OPTIONS,
   TP_INSC_OPTIONS,
   requiresMatricula,
   requiresUnicContr,
@@ -170,6 +170,187 @@ const CurrencyInput = ({ value, onChange, placeholder = "0,00", style, ...props 
     />
   );
 };
+
+/**
+ * Componente customizado de Autocomplete para CBO
+ * Usa HTML nativo para compatibilidade total - mesmo estilo dos selects
+ */
+function CboAutocomplete({ value, onChange, selectStyle }) {
+  const [searchTerm, setSearchTerm] = useState('');
+  const [showDropdown, setShowDropdown] = useState(false);
+  const [highlightIndex, setHighlightIndex] = useState(-1);
+  const wrapperRef = useRef(null);
+  const listRef = useRef(null);
+
+  // Buscar o CBO selecionado para exibir no input
+  const selectedCbo = useMemo(
+    () => cboData.find(c => c.code === value),
+    [value]
+  );
+
+  // Texto exibido no input
+  const displayText = useMemo(() => {
+    if (showDropdown) return searchTerm;
+    return selectedCbo ? `${selectedCbo.code} - ${selectedCbo.title}` : '';
+  }, [showDropdown, searchTerm, selectedCbo]);
+
+  // Filtrar resultados
+  const filtered = useMemo(() => {
+    const term = searchTerm.toLowerCase().trim();
+    if (!term) return cboData.slice(0, 50);
+    return cboData.filter(o =>
+      o.code.includes(term) || o.title.toLowerCase().includes(term)
+    ).slice(0, 50);
+  }, [searchTerm]);
+
+  // Fechar ao clicar fora
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
+        setShowDropdown(false);
+        setSearchTerm('');
+        setHighlightIndex(-1);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // Scroll item destacado para visão
+  useEffect(() => {
+    if (highlightIndex >= 0 && listRef.current) {
+      const item = listRef.current.children[highlightIndex];
+      if (item) item.scrollIntoView({ block: 'nearest' });
+    }
+  }, [highlightIndex]);
+
+  const handleFocus = () => {
+    setShowDropdown(true);
+    setSearchTerm('');
+    setHighlightIndex(-1);
+  };
+
+  const handleInputChange = (e) => {
+    setSearchTerm(e.target.value);
+    setShowDropdown(true);
+    setHighlightIndex(-1);
+  };
+
+  const handleSelect = useCallback((cbo) => {
+    onChange(cbo.code);
+    setShowDropdown(false);
+    setSearchTerm('');
+    setHighlightIndex(-1);
+  }, [onChange]);
+
+  const handleKeyDown = (e) => {
+    if (!showDropdown) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightIndex(i => Math.min(i + 1, filtered.length - 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightIndex(i => Math.max(i - 1, 0));
+    } else if (e.key === 'Enter' && highlightIndex >= 0) {
+      e.preventDefault();
+      handleSelect(filtered[highlightIndex]);
+    } else if (e.key === 'Escape') {
+      setShowDropdown(false);
+      setSearchTerm('');
+    }
+  };
+
+  const handleClear = (e) => {
+    e.stopPropagation();
+    onChange('');
+    setSearchTerm('');
+    setShowDropdown(false);
+  };
+
+  return (
+    <div ref={wrapperRef} style={{ position: 'relative', width: '100%' }}>
+      <div style={{ position: 'relative' }}>
+        <input
+          type="text"
+          style={{
+            ...selectStyle,
+            cursor: 'text',
+            textAlign: 'left',
+            paddingRight: value ? '32px' : '12px',
+          }}
+          value={displayText}
+          onChange={handleInputChange}
+          onFocus={handleFocus}
+          onKeyDown={handleKeyDown}
+          placeholder="Digite código ou ocupação..."
+        />
+        {value && !showDropdown && (
+          <span
+            onClick={handleClear}
+            style={{
+              position: 'absolute',
+              right: '10px',
+              top: '50%',
+              transform: 'translateY(-50%)',
+              cursor: 'pointer',
+              color: '#999',
+              fontSize: '16px',
+              lineHeight: 1,
+            }}
+            title="Limpar"
+          >✕</span>
+        )}
+      </div>
+
+      {showDropdown && (
+        <div
+          ref={listRef}
+          style={{
+            position: 'absolute',
+            top: '100%',
+            left: 0,
+            right: 0,
+            maxHeight: '250px',
+            overflowY: 'auto',
+            backgroundColor: '#fff',
+            border: '1px solid #ddd',
+            borderTop: 'none',
+            borderRadius: '0 0 4px 4px',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+            zIndex: 1000,
+            textAlign: 'left',
+          }}
+        >
+          {filtered.length === 0 ? (
+            <div style={{ padding: '12px', textAlign: 'center', color: '#999', fontSize: '13px' }}>
+              Nenhum CBO encontrado
+            </div>
+          ) : (
+            filtered.map((cbo, idx) => (
+              <div
+                key={cbo.code}
+                onClick={() => handleSelect(cbo)}
+                onMouseEnter={() => setHighlightIndex(idx)}
+                style={{
+                  padding: '8px 12px',
+                  cursor: 'pointer',
+                  fontSize: '14px',
+                  color: '#333',
+                  textAlign: 'left',
+                  backgroundColor: idx === highlightIndex ? '#e3f2fd' : '#fff',
+                  borderBottom: '1px solid #f5f5f5',
+                }}
+              >
+                <strong style={{ color: '#1976d2', marginRight: '8px' }}>{cbo.code}</strong>
+                <span style={{ color: '#333' }}>{cbo.title}</span>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 /**
  * Step 5: Informações do Contrato de Trabalho S-2500
@@ -440,7 +621,8 @@ export default function Step5ContractInfo() {
       fontSize: '14px',
       backgroundColor: '#fff',
       cursor: 'pointer',
-      width: '100%'
+      width: '100%',
+      boxSizing: 'border-box'
     },
     hint: {
       fontSize: '11px',
@@ -970,15 +1152,11 @@ export default function Step5ContractInfo() {
               <label style={styles.label}>
                 CBO <span style={styles.required}>*</span>
               </label>
-              <select
-                style={styles.select}
+              <CboAutocomplete
                 value={infoCompl.codCBO || ''}
-                onChange={(e) => handleInfoComplChange('codCBO', e.target.value)}
-              >
-                {CBO_OPTIONS.map(opt => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
+                onChange={(code) => handleInfoComplChange('codCBO', code)}
+                selectStyle={styles.select}
+              />
             </div>
 
             <div style={styles.formGroup}>

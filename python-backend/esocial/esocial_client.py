@@ -298,72 +298,30 @@ class ESocialClient:
             fim_declaracao = xml_evento_limpo.find('?>') + 2
             xml_evento_limpo = xml_evento_limpo[fim_declaracao:].strip()
         
-        # Remover envelope <eSocial> e reorganizar estrutura
-        # XML assinado: <eSocial><evtProcTrab>...</evtProcTrab><Signature>...</Signature></eSocial>
-        # Lote precisa: <evento><evtProcTrab>...<Signature>...</Signature></evtProcTrab></evento>
-        # CRÍTICO: evtProcTrab no lote NÃO pode ter namespace diferente do lote
-        if '<eSocial' in xml_evento_limpo and '</eSocial>' in xml_evento_limpo:
-            from lxml import etree
-            
-            # Parse do XML assinado
-            root = etree.fromstring(xml_evento_limpo.encode('utf-8'))
-            
-            # Encontrar evtProcTrab e Signature
-            evt_proc_trab = None
-            signature = None
-            
-            for child in root:
-                if 'evtProcTrab' in child.tag or 'evtContProc' in child.tag:
-                    evt_proc_trab = child
-                elif 'Signature' in child.tag:
-                    signature = child
-            
-            # Mover Signature para DENTRO do evtProcTrab (exigência do lote)
-            if signature is not None and evt_proc_trab is not None:
-                evt_proc_trab.append(signature)
-            
-            # 🔥 Serializar evtProcTrab como string (sem namespace do lote)
-            # Remover namespace recursivamente via string manipulation
-            if evt_proc_trab is not None:
-                evt_str = etree.tostring(evt_proc_trab, encoding='unicode')
-                
-                # Remover namespaces via regex
-                import re
-                # Remover {namespace} das tags
-                evt_str = re.sub(r'<\{[^}]+\}(\w+)', r'<\1', evt_str)
-                evt_str = re.sub(r'</\{[^}]+\}(\w+)>', r'</\1>', evt_str)
-                
-                # Remover xmlns= do elemento raiz evtProcTrab (CRÍTICO!)
-                # Usar regex para remover xmlns="..." APENAS da tag <evtProcTrab>
-                evt_str = re.sub(
-                    r'(<evtProcTrab[^>]*)\s+xmlns="[^"]*"',
-                    r'\1',
-                    evt_str,
-                    count=1  # Apenas primeira ocorrência
-                )
-                
-                # Remover outros xmlns (mas preservar xmlns:ds)
-                evt_str = re.sub(r'\s+xmlns:(?!ds\b)\w+="[^"]*"', '', evt_str)
-                
-                # Garantir que não tem declaração XML
-                evt_str = re.sub(r'<\?xml[^?]+\?>\s*', '', evt_str)
-                
-                print(f"🔍 DEBUG: Primeiros 200 chars do evtProcTrab:\n{evt_str[:200]}")
-                
-                xml_evento_final = evt_str
-            else:
-                xml_evento_final = ""
+        # 🔥 CORREÇÃO CRÍTICA: Manter o envelope <eSocial> do evento INTACTO!
+        # O XSD declara <eSocial> como elemento raiz — NÃO <evtProcTrab> diretamente.
+        # SERPRO rejeita com Error 402 "evtProcTrab element is not declared" se 
+        # o <eSocial> wrapper for removido.
+        #
+        # XML assinado: <eSocial xmlns="NS_EVENTO"><evtProcTrab>...</evtProcTrab><Signature>...</Signature></eSocial>
+        # Lote precisa: <evento><eSocial xmlns="NS_EVENTO"><evtProcTrab>...</evtProcTrab><Signature>...</Signature></eSocial></evento>
+        # 
+        # Ou seja: o XML assinado vai INTEIRO dentro de <evento>, apenas sem <?xml?>
+        
+        xml_evento_final = xml_evento_limpo
+        
+        print(f"🔍 DEBUG: Primeiros 300 chars do evento no lote:\n{xml_evento_final[:300]}")
         
         # Gerar ID único para o evento do lote
         # Formato: ID + tipo_insc + nr_insc + timestamp (AAAAMMDDHHMMSS) + sequencial
         timestamp = datetime.now(pytz.timezone('America/Sao_Paulo')).strftime('%Y%m%d%H%M%S')
         
-        # EXTRAÇÃO DO ID: Extrair ID do evtProcTrab (atributo Id)
+        # EXTRAÇÃO DO ID: Extrair ID do evento (evtProcTrab ou evtContProc)
         import re
         import logging
         
-        # Obter ID diretamente do XML string
-        id_match = re.search(r'<evtProcTrab[^>]*\s+Id="([^"]+)"', xml_evento_final)
+        # Obter ID diretamente do XML string (funciona para S-2500 e S-2501)
+        id_match = re.search(r'<evt\w+[^>]*\s+Id="([^"]+)"', xml_evento_final)
         id_evt_interno = id_match.group(1) if id_match else None
         
         if id_evt_interno:
@@ -373,21 +331,21 @@ class ESocialClient:
             id_evt_interno = None
             logging.warning("⚠️ ID não encontrado no XML do evento")
         
-        # 🎯 ID do <evento> no lote - DEVE ter NO MÁXIMO 36 caracteres
-        # Formato: ID + tpInsc (1) + nrInsc (14) + timestamp (14) = 31 chars
-        # Sobram 5 chars para sequencial
-        nr_insc_limpo = ''.join(filter(str.isdigit, nr_insc_empregador))[-14:]  # Últimos 14 dígitos
-        timestamp_curto = datetime.now(pytz.timezone('America/Sao_Paulo')).strftime('%Y%m%d%H%M%S')  # 14 chars
-        import random
-        sequencial = str(random.randint(10000, 99999))  # 5 chars
-        
-        # ID final: ID(2) + tpInsc(1) + nrInsc(14) + timestamp(14) + seq(5) = 36 chars
-        id_evento = f"ID{tp_insc_empregador}{nr_insc_limpo}{timestamp_curto}{sequencial}"
-        
-        # Garantir que não ultrapasse 36 caracteres
-        if len(id_evento) > 36:
-            id_evento = id_evento[:36]
-            logging.warning(f"⚠️ ID truncado para 36 caracteres: {id_evento}")
+        # 🎯 ID do <evento> no lote - DEVE SER IGUAL ao Id do evento interno (evtProcTrab/evtContProc)
+        # SERPRO erro 555: "A tag evento do lote contém na tag conteúdo um evento cujo identificador é diferente deste"
+        if id_evt_interno:
+            id_evento = id_evt_interno
+            logging.info(f"📋 Usando ID do evento interno para o lote: {id_evento}")
+        else:
+            # Fallback: gerar ID se não encontrou no XML (não deve acontecer)
+            nr_insc_limpo = ''.join(filter(str.isdigit, nr_insc_empregador))[-14:]
+            timestamp_curto = datetime.now(pytz.timezone('America/Sao_Paulo')).strftime('%Y%m%d%H%M%S')
+            import random
+            sequencial = str(random.randint(10000, 99999))
+            id_evento = f"ID{tp_insc_empregador}{nr_insc_limpo}{timestamp_curto}{sequencial}"
+            if len(id_evento) > 36:
+                id_evento = id_evento[:36]
+            logging.warning(f"⚠️ ID interno não encontrado, gerado novo: {id_evento}")
         
         print(f"📋 ID do <evento> no lote: {id_evento} (tamanho: {len(id_evento)})")
         logging.info(f"📋 ID do <evento> no lote: {id_evento} (tamanho: {len(id_evento)})")
@@ -561,7 +519,12 @@ class ESocialClient:
             )
             
             erros = []
+            erros_estruturados = []
             for ocorr in ocorrencias:
+                tipo = (
+                    ocorr.xpath('.//ns:tipo/text()', namespaces=namespaces) or
+                    ocorr.xpath('.//*[local-name()="tipo"]/text()')
+                )
                 codigo = (
                     ocorr.xpath('.//ns:codigo/text()', namespaces=namespaces) or
                     ocorr.xpath('.//*[local-name()="codigo"]/text()')
@@ -572,6 +535,11 @@ class ESocialClient:
                 )
                 if codigo and descr:
                     erros.append(f"{codigo[0]}: {descr[0]}")
+                    erros_estruturados.append({
+                        'tipo': tipo[0] if tipo else '1',
+                        'codigo': codigo[0],
+                        'descricao': descr[0]
+                    })
             
             return {
                 'sucesso': status[0] == '201' if status else False,  # 201 = Lote recebido com sucesso
@@ -580,6 +548,7 @@ class ESocialClient:
                 'protocolo': protocolo[0] if protocolo else None,
                 'dh_recepcao': dh_recepcao[0] if dh_recepcao else None,
                 'ocorrencias': erros if erros else None,
+                'ocorrencias_estruturadas': erros_estruturados if erros_estruturados else None,
                 'response_xml': response_text  # Para debug
             }
             
@@ -680,33 +649,77 @@ class ESocialClient:
                 # Parsear resposta XML
                 xml_response = etree.fromstring(response.text.encode('utf-8'))
                 
-                # Extrair status
-                status = xml_response.xpath('//*[local-name()="cdResposta"]/text()')
-                descricao = xml_response.xpath('//*[local-name()="descResposta"]/text()')
+                # ===== EXTRAIR STATUS DO LOTE (nível do lote) =====
+                # O <status> direto do <retornoProcessamentoLoteEventos>
+                lote_status_nodes = xml_response.xpath(
+                    '//*[local-name()="retornoProcessamentoLoteEventos"]/*[local-name()="status"]/*[local-name()="cdResposta"]/text()'
+                )
+                lote_desc_nodes = xml_response.xpath(
+                    '//*[local-name()="retornoProcessamentoLoteEventos"]/*[local-name()="status"]/*[local-name()="descResposta"]/text()'
+                )
+                lote_status = lote_status_nodes[0] if lote_status_nodes else None
+                lote_desc = lote_desc_nodes[0] if lote_desc_nodes else None
+                
+                # ===== EXTRAIR STATUS DO EVENTO (nível do evento individual) =====
+                # O <processamento>/<cdResposta> dentro de <retornoEvento>
+                evento_status_nodes = xml_response.xpath(
+                    '//*[local-name()="retornoEventos"]//*[local-name()="processamento"]/*[local-name()="cdResposta"]/text()'
+                )
+                evento_desc_nodes = xml_response.xpath(
+                    '//*[local-name()="retornoEventos"]//*[local-name()="processamento"]/*[local-name()="descResposta"]/text()'
+                )
+                evento_status = evento_status_nodes[0] if evento_status_nodes else None
+                evento_desc = evento_desc_nodes[0] if evento_desc_nodes else None
+                
                 recibos = xml_response.xpath('//*[local-name()="nrRecibo"]/text()')
                 
-                # 🔍 DEBUG - Salvar resposta completa quando houver erro
-                if status and status[0] != '201':
+                # Determinar código e descrição reais para retorno
+                # Se o lote foi processado (201) mas o evento tem erro, usar o status do EVENTO
+                if lote_status == '201' and evento_status and evento_status != '201':
+                    codigo_final = evento_status
+                    descricao_final = evento_desc or lote_desc
+                    sucesso = False
+                    logging.warning(f"⚠️ Lote processado (201) mas EVENTO rejeitado com código {evento_status}: {evento_desc}")
+                elif lote_status:
+                    codigo_final = lote_status
+                    descricao_final = lote_desc
+                    sucesso = lote_status == '201' and (not evento_status or evento_status == '201')
+                else:
+                    # Fallback: usar qualquer cdResposta encontrado
+                    all_status = xml_response.xpath('//*[local-name()="cdResposta"]/text()')
+                    all_desc = xml_response.xpath('//*[local-name()="descResposta"]/text()')
+                    codigo_final = all_status[0] if all_status else None
+                    descricao_final = all_desc[0] if all_desc else None
+                    sucesso = codigo_final == '201' if codigo_final else False
+                
+                # 🔍 DEBUG - Salvar resposta completa quando houver erro (lote ou evento)
+                if not sucesso:
                     import datetime
                     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-                    debug_file = f"_debug_xml/debug_erro_{status[0]}_{timestamp}.xml"
+                    debug_file = f"_debug_xml/debug_erro_{codigo_final}_{timestamp}.xml"
                     with open(debug_file, 'w', encoding='utf-8') as f:
                         f.write(response.text)
                     logging.info(f"💾 Resposta de erro salva em: {debug_file}")
                 
-                # Extrair ocorrências
+                # Extrair ocorrências (todas do XML)
                 ocorrencias_lista = []
                 ocorrencias = xml_response.xpath('//*[local-name()="ocorrencia"]')
                 for oc in ocorrencias:
+                    tipo = oc.xpath('.//*[local-name()="tipo"]/text()')
                     codigo = oc.xpath('.//*[local-name()="codigo"]/text()')
                     desc_oc = oc.xpath('.//*[local-name()="descricao"]/text()')
                     if codigo and desc_oc:
-                        ocorrencias_lista.append(f"{codigo[0]}: {desc_oc[0]}")
+                        tipo_str = f"Tipo {tipo[0]} - " if tipo else ""
+                        ocorrencias_lista.append(f"{tipo_str}Codigo {codigo[0]}: {desc_oc[0]}")
                 
                 return {
-                    'sucesso': status[0] == '201' if status else False,
-                    'codigo_resposta': status[0] if status else None,
-                    'descricao': descricao[0] if descricao else None,
+                    'sucesso': sucesso,
+                    'codigo_resposta': codigo_final,
+                    'descricao': descricao_final,
+                    'codigo_lote': lote_status,
+                    'descricao_lote': lote_desc,
+                    'codigo_evento': evento_status,
+                    'descricao_evento': evento_desc,
                     'recibos': recibos if recibos else None,
                     'ocorrencias': ocorrencias_lista if ocorrencias_lista else None,
                     'xml_resposta': response.text
@@ -933,19 +946,44 @@ class ESocialClient:
                             # EVENTO REJEITADO!
                             logger.error(f"❌ EVENTO REJEITADO - Código {cd_evento[0]}: {desc_evento[0] if desc_evento else 'Erro desconhecido'}")
                             
+                            # Extrair ocorrências DETALHADAS de dentro de <processamento><ocorrencias>
+                            ocorrencias_detalhadas = []
+                            proc_ocorrencias = xml_response.xpath('//*[local-name()="retornoEvento"]//*[local-name()="processamento"]//*[local-name()="ocorrencia"]')
+                            for oc_item in proc_ocorrencias:
+                                tipo_oc = oc_item.xpath('.//*[local-name()="tipo"]/text()')
+                                codigo_oc = oc_item.xpath('.//*[local-name()="codigo"]/text()')
+                                descricao_oc = oc_item.xpath('.//*[local-name()="descricao"]/text()')
+                                loc_oc = oc_item.xpath('.//*[local-name()="localizacao"]/text()')
+                                if codigo_oc:
+                                    ocorrencias_detalhadas.append({
+                                        'tipo': tipo_oc[0] if tipo_oc else '1',
+                                        'codigo': codigo_oc[0],
+                                        'descricao': descricao_oc[0] if descricao_oc else 'Sem descrição',
+                                        'localizacao': loc_oc[0] if loc_oc else None
+                                    })
+                                    logger.error(f"   📋 Ocorrência: Tipo {tipo_oc[0] if tipo_oc else '?'} - Código {codigo_oc[0]}: {descricao_oc[0] if descricao_oc else '?'}")
+                            
+                            # Se não encontrou ocorrências detalhadas, usar o código principal
+                            if not ocorrencias_detalhadas:
+                                ocorrencias_detalhadas = [{
+                                    'tipo': '1',
+                                    'codigo': cd_evento[0],
+                                    'descricao': desc_evento[0] if desc_evento else 'Erro desconhecido'
+                                }]
+                            
+                            # Descrição mais útil: usar primeira ocorrência detalhada
+                            descricao_util = ocorrencias_detalhadas[0]['descricao'] if ocorrencias_detalhadas else (desc_evento[0] if desc_evento else 'Erro desconhecido')
+                            
                             return {
                                 'sucesso': False,
                                 'rejeitado': True,
                                 'mensagem': f'Evento rejeitado pelo eSocial (Código {cd_evento[0]})',
-                                'detalhes': desc_evento[0] if desc_evento else 'Erro desconhecido',
-                                'ocorrencias': [{
-                                    'tipo': '1',
-                                    'codigo': cd_evento[0] if cd_evento else 'N/A',
-                                    'descricao': desc_evento[0] if desc_evento else 'Erro desconhecido'
-                                }],
+                                'detalhes': descricao_util,
+                                'ocorrencias': ocorrencias_detalhadas,
                                 'resposta_completa': {
                                     'cd_resposta': cd_evento[0] if cd_evento else None,
-                                    'desc_resposta': desc_evento[0] if desc_evento else None
+                                    'desc_resposta': desc_evento[0] if desc_evento else None,
+                                    'ocorrencias_detalhadas': ocorrencias_detalhadas
                                 }
                             }
                     
@@ -1039,6 +1077,9 @@ class ESocialClient:
                     encoding='UTF-8'
                 ).decode('utf-8')
                 
+                # Extrair recibo(s) do retorno
+                recibos = xml_response.xpath('//*[local-name()="nrRecibo"]/text()')
+                
                 # Salvar arquivo S-5501
                 s5501_path = self._salvar_retorno_s5501(
                     xml_original_path,
@@ -1049,7 +1090,8 @@ class ESocialClient:
                     'sucesso': True,
                     'mensagem': 'Retorno S-5501 baixado com sucesso',
                     's5501_path': s5501_path,
-                    'protocolo': protocolo
+                    'protocolo': protocolo,
+                    'recibos': recibos if recibos else None
                 }
                 
             finally:
