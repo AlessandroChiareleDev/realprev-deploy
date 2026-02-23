@@ -12,7 +12,9 @@ from esocial.esocial_client import ESocialClient
 from esocial.certificate_manager import CertificateManager
 import sqlite3
 
-CNPJ = "33890542000136"
+CNPJ = "05969071000110"
+CNPJ_BASE = "05969071"  # 8 primeiros dígitos (obrigatório p/ empregadores não-públicos)
+CNPJ_ID = CNPJ_BASE.ljust(14, '0')  # Zero-padded a 14 posições para o ID do evento
 CPF_RESPONSAVEL = "09332337870"
 NAMESPACE = "http://www.esocial.gov.br/schema/evt/evtInfoEmpregador/v_S_01_03_00"
 
@@ -24,7 +26,7 @@ print("="*80)
 root = etree.Element("eSocial", nsmap={None: NAMESPACE})
 timestamp = datetime.now(pytz.timezone('America/Sao_Paulo')).strftime('%Y%m%d%H%M%S')
 seq = str(random.randint(10000, 99999))
-evento_id = f"ID1{CNPJ}{timestamp}{seq}"
+evento_id = f"ID1{CNPJ_ID}{timestamp}{seq}"
 
 evt = etree.SubElement(root, "evtInfoEmpregador", Id=evento_id)
 
@@ -35,7 +37,7 @@ etree.SubElement(ide_evento, "verProc").text = "1.0"
 
 ide_emp = etree.SubElement(evt, "ideEmpregador")
 etree.SubElement(ide_emp, "tpInsc").text = "1"
-etree.SubElement(ide_emp, "nrInsc").text = CNPJ
+etree.SubElement(ide_emp, "nrInsc").text = CNPJ_BASE
 
 info_emp = etree.SubElement(evt, "infoEmpregador")
 inclusao = etree.SubElement(info_emp, "inclusao")
@@ -76,7 +78,7 @@ resultado = client.enviar_lote(
     cert_password=senha,
     grupo='1',
     tp_insc_empregador='1',
-    nr_insc_empregador=CNPJ,
+    nr_insc_empregador=CNPJ_BASE,
     tp_insc_transmissor='2',
     nr_insc_transmissor=CPF_RESPONSAVEL
 )
