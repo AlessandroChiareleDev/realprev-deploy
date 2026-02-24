@@ -248,8 +248,7 @@ function WizardContent({ company, employee, existingDraft }) {
         {/* Step Content */}
         <div style={styles.stepContent}>
           <h2 style={styles.stepTitle}>
-            <span>{currentStepInfo.icon}</span>
-            {currentStepInfo.title}
+            {currentStepInfo.id}. {currentStepInfo.title}
           </h2>
           
           {renderStep()}

@@ -136,7 +136,6 @@ const MonthInput = ({ value, onChange, style, ...props }) => {
  */
 
 // Constantes de meses (fora do componente para evitar re-criação)
-const MONTH_NAMES = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
 const MONTH_FULL_NAMES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
 // Opções de dias para infoInterm (0-31)
@@ -219,12 +218,6 @@ export default function Step6BaseTributos() {
     return months;
   }, [infoVlr.compIni, infoVlr.compFim]);
 
-  // Anos únicos para o grid
-  const uniqueYears = useMemo(() => {
-    const yearsSet = new Set(availableMonths.map(m => m.year));
-    return Array.from(yearsSet).sort((a, b) => a - b);
-  }, [availableMonths]);
-
   // Auto-criar períodos quando indReperc é 1 ou 5 (com tributação/FGTS)
   useEffect(() => {
     if (['1', '5'].includes(infoVlr.indReperc) && availableMonths.length > 0 && periodos.length === 0) {
@@ -302,27 +295,11 @@ export default function Step6BaseTributos() {
     });
   }, [updateFormData]);
 
-  // Helpers para períodos
-  const isMonthAvailable = (year, month) => {
-    const perRef = `${year}-${String(month).padStart(2, '0')}`;
-    return availableMonths.some(m => m.perRef === perRef);
-  };
-
+  // Helper para verificar se período está preenchido
   const isMonthFilled = (perRef) => {
     const period = periodos.find(p => p.perRef === perRef);
     if (!period) return false;
     return period.baseCalculo?.vrBcCpMensal !== '' && period.baseCalculo?.vrBcCpMensal !== undefined;
-  };
-
-  const isCurrentMonth = (perRef) => {
-    return periodos[currentPeriodIndex]?.perRef === perRef;
-  };
-
-  const selectMonth = (perRef) => {
-    const idx = periodos.findIndex(p => p.perRef === perRef);
-    if (idx >= 0) {
-      setCurrentPeriodIndex(idx);
-    }
   };
 
   // Atualizar campo do período
@@ -667,21 +644,6 @@ export default function Step6BaseTributos() {
       marginTop: '20px',
       border: '1px solid #a5d6a7'
     },
-    monthGrid: {
-      display: 'grid',
-      gridTemplateColumns: 'repeat(12, 1fr)',
-      gap: '8px'
-    },
-    monthButton: {
-      padding: '10px 4px',
-      borderRadius: '8px',
-      fontSize: '12px',
-      fontWeight: '600',
-      cursor: 'pointer',
-      transition: 'all 0.2s ease',
-      position: 'relative',
-      border: '2px solid'
-    },
     actionButton: {
       padding: '8px 12px',
       border: '1px solid #d1d5db',
@@ -738,22 +700,6 @@ export default function Step6BaseTributos() {
       background: '#fff',
       borderRadius: '8px',
       border: '1px solid #e5e7eb'
-    },
-    legend: {
-      display: 'flex',
-      gap: '16px',
-      marginTop: '16px',
-      flexWrap: 'wrap'
-    },
-    legendItem: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '6px'
-    },
-    legendBox: {
-      width: '16px',
-      height: '16px',
-      borderRadius: '4px'
     },
     summaryGrid: {
       display: 'grid',
@@ -984,120 +930,6 @@ export default function Step6BaseTributos() {
                   </div>
                 </div>
               )}
-
-              {/* Grid de Anos */}
-              <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '14px', fontWeight: '600', color: '#333', marginRight: '8px' }}>Anos:</span>
-                {uniqueYears.map(year => (
-                  <span key={year} style={{
-                    padding: '6px 16px',
-                    border: '1px solid #e5e7eb',
-                    borderRadius: '6px',
-                    background: '#fff',
-                    fontSize: '14px',
-                    fontWeight: '500',
-                    color: '#374151'
-                  }}>
-                    {year}
-                  </span>
-                ))}
-              </div>
-
-              {/* Grid de Meses por Ano */}
-              {uniqueYears.map(year => (
-                <div key={year} style={{ marginBottom: '20px' }}>
-                  <p style={{ fontSize: '13px', fontWeight: '600', color: '#374151', marginBottom: '10px' }}>{year}</p>
-                  <div style={styles.monthGrid}>
-                    {Array.from({ length: 12 }, (_, i) => i + 1).map(month => {
-                      const perRef = `${year}-${String(month).padStart(2, '0')}`;
-                      const available = isMonthAvailable(year, month);
-                      const filled = isMonthFilled(perRef);
-                      const current = isCurrentMonth(perRef);
-
-                      let bgColor = '#f9fafb';
-                      let borderColor = '#e5e7eb';
-                      let textColor = '#d1d5db';
-                      let boxShadow = 'none';
-
-                      if (available) {
-                        if (filled) {
-                          bgColor = '#22c55e';
-                          borderColor = '#16a34a';
-                          textColor = '#fff';
-                          boxShadow = '0 2px 4px rgba(34, 197, 94, 0.3)';
-                        } else if (current) {
-                          bgColor = '#9333ea';
-                          borderColor = '#7e22ce';
-                          textColor = '#fff';
-                          boxShadow = '0 2px 8px rgba(147, 51, 234, 0.4)';
-                        } else {
-                          bgColor = '#fff';
-                          borderColor = '#d1d5db';
-                          textColor = '#374151';
-                        }
-                      }
-
-                      return (
-                        <button
-                          key={month}
-                          type="button"
-                          onClick={() => available && selectMonth(perRef)}
-                          disabled={!available}
-                          style={{
-                            ...styles.monthButton,
-                            background: bgColor,
-                            borderColor,
-                            color: textColor,
-                            boxShadow,
-                            cursor: available ? 'pointer' : 'not-allowed'
-                          }}
-                        >
-                          {MONTH_NAMES[month - 1]}
-                          {filled && (
-                            <span style={{
-                              position: 'absolute',
-                              top: '-4px',
-                              right: '-4px',
-                              width: '14px',
-                              height: '14px',
-                              background: '#fff',
-                              borderRadius: '50%',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: '10px',
-                              boxShadow: '0 1px 2px rgba(0,0,0,0.2)',
-                              color: '#22c55e'
-                            }}>
-                              ✓
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-
-              {/* Legenda */}
-              <div style={styles.legend}>
-                <div style={styles.legendItem}>
-                  <div style={{ ...styles.legendBox, background: '#9333ea' }} />
-                  <span style={{ fontSize: '12px', color: '#666' }}>Mês atual</span>
-                </div>
-                <div style={styles.legendItem}>
-                  <div style={{ ...styles.legendBox, background: '#22c55e' }} />
-                  <span style={{ fontSize: '12px', color: '#666' }}>Preenchido</span>
-                </div>
-                <div style={styles.legendItem}>
-                  <div style={{ ...styles.legendBox, background: '#fff', border: '1px solid #d1d5db' }} />
-                  <span style={{ fontSize: '12px', color: '#666' }}>Disponível</span>
-                </div>
-                <div style={styles.legendItem}>
-                  <div style={{ ...styles.legendBox, background: '#f9fafb', border: '1px solid #e5e7eb' }} />
-                  <span style={{ fontSize: '12px', color: '#666' }}>Indisponível</span>
-                </div>
-              </div>
 
               {/* Formulário do Período Atual */}
               {currentPeriod && (

@@ -240,8 +240,8 @@ export function WizardProvider({ children, companyId, employeeId, existingDraft 
         return formData.infoContr?.ideEstab?.infoVlr?.idePeriodo?.length > 0;
       case 6: // Step 7 - Revisar e Salvar
         return formData.validacao?.isValid;
-      case 7: // Step 8 - Repositório (sempre acessível)
-        return true;
+      case 7: // Step 8 - Repositório (não tem estado de completude)
+        return false;
       default:
         return false;
     }
