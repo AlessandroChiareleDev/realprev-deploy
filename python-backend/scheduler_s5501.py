@@ -419,6 +419,218 @@ def verificar_e_baixar_s5501_pendentes():
         logger.error(f"❌ Erro geral no scheduler: {str(e)}")
     finally:
         db.close()
+    
+    # ==============================
+    # TAMBÉM VERIFICAR S-2500 DRAFTS
+    # ==============================
+    verificar_e_baixar_s5501_s2500_pendentes()
+
+
+def verificar_e_baixar_s5501_s2500_pendentes():
+    """
+    Verifica drafts S-2500 com protocolo mas sem S-5501 baixado
+    e tenta baixar automaticamente.
+    
+    Complementa o scheduler principal que só cobre S-2501 (ReposWebService).
+    """
+    import json
+    import os
+    import tempfile
+    import ntpath
+    
+    timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    logger.info(f"🔄 [{timestamp}] Verificando S-2500 drafts pendentes de S-5501...")
+    
+    db = SessionLocal()
+    try:
+        # Buscar drafts S-2500 com protocolo, enviados/processados, mas sem S-5501
+        drafts_pendentes = db.query(models.S2500Draft).filter(
+            models.S2500Draft.protocolo.isnot(None),
+            models.S2500Draft.protocolo != '',
+            models.S2500Draft.status.in_(['sent', 'processed']),
+            models.S2500Draft.s5501_xml.is_(None)
+        ).all()
+        
+        if not drafts_pendentes:
+            logger.info(f"✅ [{timestamp}] Nenhum draft S-2500 pendente de S-5501")
+            return
+        
+        logger.info(f"📋 [{timestamp}] Encontrados {len(drafts_pendentes)} draft(s) S-2500 pendente(s) de S-5501")
+        
+        # Buscar certificado ativo
+        certificado = db.query(models.Certificado).filter(
+            models.Certificado.ativo == True
+        ).first()
+        
+        if not certificado:
+            logger.error("❌ [S2500] Nenhum certificado ativo encontrado")
+            return
+        
+        # Descriptografar senha
+        cert_manager = CertificateManager()
+        try:
+            senha_certificado = cert_manager.decrypt_password(certificado.senha_encrypted)
+        except Exception as e:
+            logger.error(f"❌ [S2500] Erro ao descriptografar senha do certificado: {e}")
+            return
+        
+        cert_filename = ntpath.basename(certificado.arquivo_path)
+        cert_full_path = os.path.join(os.path.dirname(__file__), "certificados", cert_filename)
+        
+        if not os.path.exists(cert_full_path):
+            logger.error(f"❌ [S2500] Certificado não encontrado: {cert_full_path}")
+            return
+        
+        client = ESocialClient(ambiente=ESOCIAL_AMBIENTE)
+        sucessos = 0
+        erros = 0
+        processando = 0
+        
+        for draft in drafts_pendentes:
+            logger.info(f"📄 [S2500] Processando draft ID {draft.id} - CPF: {draft.cpf_trab} - Protocolo: {draft.protocolo}")
+            
+            try:
+                # Obter XML do draft para usar como referência
+                xml_gerado = draft.xml_gerado
+                if not xml_gerado:
+                    # Tentar extrair do form_data
+                    try:
+                        import json as json_lib
+                        form_data = json_lib.loads(draft.form_data) if isinstance(draft.form_data, str) else draft.form_data
+                        xml_gerado = form_data.get("xmlGerado") if form_data else None
+                    except Exception:
+                        pass
+                
+                if not xml_gerado:
+                    logger.warning(f"⚠️  [S2500] Draft {draft.id}: XML não encontrado, pulando")
+                    erros += 1
+                    continue
+                
+                # Criar arquivo temporário com o XML
+                with tempfile.NamedTemporaryFile(mode='w', suffix='.xml', delete=False, encoding='utf-8') as tmp:
+                    tmp.write(xml_gerado)
+                    xml_temp_path = tmp.name
+                
+                try:
+                    # Determinar dados do empregador
+                    tp_insc = "1"
+                    nr_insc = draft.nr_insc or ""
+                    
+                    if not nr_insc:
+                        # Buscar da tabela normalizada
+                        ide_emp = db.query(models.S2500IdeEmpregador).filter(
+                            models.S2500IdeEmpregador.draft_id == draft.id
+                        ).first()
+                        if ide_emp and ide_emp.nrInsc:
+                            tp_insc = ide_emp.tpInsc or "1"
+                            nr_insc = ide_emp.nrInsc
+                    
+                    if not nr_insc:
+                        # Fallback: primeiro empregador do sistema
+                        empregador = db.query(models.IdeEmpregador).first()
+                        if empregador:
+                            nr_insc = empregador.nrinsc
+                            tp_insc = str(empregador.tpinsc)
+                    
+                    if not nr_insc:
+                        logger.warning(f"⚠️  [S2500] Draft {draft.id}: CNPJ do empregador não encontrado")
+                        erros += 1
+                        continue
+                    
+                    # Consultar e baixar S-5501
+                    resultado = client.consultar_e_baixar_s5501(
+                        protocolo=draft.protocolo,
+                        xml_original_path=xml_temp_path,
+                        cert_path=cert_full_path,
+                        cert_password=senha_certificado,
+                        tp_insc_empregador=tp_insc,
+                        nr_insc_empregador=nr_insc
+                    )
+                    
+                    if not resultado['sucesso']:
+                        if resultado.get('rejeitado'):
+                            logger.error(f"❌ [S2500] Draft {draft.id}: REJEITADO pelo eSocial")
+                            import json as json_lib
+                            draft.status = "rejected"
+                            draft.ocorrencias = json_lib.dumps(resultado.get('ocorrencias', []), ensure_ascii=False)
+                            draft.updated_at = datetime.utcnow()
+                            db.commit()
+                            erros += 1
+                            continue
+                        
+                        if resultado.get('processando') == '201':
+                            tempo_espera = datetime.now() - (draft.sent_at or datetime.now())
+                            dias = tempo_espera.days
+                            horas = tempo_espera.seconds // 3600
+                            
+                            if dias == 0:
+                                tempo_msg = f"{horas}h"
+                            elif dias == 1:
+                                tempo_msg = f"{dias} dia"
+                            else:
+                                tempo_msg = f"{dias} dias"
+                            
+                            mensagem_status = f"⏳ Aguardando retorno S-5501 (eSocial processando há {tempo_msg})"
+                            
+                            if dias >= SCHEDULER_ALERT_DAYS:
+                                mensagem_status += " ⚠️ Verifique no portal eSocial."
+                                logger.warning(f"⚠️  [S2500] Draft {draft.id}: Aguardando S-5501 há {dias} dias")
+                            
+                            logger.info(f"⏳ [S2500] Draft {draft.id}: {mensagem_status}")
+                            draft.ocorrencias = mensagem_status
+                            draft.updated_at = datetime.utcnow()
+                            db.commit()
+                            processando += 1
+                        else:
+                            logger.warning(f"⚠️  [S2500] Draft {draft.id}: {resultado.get('mensagem', resultado.get('erro'))}")
+                            erros += 1
+                        continue
+                    
+                    # S-5501 baixado com sucesso!
+                    s5501_path = resultado['s5501_path']
+                    
+                    with open(s5501_path, 'r', encoding='utf-8') as f:
+                        s5501_xml_content = f.read()
+                    
+                    import json as json_lib
+                    
+                    draft.s5501_xml = s5501_xml_content
+                    draft.s5501_path = s5501_path
+                    draft.s5501_baixado_em = datetime.utcnow()
+                    draft.status = "processed"
+                    draft.updated_at = datetime.utcnow()
+                    
+                    if resultado.get('recibos'):
+                        draft.recibos = json_lib.dumps(resultado['recibos'], ensure_ascii=False)
+                        draft.nr_rec_arq_base = resultado['recibos'][0] if len(resultado['recibos']) == 1 else json_lib.dumps(resultado['recibos'], ensure_ascii=False)
+                    
+                    # Atualizar ocorrencias com sucesso
+                    draft.ocorrencias = f"✅ S-5501 baixado automaticamente pelo scheduler"
+                    
+                    db.commit()
+                    
+                    logger.info(f"✅ [S2500] Draft {draft.id}: S-5501 baixado e salvo com sucesso! Path: {s5501_path}")
+                    sucessos += 1
+                    
+                finally:
+                    # Limpar arquivo temporário
+                    try:
+                        os.unlink(xml_temp_path)
+                    except Exception:
+                        pass
+                    
+            except Exception as e:
+                logger.error(f"❌ [S2500] Erro ao processar draft {draft.id}: {str(e)}")
+                erros += 1
+                db.rollback()
+        
+        logger.info(f"📊 [{timestamp}] Resumo S-2500: {sucessos} sucesso(s), {processando} aguardando, {erros} erro(s)")
+        
+    except Exception as e:
+        logger.error(f"❌ Erro geral no scheduler S-2500: {str(e)}")
+    finally:
+        db.close()
+
 
 # Criar scheduler global
 scheduler = None

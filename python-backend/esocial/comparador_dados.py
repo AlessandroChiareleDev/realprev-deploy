@@ -325,7 +325,7 @@ def extrair_dados_xml(xml_path: str) -> dict:
         root = tree.getroot()
         
         # Namespace do eSocial
-        ns = {'esocial': 'http://www.esocial.gov.br/schema/evt/evtInfoContribProc/v_S_01_03_00'}
+        ns = {'esocial': 'http://www.esocial.gov.br/schema/evt/evtContProc/v_S_01_03_00'}
         
         dados = {
             'contribuicoes': {},

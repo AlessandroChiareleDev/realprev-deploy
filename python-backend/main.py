@@ -1948,9 +1948,21 @@ def generate_s2501_xml_endpoint(
             ide_transmissor=ide_transmissor
         )
         
-        # Buscar empregador para CNPJ
-        empregador = db.query(models.IdeEmpregador).first()
-        cnpj = empregador.nrinsc if empregador else ""
+        # Extrair CNPJ do empregador correto dos dados gerados (usa lookup hierárquico)
+        primeiro_xml_temp, primeiro_dados_temp = xmls_gerados[0]
+        cnpj = primeiro_dados_temp.get('nrinsc_empregador_full', '')
+        if not cnpj:
+            # Fallback: buscar pelo company_id do trabalhador
+            cpf_limpo = ''.join(filter(str.isdigit, cpf_trab))
+            trab = db.query(models.IdeTrab).filter(models.IdeTrab.cpfTrab == cpf_limpo).first()
+            if trab and hasattr(trab, 'company_id') and trab.company_id:
+                emp = db.query(models.IdeEmpregador).filter(models.IdeEmpregador.id == trab.company_id).first()
+                cnpj = emp.nrinsc if emp else ""
+            else:
+                empregador = db.query(models.IdeEmpregador).first()
+                cnpj = empregador.nrinsc if empregador else ""
+        
+        logging.info(f"[S2501-GENERATE] CNPJ empregador para registro: {cnpj}")
         
         # Processar cada XML gerado
         registros_criados = []
@@ -2133,9 +2145,21 @@ def generate_s3500_xml_endpoint(
         with open(file_path, 'w', encoding='utf-8') as f:
             f.write(xml_string)
         
-        # Buscar CNPJ do empregador
-        empregador = db.query(models.IdeEmpregador).first()
-        cnpj_empregador = empregador.nrinsc if empregador else None
+        # Buscar CNPJ do empregador correto dos dados gerados (usa lookup hierárquico)
+        cnpj_empregador = dados.get('nrinsc_empregador_full', '')
+        if not cnpj_empregador:
+            # Fallback: buscar pelo company_id do trabalhador se CPF disponível
+            if cpf_trab:
+                cpf_limpo = ''.join(filter(str.isdigit, cpf_trab))
+                trab = db.query(models.IdeTrab).filter(models.IdeTrab.cpfTrab == cpf_limpo).first()
+                if trab and hasattr(trab, 'company_id') and trab.company_id:
+                    emp = db.query(models.IdeEmpregador).filter(models.IdeEmpregador.id == trab.company_id).first()
+                    cnpj_empregador = emp.nrinsc if emp else None
+            if not cnpj_empregador:
+                empregador = db.query(models.IdeEmpregador).first()
+                cnpj_empregador = empregador.nrinsc if empregador else None
+        
+        logging.info(f"[S3500-GENERATE] CNPJ empregador para registro: {cnpj_empregador}")
         
         # Registrar no banco de dados
         db_repos = models.ReposWebService(
@@ -4015,17 +4039,14 @@ def send_s2500_esocial(
                 detail="Dados do empregador não encontrados. Preencha o formulário corretamente."
             )
         
-        # 🔥 CRÍTICO: Completar CNPJ/CPF com zeros se necessário
+        # 🔥 CRÍTICO: CNPJ do empregador no lote deve ser RAIZ (8 dígitos) para coincidir com S-1000
+        # eSocial regra 646: empregadores não-públicos (natJur != 1XX-X) usam CNPJ raiz
         if tp_insc_empregador == '1':  # CNPJ
-            # CNPJ completo: 14 dígitos (raiz 8 + filial 4 + DV 2)
-            if len(nr_insc_empregador) == 8:
-                # Tem apenas raiz, completar com 000136 (matriz padrão SERPRO)
-                nr_insc_empregador = nr_insc_empregador + '000136'
-                logging.warning(f"CNPJ incompleto, completado para: {nr_insc_empregador}")
-            elif len(nr_insc_empregador) < 14:
-                # Preencher com zeros à esquerda até 14 dígitos
-                nr_insc_empregador = nr_insc_empregador.zfill(14)
-                logging.warning(f"CNPJ ajustado para 14 digitos: {nr_insc_empregador}")
+            # Extrair raiz (8 dígitos) - DEVE coincidir com S-1000
+            nr_insc_empregador = ''.join(filter(str.isdigit, nr_insc_empregador))[:8]
+            if len(nr_insc_empregador) < 8:
+                nr_insc_empregador = nr_insc_empregador.zfill(8)
+            logging.info(f"CNPJ empregador (raiz 8 dig): {nr_insc_empregador}")
         elif tp_insc_empregador == '2':  # CPF
             # CPF completo: 11 dígitos
             if len(nr_insc_empregador) < 11:
@@ -4205,20 +4226,23 @@ def send_s2500_esocial(
                 
                 s5501_resultado = {
                     "baixado": False,
-                    "mensagem": resultado_s5501.get('mensagem', 'Erro ao baixar S-5501 automaticamente')
+                    "mensagem": resultado_s5501.get('mensagem', 'S-5501 será baixado automaticamente pelo scheduler.')
                 }
         
         except Exception as e:
             logging.error(f"[S2500 ENVIO] Excecao ao baixar S-5501 automaticamente: {e}", exc_info=True)
             
-            # Registrar excecao em ocorrencias
-            draft.ocorrencias = f"Erro ao baixar S-5501: {str(e)[:200]}"
+            # Não sobrescrever ocorrencias com erro de S-5501 se o envio foi bem-sucedido
+            if draft.status == "sent":
+                draft.ocorrencias = "Aguardando retorno S-5501. O scheduler tentará automaticamente."
+            else:
+                draft.ocorrencias = f"Erro ao baixar S-5501: {str(e)[:200]}"
             draft.updated_at = datetime.utcnow()
             db.commit()
             
             s5501_resultado = {
                 "baixado": False,
-                "mensagem": f"Erro: {str(e)}"
+                "mensagem": "S-5501 será baixado automaticamente pelo scheduler a cada 15 min."
             }
         
         # 13. Retornar sucesso
@@ -6459,12 +6483,13 @@ async def baixar_retorno_s5501_automatico(
                 detail="Nenhum certificado ativo encontrado no sistema"
             )
         
-        # Caminho do certificado
-        cert_path = os.path.join("certificados", certificado.arquivo_path)
+        # Caminho do certificado (caminho absoluto como no S-2500)
+        cert_filename = ntpath.basename(certificado.arquivo_path)
+        cert_path = os.path.join(os.path.dirname(__file__), "certificados", cert_filename)
         if not os.path.exists(cert_path):
             raise HTTPException(
                 status_code=400,
-                detail=f"Arquivo de certificado não encontrado: {cert_path}"
+                detail=f"Arquivo de certificado não encontrado: {cert_filename}"
             )
         
         # Descriptografar senha do certificado
@@ -6483,23 +6508,47 @@ async def baixar_retorno_s5501_automatico(
                 detail=f"XML original não encontrado: {xml_path}"
             )
         
-        # Buscar dados do empregador
-        empregador = db.query(models.IdeEmpregador).first()
+        # Buscar dados do empregador (prioridade: cnpjEmpr do registro → company_id do trabalhador → fallback)
+        empregador = None
+        if record.cnpjEmpr:
+            empregador = db.query(models.IdeEmpregador).filter(
+                models.IdeEmpregador.nrinsc == record.cnpjEmpr
+            ).first()
+        
+        if not empregador and record.cpfTrab:
+            cpf_limpo = ''.join(filter(str.isdigit, record.cpfTrab))
+            trab = db.query(models.IdeTrab).filter(models.IdeTrab.cpfTrab == cpf_limpo).first()
+            if trab and hasattr(trab, 'company_id') and trab.company_id:
+                empregador = db.query(models.IdeEmpregador).filter(
+                    models.IdeEmpregador.id == trab.company_id
+                ).first()
+        
+        if not empregador:
+            empregador = db.query(models.IdeEmpregador).first()
+        
         if not empregador:
             raise HTTPException(status_code=400, detail="Dados do empregador não encontrados")
+        
+        logging.info(f"[S5501-BAIXAR] Empregador encontrado: id={empregador.id}, nrinsc={empregador.nrinsc}")
         
         # Consultar e baixar S-5501
         from esocial.esocial_client import ESocialClient
         
         client = ESocialClient(ambiente=ESOCIAL_AMBIENTE)  # Ambiente via config.py
         
+        # REGRA 646: Usar CNPJ raiz (8 dígitos) para empregador não-público
+        nr_insc_emp = ''.join(filter(str.isdigit, empregador.nrinsc)) if empregador.nrinsc else ''
+        tp_insc_emp = str(empregador.tplnsc) if hasattr(empregador, 'tplnsc') and empregador.tplnsc else '1'
+        if tp_insc_emp == '1' and len(nr_insc_emp) > 8:
+            nr_insc_emp = nr_insc_emp[:8]  # Raiz CNPJ
+        
         resultado = client.consultar_e_baixar_s5501(
             protocolo=record.protocolo,
             xml_original_path=xml_path,
             cert_path=cert_path,
             cert_password=senha_certificado,
-            tp_insc_empregador='1',
-            nr_insc_empregador=empregador.nrinsc
+            tp_insc_empregador=tp_insc_emp,
+            nr_insc_empregador=nr_insc_emp
         )
         
         if not resultado['sucesso']:
@@ -7022,6 +7071,7 @@ async def enviar_esocial(
     """
     try:
         from esocial.esocial_client import ESocialClient
+        import json as json_lib
         
         # Buscar registro
         record = db.query(models.ReposWebService).filter(
@@ -7094,12 +7144,23 @@ async def enviar_esocial(
                 models.IdeEmpregador.nrinsc == record.cnpjEmpr
             ).first()
         
+        if not empregador and record.cpfTrab:
+            # Fallback: buscar pelo company_id do trabalhador
+            cpf_limpo = ''.join(filter(str.isdigit, record.cpfTrab))
+            trab = db.query(models.IdeTrab).filter(models.IdeTrab.cpfTrab == cpf_limpo).first()
+            if trab and hasattr(trab, 'company_id') and trab.company_id:
+                empregador = db.query(models.IdeEmpregador).filter(
+                    models.IdeEmpregador.id == trab.company_id
+                ).first()
+        
         if not empregador:
-            # Se não encontrou por CNPJ, pegar o primeiro empregador
+            # Último fallback: primeiro empregador
             empregador = db.query(models.IdeEmpregador).first()
         
         if not empregador:
             raise HTTPException(status_code=404, detail="Dados do empregador não encontrados no banco de dados. Configure o empregador antes de enviar.")
+        
+        logging.info(f"[ENVIAR-ESOCIAL] Empregador selecionado: id={empregador.id}, nrinsc={empregador.nrinsc}")
         
         # Determinar tipo de inscrição e número do transmissor (certificado)
         # Se certificado tem CNPJ, usar CNPJ. Caso contrário, usar CPF do titular
@@ -7112,7 +7173,11 @@ async def enviar_esocial(
             nr_insc_transmissor = '09332337870'  # CPF do titular do certificado
         
         # Limpar número de inscrição do empregador (remover formatação)
+        # REGRA 646: Lote deve usar CNPJ raiz (8 dígitos) para empregador não-público
         nr_insc_empregador_limpo = ''.join(filter(str.isdigit, empregador.nrinsc)) if empregador.nrinsc else ''
+        tp_insc_emp = str(empregador.tplnsc) if empregador.tplnsc else '1'
+        if tp_insc_emp == '1' and len(nr_insc_empregador_limpo) > 8:
+            nr_insc_empregador_limpo = nr_insc_empregador_limpo[:8]  # Usar apenas raiz CNPJ
         
         # Criar cliente eSocial
         client = ESocialClient(ambiente=ambiente)
@@ -7123,7 +7188,7 @@ async def enviar_esocial(
             cert_path=cert_full_path,
             cert_password=senha_certificado,
             grupo='2',  # Grupo 2 = Eventos Não Periódicos (S-2501 Tributos)
-            tp_insc_empregador=str(empregador.tplnsc) if empregador.tplnsc else '1',
+            tp_insc_empregador=tp_insc_emp,
             nr_insc_empregador=nr_insc_empregador_limpo,
             tp_insc_transmissor=tp_insc_transmissor,
             nr_insc_transmissor=nr_insc_transmissor
@@ -7132,15 +7197,27 @@ async def enviar_esocial(
         if not resultado.get('sucesso'):
             erro_msg = resultado.get('erro') or resultado.get('descricao') or 'Erro desconhecido'
             ocorrencias = resultado.get('ocorrencias')
+            ocorrencias_estruturadas = resultado.get('ocorrencias_estruturadas')
             if ocorrencias:
                 erro_msg += f" - Ocorrências: {'; '.join(ocorrencias)}"
             
-            # Atualizar status para RJ (Rejeitado)
+            # Atualizar status para RJ (Rejeitado) - salvar ocorrências como JSON estruturado (igual S-2500)
             record.status = 'RJ'
-            record.ocorr = erro_msg
+            if ocorrencias_estruturadas:
+                record.ocorr = json_lib.dumps(ocorrencias_estruturadas, ensure_ascii=False)
+            elif ocorrencias:
+                record.ocorr = "; ".join(ocorrencias)
+            else:
+                record.ocorr = erro_msg
             db.commit()
             
-            raise HTTPException(status_code=400, detail=erro_msg)
+            # Retornar erro com dados estruturados (igual S-2500)
+            error_detail = {
+                "message": erro_msg,
+                "ocorrencias": ocorrencias_estruturadas or ocorrencias or [],
+                "codigo_resposta": resultado.get('codigo_resposta')
+            }
+            raise HTTPException(status_code=400, detail=error_detail)
         
         # Atualizar registro com protocolo
         record.nrorecibo = resultado.get('protocolo')
@@ -7168,9 +7245,153 @@ async def enviar_esocial(
         db.commit()
         
         # Log da operação
+        protocolo = resultado.get('protocolo')
         logging.info(
-            f"ENVIAR_ESOCIAL - User: {current_user.id}, Record ID: {record_id}, Protocolo: {resultado.get('protocolo')}"
+            f"ENVIAR_ESOCIAL - User: {current_user.id}, Record ID: {record_id}, Protocolo: {protocolo}"
         )
+        
+        # DOWNLOAD AUTOMÁTICO DO S-5501 (igual S-2500)
+        logging.info(f"[S2501 ENVIO] Iniciando processo de download automático S-5501...")
+        s5501_resultado = None
+        try:
+            import time
+            logging.info(f"[S2501 ENVIO] Aguardando 5 segundos antes de consultar S-5501...")
+            time.sleep(5)
+            logging.info(f"[S2501 ENVIO] Consultando S-5501 no eSocial agora...")
+            
+            resultado_s5501 = client.consultar_e_baixar_s5501(
+                protocolo=protocolo,
+                xml_original_path=xml_full_path,
+                cert_path=cert_full_path,
+                cert_password=senha_certificado,
+                tp_insc_empregador=tp_insc_emp,
+                nr_insc_empregador=nr_insc_empregador_limpo
+            )
+            
+            logging.info(f"[S2501 ENVIO] Resultado consulta S-5501: sucesso={resultado_s5501.get('sucesso')}, processando={resultado_s5501.get('processando')}, rejeitado={resultado_s5501.get('rejeitado')}")
+            
+            if resultado_s5501.get('sucesso'):
+                s5501_path = resultado_s5501['s5501_path']
+                
+                with open(s5501_path, 'r', encoding='utf-8') as f:
+                    s5501_xml_content = f.read()
+                
+                # Parsear S-5501 e salvar na tabela RetornoS5501
+                try:
+                    from esocial.s5501_parser import S5501Parser
+                    parser = S5501Parser(s5501_xml_content)
+                    dados = parser.parse()
+                    resumo = parser.get_resumo()
+                    
+                    # Remover retorno antigo se existir
+                    retorno_existente = db.query(models.RetornoS5501).filter(
+                        models.RetornoS5501.repos_webservice_id == record.id
+                    ).first()
+                    if retorno_existente:
+                        db.delete(retorno_existente)
+                        db.flush()
+                    
+                    novo_retorno = models.RetornoS5501(
+                        repos_webservice_id=record.id,
+                        nr_rec_arq_base=resumo.get('nr_rec_arq_base', ''),
+                        tp_insc=dados.get('ide_empregador', {}).get('tp_insc', ''),
+                        nr_insc=dados.get('ide_empregador', {}).get('nr_insc', ''),
+                        nr_proc_trab=resumo.get('nr_proc_trab', ''),
+                        per_apur=resumo.get('per_apur', ''),
+                        total_periodos=resumo.get('total_periodos', 0),
+                        total_contribuicoes=resumo.get('total_contribuicoes', 0),
+                        total_irrf=resumo.get('total_irrf', 0),
+                        valor_total_contrib=resumo.get('valor_total_contrib', 0),
+                        valor_total_irrf=resumo.get('valor_total_irrf', 0),
+                        valor_total_geral=resumo.get('valor_total_geral', 0),
+                        xml_path=os.path.basename(s5501_path)
+                    )
+                    db.add(novo_retorno)
+                    db.flush()
+                    
+                    # Salvar tributos e contribuições
+                    for trib in dados.get('tributos', []):
+                        tributo_db = models.RetornoS5501Tributo(
+                            retorno_s5501_id=novo_retorno.id,
+                            per_ref=trib.get('per_ref', '')
+                        )
+                        db.add(tributo_db)
+                        db.flush()
+                        
+                        for contrib in trib.get('contribuicoes', []):
+                            db.add(models.RetornoS5501Contrib(
+                                tributo_id=tributo_db.id,
+                                tp_cr=contrib.get('tp_cr', ''),
+                                vr_cr=contrib.get('vr_cr', 0)
+                            ))
+                        
+                        for irrf in trib.get('irrf', []):
+                            db.add(models.RetornoS5501IRRF(
+                                retorno_s5501_id=novo_retorno.id,
+                                tp_cr=irrf.get('tp_cr', ''),
+                                vr_cr=irrf.get('vr_cr', 0)
+                            ))
+                    
+                    logging.info(f"[S2501 ENVIO] RetornoS5501 salvo com sucesso - ID={novo_retorno.id}")
+                except Exception as parse_err:
+                    logging.warning(f"[S2501 ENVIO] Erro ao parsear S-5501 (retorno salvo apenas como arquivo): {parse_err}")
+                
+                record.status = "PS"  # PS = Processado com Sucesso
+                record.ocorr = "Processado com sucesso - S-5501 baixado"
+                db.commit()
+                
+                logging.info(f"[S2501 ENVIO] S-5501 baixado automaticamente: {s5501_path}")
+                s5501_resultado = {
+                    "baixado": True,
+                    "mensagem": "Retorno S-5501 baixado automaticamente"
+                }
+            
+            elif resultado_s5501.get('processando'):
+                logging.info(f"[S2501 ENVIO] S-5501 ainda em processamento no eSocial")
+                record.ocorr = "Aguardando retorno S-5501. Use o botão 📥 para baixar."
+                db.commit()
+                
+                s5501_resultado = {
+                    "baixado": False,
+                    "mensagem": "S-5501 ainda não disponível. Use o botão 📥 para baixar mais tarde."
+                }
+            
+            elif resultado_s5501.get('rejeitado'):
+                logging.warning(f"[S2501 ENVIO] Lote REJEITADO pelo eSocial")
+                record.status = "RJ"
+                record.ocorr = json_lib.dumps(resultado_s5501.get('ocorrencias', []), ensure_ascii=False)
+                db.commit()
+                
+                s5501_resultado = {
+                    "baixado": False,
+                    "rejeitado": True,
+                    "mensagem": "Lote rejeitado pelo eSocial",
+                    "ocorrencias": resultado_s5501.get('ocorrencias', [])
+                }
+            
+            else:
+                logging.warning(f"[S2501 ENVIO] Erro ao baixar S-5501: {resultado_s5501.get('mensagem')}")
+                record.ocorr = f"{resultado_s5501.get('mensagem', 'Erro ao baixar retorno')}"
+                db.commit()
+                
+                s5501_resultado = {
+                    "baixado": False,
+                    "mensagem": resultado_s5501.get('mensagem', 'S-5501 será baixado automaticamente pelo scheduler.')
+                }
+        
+        except Exception as e:
+            logging.error(f"[S2501 ENVIO] Exceção ao baixar S-5501 automaticamente: {e}", exc_info=True)
+            # Não sobrescrever ocorr com erro de S-5501 se o envio foi bem-sucedido
+            if record.status == 'S':
+                record.ocorr = "Aguardando retorno S-5501. O scheduler tentará automaticamente."
+            else:
+                record.ocorr = f"Enviado. Erro ao baixar S-5501: {str(e)[:200]}"
+            db.commit()
+            
+            s5501_resultado = {
+                "baixado": False,
+                "mensagem": "S-5501 será baixado automaticamente pelo scheduler a cada 15 min."
+            }
         
         # Informações sobre arquivo de retorno
         retorno_info = {}
@@ -7184,10 +7405,11 @@ async def enviar_esocial(
         return {
             "success": True,
             "message": "XML enviado com sucesso para eSocial",
-            "protocolo": resultado.get('protocolo'),
+            "protocolo": protocolo,
             "dh_recepcao": resultado.get('dh_recepcao'),
             "descricao": resultado.get('descricao'),
             "record_id": record.id,
+            "s5501_automatico": s5501_resultado,
             **retorno_info
         }
         
@@ -7228,8 +7450,24 @@ async def consultar_esocial(
         if not record.nrorecibo:
             raise HTTPException(status_code=400, detail="Registro não possui protocolo para consultar")
         
-        # Buscar certificado ativo
-        empregador = db.query(models.IdeEmpregador).first()
+        # Buscar certificado ativo - priorizar empregador do registro
+        empregador = None
+        if record.cnpjEmpr:
+            empregador = db.query(models.IdeEmpregador).filter(
+                models.IdeEmpregador.nrinsc == record.cnpjEmpr
+            ).first()
+        
+        if not empregador and record.cpfTrab:
+            cpf_limpo = ''.join(filter(str.isdigit, record.cpfTrab))
+            trab = db.query(models.IdeTrab).filter(models.IdeTrab.cpfTrab == cpf_limpo).first()
+            if trab and hasattr(trab, 'company_id') and trab.company_id:
+                empregador = db.query(models.IdeEmpregador).filter(
+                    models.IdeEmpregador.id == trab.company_id
+                ).first()
+        
+        if not empregador:
+            empregador = db.query(models.IdeEmpregador).first()
+        
         if not empregador:
             raise HTTPException(status_code=404, detail="Empregador não encontrado")
         

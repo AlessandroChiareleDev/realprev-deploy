@@ -211,9 +211,9 @@ function WizardContent({ company, employee, existingDraft }) {
           {company && (
             <div style={styles.contextItem}>
               <span>🏢</span>
-              <span style={styles.contextLabel}>Empresa:</span>
+              <span style={styles.contextLabel}>Empregador:</span>
               <span style={styles.contextValue}>
-                {company.razao_social || company.nome_fantasia} ({formatCNPJ(company.cnpj)})
+                {company.razao_social || company.nome_fantasia} ({company.tp_insc === 2 ? formatCPF(company.cnpj) : formatCNPJ(company.cnpj)})
               </span>
             </div>
           )}

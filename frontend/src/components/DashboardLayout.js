@@ -249,9 +249,9 @@ const DashboardLayout = ({ children }) => {
           <div className="nav-section">
             <span className="nav-section-title">Principal</span>
           </div>
-          <Link to="/companies" className={`nav-item ${isActive('/companies')}`} title="Cadastro de Empresas">
+          <Link to="/companies" className={`nav-item ${isActive('/companies')}`} title="Cadastro de Empregadores">
             <span className="nav-icon">{Icons.companies}</span>
-            <span className="nav-label">Empresas</span>
+            <span className="nav-label">Empregadores</span>
             <span className="nav-indicator"></span>
           </Link>
           <Link to="/employees" className={`nav-item ${isActive('/employees')}`} title="Cadastro de Funcionários">
@@ -388,7 +388,7 @@ const DashboardLayout = ({ children }) => {
               <span className="breadcrumb-separator">/</span>
               <span className="breadcrumb-current">
                 {location.pathname === '/' ? 'Formulário S2501' : 
-                 location.pathname === '/companies' ? 'Empresas' :
+                 location.pathname === '/companies' ? 'Empregadores' :
                  location.pathname === '/certificado' ? 'Certificado Digital' :
                  location.pathname === '/relatorios' ? 'Relatórios' :
                  location.pathname === '/monitoramento' ? 'Monitoramento' :

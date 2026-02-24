@@ -325,7 +325,7 @@ export default function Employees() {
                   {company.nome_fantasia && company.razao_social && (
                     <div className="company-card-fantasia">📌 {company.nome_fantasia}</div>
                   )}
-                  <div className="company-card-cnpj">{formatCNPJ(company.cnpj)}</div>
+                  <div className="company-card-cnpj">{company.tp_insc === 2 ? formatCPF(company.cnpj) : formatCNPJ(company.cnpj)}</div>
                   <div className="company-card-info">
                     {company.municipio && <span>📍 {company.municipio}/{company.uf}</span>}
                     {company.cod_cnae && <span>📋 CNAE: {company.cod_cnae}</span>}
@@ -387,7 +387,7 @@ export default function Employees() {
             <div className="selected-company-fantasia">📌 {selectedCompany.nome_fantasia}</div>
           )}
           <div className="selected-company-details">
-            <span>📄 CNPJ: {formatCNPJ(selectedCompany.cnpj)}</span>
+            <span>📄 {selectedCompany.tp_insc === 2 ? `CPF: ${formatCPF(selectedCompany.cnpj)}` : `CNPJ: ${formatCNPJ(selectedCompany.cnpj)}`}</span>
             {selectedCompany.municipio && <span>📍 {selectedCompany.municipio}/{selectedCompany.uf}</span>}
             {selectedCompany.cod_cnae && <span>📋 CNAE: {selectedCompany.cod_cnae}</span>}
             {selectedCompany.nat_jur && <span>⚖️ Nat. Jur: {selectedCompany.nat_jur}</span>}

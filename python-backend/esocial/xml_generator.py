@@ -328,8 +328,35 @@ def generate_s2501_xml(
     if not trabalhador:
         raise ValueError(f"Trabalhador com CPF {cpf_trab} não encontrado")
     
-    # Buscar dados do empregador
-    empregador = db.query(models.IdeEmpregador).first()
+    # Buscar dados do empregador vinculado ao trabalhador/processo
+    empregador = None
+    
+    # 1) Via company_id do trabalhador (mais confiável)
+    if trabalhador.company_id:
+        empregador = db.query(models.IdeEmpregador).filter(
+            models.IdeEmpregador.id == trabalhador.company_id
+        ).first()
+        if empregador:
+            logging.info(f"[S2501 XML] Empregador via trabalhador.company_id={trabalhador.company_id}: nrInsc={empregador.nrinsc}")
+    
+    # 2) Via EvtContProc → ideEmpregador
+    if not empregador:
+        evt_proc = db.query(models.EvtContProc).filter(
+            models.EvtContProc.nrProcTrab == processo
+        ).first()
+        if evt_proc and evt_proc.ide_empregador_id:
+            empregador = db.query(models.IdeEmpregador).filter(
+                models.IdeEmpregador.id == evt_proc.ide_empregador_id
+            ).first()
+            if empregador:
+                logging.info(f"[S2501 XML] Empregador via EvtContProc.ide_empregador_id={evt_proc.ide_empregador_id}: nrInsc={empregador.nrinsc}")
+    
+    # 3) Fallback: primeiro empregador (legado)
+    if not empregador:
+        empregador = db.query(models.IdeEmpregador).first()
+        if empregador:
+            logging.warning(f"[S2501 XML] FALLBACK: usando primeiro empregador id={empregador.id} nrInsc={empregador.nrinsc}. Verifique vinculação do trabalhador CPF {cpf_trab}.")
+    
     if not empregador:
         raise ValueError("Dados do empregador não encontrados")
     
@@ -417,37 +444,50 @@ def generate_s2501_xml(
     
     # Criar estrutura XML
     nsmap = {
-        None: "http://www.esocial.gov.br/schema/evt/evtInfoContribProc/v_S_01_03_00",
+        None: "http://www.esocial.gov.br/schema/evt/evtContProc/v_S_01_03_00",
         "xsi": "http://www.w3.org/2001/XMLSchema-instance"
     }
     
     # Elemento raiz
     root = etree.Element("eSocial", nsmap=nsmap)
     
-    # Gerar ID único do evento (incluir número da parcela para diferenciar)
-    # Usar parcela_irrf (base-1) para exibição
-    parcela_suffix = f"P{parcela_irrf:02d}" if has_parcelamento else ""
-    evento_id = f"ID{format_cpf(cpf_trab)}{datetime.now().strftime('%Y%m%d%H%M%S')}{parcela_suffix}"
+    # Gerar ID único do evento
+    # REGRA_VALIDA_ID_EVENTO: ID{tpInsc(1)}{nrInsc(14)}{YYYYMMDDHHMMSS(14)}{seq(5)} = 36 chars
+    # nrInsc no ID: CNPJ raiz (8 dig) padded com zeros à direita até 14, ou CPF (11 dig) padded até 14
+    import random as _random
+    emp_tp_insc = str(empregador.tpInsc) if hasattr(empregador, 'tpInsc') and empregador.tpInsc else "1"
+    emp_nr_insc_raw = ''.join(filter(str.isdigit, str(empregador.nrinsc or '')))
+    if emp_tp_insc == '1':
+        # CNPJ: usar raiz (8 dig) + 6 zeros para ID
+        emp_nr_insc_id = emp_nr_insc_raw[:8].ljust(14, '0')
+    else:
+        # CPF: usar 11 dig + 3 zeros para ID
+        emp_nr_insc_id = emp_nr_insc_raw[:11].ljust(14, '0')
+    timestamp_id = datetime.now().strftime('%Y%m%d%H%M%S')  # 14 dígitos
+    seq = str(_random.randint(10000, 99999))  # 5 dígitos
+    evento_id = f"ID{emp_tp_insc}{emp_nr_insc_id}{timestamp_id}{seq}"
     
-    # evtInfoContribProc
-    evt = etree.SubElement(root, "evtInfoContribProc", Id=evento_id)
+    # evtContProc (S-2501 - Informações de Contribuições Decorrentes de Processo Trabalhista)
+    evt = etree.SubElement(root, "evtContProc", Id=evento_id)
     
     # ideEvento
     ide_evento = etree.SubElement(evt, "ideEvento")
     etree.SubElement(ide_evento, "indRetif").text = ind_retif  # 1 = Original, 2 = Retificação
-    etree.SubElement(ide_evento, "nrRecibo").text = nr_recibo  # Número do recibo anterior (obrigatório em retificação)
+    # nrRecibo: OBRIGATÓRIO apenas se indRetif=2 (retificação). Se indRetif=1, OMITIR o elemento (XSD pattern não aceita vazio)
+    if ind_retif == "2" and nr_recibo:
+        etree.SubElement(ide_evento, "nrRecibo").text = nr_recibo
     etree.SubElement(ide_evento, "tpAmb").text = ESOCIAL_TP_AMB  # 1 = Produção, 2 = Homologação (via config.py)
     etree.SubElement(ide_evento, "procEmi").text = "1"  # 1 = Aplicação do empregador
     etree.SubElement(ide_evento, "verProc").text = "1.0"
     
     # ideEmpregador - usar ideTransmissor se fornecido, caso contrário usar empregador
+    # REGRA 646: empregador não-público deve usar CNPJ raiz (8 dígitos) em ideEmpregador
     ide_empregador = etree.SubElement(evt, "ideEmpregador")
     if ide_transmissor:
         etree.SubElement(ide_empregador, "tpInsc").text = str(ide_transmissor.get("tpInsc", "1"))
-        # Formatar CNPJ ou CPF conforme tipo
         nr_insc = ide_transmissor.get("nrInsc", "")
         if ide_transmissor.get("tpInsc") == "1":
-            etree.SubElement(ide_empregador, "nrInsc").text = format_cnpj(nr_insc)
+            etree.SubElement(ide_empregador, "nrInsc").text = format_cnpj_raiz(nr_insc)
         else:
             etree.SubElement(ide_empregador, "nrInsc").text = format_cpf(nr_insc)
     else:
@@ -456,14 +496,16 @@ def generate_s2501_xml(
         if emp_tp == "2":
             etree.SubElement(ide_empregador, "nrInsc").text = format_cpf(empregador.nrinsc)
         else:
-            etree.SubElement(ide_empregador, "nrInsc").text = format_cnpj(empregador.nrinsc)
+            etree.SubElement(ide_empregador, "nrInsc").text = format_cnpj_raiz(empregador.nrinsc)
     
     # ideProc - estrutura com período de pagamento
     ide_proc = etree.SubElement(evt, "ideProc")
     
     # Usar dados do EvtContProc se disponível
     if evt_cont_proc:
-        etree.SubElement(ide_proc, "nrProcTrab").text = evt_cont_proc.nrProcTrab
+        # XSD TS_nrProcTrab: pattern \d{15}|\d{20} — apenas dígitos, sem hifens/pontos
+        nr_proc_limpo = ''.join(filter(str.isdigit, evt_cont_proc.nrProcTrab or ''))
+        etree.SubElement(ide_proc, "nrProcTrab").text = nr_proc_limpo
         
         # Período de pagamento: usar da parcela se houver parcelamento
         if has_parcelamento and per_apur_pgto_parcela:
@@ -496,7 +538,8 @@ def generate_s2501_xml(
             etree.SubElement(ide_proc, "obs").text = obs_texto[:999]
     else:
         # Fallback para IdeProc
-        etree.SubElement(ide_proc, "nrProcTrab").text = processo_db.nrProc
+        nr_proc_fallback = ''.join(filter(str.isdigit, processo_db.nrProc or ''))
+        etree.SubElement(ide_proc, "nrProcTrab").text = nr_proc_fallback
     
     # ideTrab - CPF como atributo
     ide_trab = etree.SubElement(evt, "ideTrab", cpfTrab=format_cpf(cpf_trab))
@@ -974,6 +1017,7 @@ def generate_s2501_xml(
         "evento_id": evento_id,
         "cpf_trabalhador": format_cpf(cpf_trab),
         "cnpj_empregador": format_cnpj_raiz(empregador.nrinsc),
+        "nrinsc_empregador_full": empregador.nrinsc,  # CNPJ completo para cnpjEmpr no ReposWebService
         "processo": processo,
         "total_periodos": len(periodos),
         "total_cr_irrf": total_cr_irrf,
@@ -1125,17 +1169,42 @@ def generate_s3500_xml(
         except ValueError:
             raise ValueError("ideSeqProc deve ser um número entre 1 e 999")
     
-    # Buscar dados do empregador se db foi fornecido
+    # Buscar dados do empregador vinculado ao trabalhador/processo (igual S-2501)
     if db:
-        empregador = db.query(models.IdeEmpregador).first()
+        empregador = None
+        
+        # 1) Via trabalhador.company_id
+        if cpf_trab:
+            trab = db.query(models.IdeTrab).filter(models.IdeTrab.cpfTrab == cpf_trab).first()
+            if trab and trab.company_id:
+                empregador = db.query(models.IdeEmpregador).filter(
+                    models.IdeEmpregador.id == trab.company_id
+                ).first()
+        
+        # 2) Via EvtContProc
+        if not empregador and nr_proc_trab:
+            evt_proc = db.query(models.EvtContProc).filter(
+                models.EvtContProc.nrProcTrab == nr_proc_trab
+            ).first()
+            if evt_proc and evt_proc.ide_empregador_id:
+                empregador = db.query(models.IdeEmpregador).filter(
+                    models.IdeEmpregador.id == evt_proc.ide_empregador_id
+                ).first()
+        
+        # 3) Fallback: primeiro
+        if not empregador:
+            empregador = db.query(models.IdeEmpregador).first()
+        
         if not empregador:
             raise ValueError("Dados do empregador não encontrados no banco de dados")
-        tp_insc = "1"  # 1 = CNPJ
-        nr_insc = format_cnpj(empregador.nrinsc)  # CNPJ completo
+        tp_insc = str(empregador.tpInsc) if hasattr(empregador, 'tpInsc') and empregador.tpInsc else "1"
+        nr_insc_raw = ''.join(filter(str.isdigit, str(empregador.nrinsc or '')))
+        nr_insc = format_cnpj_raiz(empregador.nrinsc)  # 8 dígitos (raiz) para ideEmpregador
     else:
         # Valores padrão se não tiver banco
         tp_insc = "1"
-        nr_insc = "00000000000000"  # Deve ser preenchido com dados reais
+        nr_insc_raw = "00000000"
+        nr_insc = "00000000"  # Deve ser preenchido com dados reais
     
     # Criar estrutura XML
     nsmap = {
@@ -1147,7 +1216,14 @@ def generate_s3500_xml(
     root = etree.Element("eSocial", nsmap=nsmap)
     
     # Gerar ID único do evento
-    evento_id = f"ID{nr_insc}{datetime.now().strftime('%Y%m%d%H%M%S')}"
+    # REGRA_VALIDA_ID_EVENTO: ID{tpInsc(1)}{nrInsc(14)}{YYYYMMDDHHMMSS(14)}{seq(5)} = 36 chars
+    import random as _random_s3500
+    if tp_insc == '1':
+        nr_insc_id = nr_insc_raw[:8].ljust(14, '0')
+    else:
+        nr_insc_id = nr_insc_raw[:11].ljust(14, '0')
+    seq_s3500 = str(_random_s3500.randint(10000, 99999))
+    evento_id = f"ID{tp_insc}{nr_insc_id}{datetime.now().strftime('%Y%m%d%H%M%S')}{seq_s3500}"
     
     # evtExcProcTrab
     evt = etree.SubElement(root, "evtExcProcTrab", Id=evento_id)
@@ -1170,7 +1246,9 @@ def generate_s3500_xml(
     
     # ideProcTrab
     ide_proc_trab = etree.SubElement(info_exclusao, "ideProcTrab")
-    etree.SubElement(ide_proc_trab, "nrProcTrab").text = nr_proc_trab
+    # XSD TS_nrProcTrab: pattern \d{15}|\d{20} — apenas dígitos
+    nr_proc_trab_limpo = ''.join(filter(str.isdigit, nr_proc_trab or ''))
+    etree.SubElement(ide_proc_trab, "nrProcTrab").text = nr_proc_trab_limpo
     
     # Campos condicionais conforme tipo de evento
     if tp_evento == "S-2500" and cpf_trab:
@@ -1198,7 +1276,8 @@ def generate_s3500_xml(
         "nr_proc_trab": nr_proc_trab,
         "cpf_trab": format_cpf(cpf_trab) if cpf_trab else None,
         "per_apur_pgto": per_apur_pgto,
-        "ide_seq_proc": ide_seq_proc
+        "ide_seq_proc": ide_seq_proc,
+        "nrinsc_empregador_full": empregador.nrinsc if empregador else None  # CNPJ completo para cnpjEmpr
     }
     
     return xml_string, dados_dict
@@ -1251,10 +1330,17 @@ def generate_s2500_xml_from_tables(draft_id: int, db: Session, ide_transmissor: 
 
     # ── Gerar ID do evento ──
     # REGRA_VALIDA_ID_EVENTO: ID{tpInsc(1)}{nrInsc(14)}{YYYYMMDDHHMMSS(14)}{seq(5)} = 36 chars
+    # nrInsc no ID: CNPJ raiz (8 dig) padded com zeros à direita até 14, ou CPF (11 dig) padded até 14
     import random as _random
     from datetime import datetime as _dt
     tp_insc = str(ide_empregador.tpInsc or '1')
-    nr_insc = ''.join(filter(str.isdigit, str(ide_empregador.nrInsc or ''))).ljust(14, '0')[:14]
+    nr_insc_raw = ''.join(filter(str.isdigit, str(ide_empregador.nrInsc or '')))
+    if tp_insc == '1':
+        # CNPJ: usar raiz (8 dig) + 6 zeros para ID
+        nr_insc = nr_insc_raw[:8].ljust(14, '0')
+    else:
+        # CPF: usar 11 dig + 3 zeros para ID
+        nr_insc = nr_insc_raw[:11].ljust(14, '0')
     timestamp_id = _dt.now().strftime('%Y%m%d%H%M%S')  # 14 dígitos
     seq = str(_random.randint(10000, 99999))  # 5 dígitos
     evento_id = f"ID{tp_insc}{nr_insc}{timestamp_id}{seq}"
@@ -1281,11 +1367,13 @@ def generate_s2500_xml_from_tables(draft_id: int, db: Session, ide_transmissor: 
     ide_emp = etree.SubElement(evt_proc_trab, "ideEmpregador")
     emp_tp_insc = ide_empregador.tpInsc or "1"
     etree.SubElement(ide_emp, "tpInsc").text = emp_tp_insc
-    # Formatar nrInsc conforme tipo: 1=CNPJ(14dig), 2=CPF(11dig)
+    # Formatar nrInsc conforme tipo: 1=CNPJ(raiz 8dig), 2=CPF(11dig)
+    # REGRA eSocial: ideEmpregador.nrInsc deve usar CNPJ raiz (8 dígitos) para empregadores não-públicos
+    # Deve coincidir com o nrInsc registrado no S-1000
     if emp_tp_insc == "2":
         etree.SubElement(ide_emp, "nrInsc").text = format_cpf(ide_empregador.nrInsc or "")
     else:
-        etree.SubElement(ide_emp, "nrInsc").text = format_cnpj(ide_empregador.nrInsc or "")
+        etree.SubElement(ide_emp, "nrInsc").text = format_cnpj_raiz(ide_empregador.nrInsc or "")
 
     # ideResp (condicional - XSD: O se tpContr=8, OC se tpContr=6, N nos demais)
     # REGRA: nrInsc do ideResp DEVE ser diferente do nrInsc do ideEmpregador
@@ -1583,9 +1671,14 @@ def generate_s2500_xml_from_draft(draft_data: dict, ide_transmissor: dict = None
     info_contr = form_data.get("infoContr", {})
     
     # REGRA_VALIDA_ID_EVENTO: ID{tpInsc(1)}{nrInsc(14)}{YYYYMMDDHHMMSS(14)}{seq(5)} = 36 chars
+    # nrInsc no ID: CNPJ raiz (8 dig) padded com zeros à direita até 14
     import random as _random
     tp_insc = str(ide_empregador.get('tpInsc', '1'))
-    nr_insc = ''.join(filter(str.isdigit, str(ide_empregador.get('nrInsc', '')))).ljust(14, '0')[:14]
+    nr_insc_raw = ''.join(filter(str.isdigit, str(ide_empregador.get('nrInsc', ''))))
+    if tp_insc == '1':
+        nr_insc = nr_insc_raw[:8].ljust(14, '0')
+    else:
+        nr_insc = nr_insc_raw[:11].ljust(14, '0')
     timestamp_id = datetime.now().strftime('%Y%m%d%H%M%S')  # 14 dígitos
     seq = str(_random.randint(10000, 99999))  # 5 dígitos
     evento_id = f"ID{tp_insc}{nr_insc}{timestamp_id}{seq}"
@@ -1606,21 +1699,22 @@ def generate_s2500_xml_from_draft(draft_data: dict, ide_transmissor: dict = None
     etree.SubElement(ide_evt, "procEmi").text = ide_evento.get("procEmi", "1")
     etree.SubElement(ide_evt, "verProc").text = ide_evento.get("verProc", "1.0")
     
-    # ideEmpregador - SEMPRE usar ide_empregador (14 dígitos) - ideTransmissor é para o LOTE
+    # ideEmpregador - CNPJ raiz (8 dígitos) para empregadores não-públicos
     ide_emp = etree.SubElement(evt_proc_trab, "ideEmpregador")
     tp_insc_emp = ide_empregador.get("tpInsc", "1")
     etree.SubElement(ide_emp, "tpInsc").text = tp_insc_emp
     
     # Formatar nrInsc conforme tipo de inscrição
+    # REGRA eSocial: ideEmpregador.nrInsc = CNPJ raiz (8 dígitos) para coincidir com S-1000
     cnpj_original = ide_empregador.get("nrInsc", "")
     if tp_insc_emp == "2":
         # CPF: manter 11 dígitos
         nr_insc_formatado = format_cpf(cnpj_original)
         print(f"🔍 DEBUG xml_generator: ideEmpregador tpInsc=2 (CPF), nrInsc={nr_insc_formatado}")
     else:
-        # CNPJ: formatar para 14 dígitos
-        nr_insc_formatado = format_cnpj(cnpj_original)
-        print(f"🔍 DEBUG xml_generator: ideEmpregador tpInsc={tp_insc_emp} (CNPJ), nrInsc={nr_insc_formatado}")
+        # CNPJ: usar raiz (8 dígitos) - DEVE coincidir com S-1000
+        nr_insc_formatado = format_cnpj_raiz(cnpj_original)
+        print(f"🔍 DEBUG xml_generator: ideEmpregador tpInsc={tp_insc_emp} (CNPJ raiz), nrInsc={nr_insc_formatado}")
     
     etree.SubElement(ide_emp, "nrInsc").text = nr_insc_formatado
     

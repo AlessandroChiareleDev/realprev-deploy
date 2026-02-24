@@ -156,6 +156,9 @@ const ReposWebService = () => {
     const [schedulerLogs, setSchedulerLogs] = useState([]);
     const [loadingLogs, setLoadingLogs] = useState(false);
     const [cpfCnpjErrors, setCpfCnpjErrors] = useState({});
+    // Painel de Debug de Ocorrências (igual S-2500)
+    const [showDebugPanel, setShowDebugPanel] = useState(false);
+    const [debugOcorrencia, setDebugOcorrencia] = useState(null);
     const [formData, setFormData] = useState({
         cnpjEmpr: '',
         cpfTrab: '',
@@ -1610,6 +1613,136 @@ const ReposWebService = () => {
         }
     };
 
+    // ========================================
+    // DEBUG DE OCORRÊNCIAS (igual S-2500)
+    // ========================================
+    const handleOcorrenciaClick = (record) => {
+        const ocorrencias = record.ocorr || '-';
+        const parsed = parseOcorrencias(ocorrencias, record);
+        setDebugOcorrencia(parsed);
+        setShowDebugPanel(true);
+    };
+
+    const parseOcorrencias = (ocorrencias, record) => {
+        const result = {
+            raw: ocorrencias,
+            record: record,
+            errors: [],
+            warnings: [],
+            infos: [],
+            timestamp: new Date().toISOString()
+        };
+
+        if (!ocorrencias || ocorrencias === '-') {
+            result.infos.push({
+                codigo: '000',
+                tipo: 'info',
+                mensagem: 'Nenhuma ocorrência registrada para este evento.',
+                descricao: 'O evento ainda não foi processado pelo eSocial ou não houve retorno.',
+                solucao: 'Aguarde o processamento ou verifique se o evento foi enviado corretamente.'
+            });
+            return result;
+        }
+
+        if (Array.isArray(ocorrencias)) {
+            ocorrencias.forEach(oc => {
+                const item = parseOcorrenciaItem(oc);
+                if (item.tipo === 'erro') result.errors.push(item);
+                else if (item.tipo === 'aviso') result.warnings.push(item);
+                else result.infos.push(item);
+            });
+        } else if (typeof ocorrencias === 'string') {
+            let parsed = null;
+            try {
+                parsed = JSON.parse(ocorrencias);
+            } catch (e) { /* not JSON */ }
+
+            if (Array.isArray(parsed)) {
+                parsed.forEach(oc => {
+                    const item = parseOcorrenciaItem(
+                        typeof oc === 'object'
+                            ? `Tipo ${oc.tipo || '?'} - Codigo ${oc.codigo || '?'}: ${oc.descricao || ''}`
+                            : oc
+                    );
+                    if (item.tipo === 'erro') result.errors.push(item);
+                    else if (item.tipo === 'aviso') result.warnings.push(item);
+                    else result.infos.push(item);
+                });
+            } else {
+                const tipoCodigoRegex = /Tipo\s*\d+\s*-\s*Codigo\s*\d+/gi;
+                const matches = ocorrencias.match(tipoCodigoRegex);
+
+                if (matches && matches.length > 1) {
+                    const parts = ocorrencias.split(/(Tipo\s*\d+\s*-\s*Codigo\s*\d+:\s*)/gi).filter(p => p.trim());
+                    for (let i = 0; i < parts.length; i++) {
+                        if (parts[i].match(/^Tipo\s*\d+\s*-\s*Codigo\s*\d+/i)) {
+                            const fullItem = parts[i] + (parts[i + 1] || '');
+                            i++;
+                            const item = parseOcorrenciaItem(fullItem.trim());
+                            if (item.tipo === 'erro') result.errors.push(item);
+                            else if (item.tipo === 'aviso') result.warnings.push(item);
+                            else result.infos.push(item);
+                        }
+                    }
+                } else {
+                    const item = parseOcorrenciaItem(ocorrencias);
+                    if (ocorrencias.toLowerCase().includes('erro') || ocorrencias.toLowerCase().includes('rejeit')) {
+                        result.errors.push(item);
+                    } else if (ocorrencias.toLowerCase().includes('aviso') || ocorrencias.toLowerCase().includes('atenção')) {
+                        result.warnings.push(item);
+                    } else {
+                        result.infos.push(item);
+                    }
+                }
+            }
+        }
+
+        return result;
+    };
+
+    const parseOcorrenciaItem = (oc) => {
+        const ocString = typeof oc === 'string' ? oc : JSON.stringify(oc);
+
+        const catalogoErros = {
+            '102': { desc: 'Evento não reconhecido pelo sistema', solucao: 'Verificar se o evento informado e a versão do leiaute estão de acordo com a Tabela 9 (Tipos de Arquivo do eSocial).' },
+            '130': { desc: 'Empregador não cadastrado para o período', solucao: 'É necessário enviar o evento S-1000 antes. Verifique a procuração eletrônica no e-CAC.' },
+            '201': { desc: 'Registro já existe na base', solucao: 'Verifique se o evento já foi enviado anteriormente. Use retificação se necessário.' },
+            '202': { desc: 'Dados obrigatórios não preenchidos', solucao: 'Revise o XML e preencha todos os campos obrigatórios.' },
+            '301': { desc: 'CPF inválido ou não encontrado', solucao: 'Verifique se o CPF está correto e se o trabalhador está cadastrado no eSocial.' },
+            '302': { desc: 'CNPJ inválido', solucao: 'Verifique se o CNPJ do empregador está correto.' },
+            '401': { desc: 'Conteúdo do evento inválido', solucao: 'O XML possui erros de validação. Verifique as ocorrências detalhadas abaixo.' },
+            '402': { desc: 'Schema do evento inválido', solucao: 'O XML contém campos vazios ou com formato inválido. Verifique e gere o XML novamente.' },
+            '411': { desc: 'Assinante inválido / Procuração não autorizada', solucao: 'O certificado digital não possui procuração eletrônica no e-CAC para este tipo de evento.' },
+            '501': { desc: 'Categoria do trabalhador incompatível', solucao: 'Verifique se o código de categoria está correto para o tipo de contrato.' },
+            '555': { desc: 'ID do evento do lote não confere', solucao: 'O Id do evento no lote deve ser idêntico ao Id do evtContProc. Regenere o XML.' },
+            '601': { desc: 'Período de apuração inconsistente', solucao: 'Os períodos informados devem ser válidos e consecutivos.' },
+            '609': { desc: 'Código inválido no Id do evento ou grupo', solucao: 'O Id do evento deve seguir formato: ID{tpInsc}{nrInsc(14)}{YYYYMMDDHHMMSS}{seq(5)}. Grupo deve ser 2.' },
+            '701': { desc: 'Certificado digital inválido ou expirado', solucao: 'Renove ou importe um certificado digital válido.' },
+            '801': { desc: 'Ambiente incorreto', solucao: 'Verifique se está enviando para o ambiente correto (produção/homologação).' },
+        };
+
+        const codigoMatch = ocString.match(/(\d{3,4})/);
+        const codigo = codigoMatch ? codigoMatch[1] : '999';
+
+        let tipo = 'info';
+        if (ocString.toLowerCase().includes('erro') || ocString.toLowerCase().includes('rejeit') || ocString.toLowerCase().includes('inválid')) {
+            tipo = 'erro';
+        } else if (ocString.toLowerCase().includes('aviso') || ocString.toLowerCase().includes('atenção')) {
+            tipo = 'aviso';
+        }
+
+        const catalogInfo = catalogoErros[codigo] || { desc: 'Código não catalogado', solucao: 'Consulte a documentação do eSocial para mais informações.' };
+
+        return {
+            codigo,
+            tipo,
+            mensagem: ocString.substring(0, 200),
+            descricao: catalogInfo.desc,
+            solucao: catalogInfo.solucao,
+            raw: ocString
+        };
+    };
+
     const handleSendXml = (recordId) => {
         setSendRecordId(recordId);
         setSendAmbiente('homologacao');
@@ -1629,12 +1762,69 @@ const ReposWebService = () => {
                 { headers: { Authorization: `Bearer ${token}` } }
             );
 
+            await loadRecords();
+
+            // Verificar se S-5501 foi baixado automaticamente
+            const s5501Info = response.data.s5501_automatico;
+            let mensagemS5501 = '';
+
+            // VERIFICAR REJEIÇÃO antes de mostrar sucesso
+            if (s5501Info?.rejeitado) {
+                let ocorrenciasTexto = '';
+                if (s5501Info?.ocorrencias && Array.isArray(s5501Info.ocorrencias)) {
+                    ocorrenciasTexto = s5501Info.ocorrencias.map(oc => {
+                        if (typeof oc === 'object') {
+                            return `• Tipo ${oc.tipo || '?'} - Código ${oc.codigo || '?'}: ${oc.descricao || 'Sem descrição'}`;
+                        }
+                        return `• ${oc}`;
+                    }).join('\n');
+                }
+
+                alert(`❌ Evento REJEITADO pelo eSocial!\n\nProtocolo: ${response.data.protocolo || 'N/A'}\n\nMotivo(s):\n${ocorrenciasTexto || s5501Info?.mensagem || 'Verifique o portal eSocial'}\n\n⚠️ Corrija os erros e reenvie.`);
+                setShowSendModal(false);
+                return;
+            }
+
+            if (s5501Info?.baixado) {
+                mensagemS5501 = '\n\n✅ Retorno S-5501 baixado automaticamente!\n📋 Use o botão 📊 para visualizar.';
+            } else if (s5501Info?.mensagem) {
+                mensagemS5501 = `\n\n⏳ ${s5501Info.mensagem}`;
+            }
+
             const tipoMsg = response.data.ind_retif === '2' ? 'RETIFICAÇÃO' : 'ORIGINAL';
-            alert(`✅ XML ${tipoMsg} enviado para eSocial!\n\nProtocolo: ${response.data.protocolo || 'N/A'}\nData/Hora: ${response.data.dh_recepcao || 'N/A'}\nStatus: ${response.data.descricao}`);
+            alert(`✅ XML ${tipoMsg} enviado para eSocial!\n\nProtocolo: ${response.data.protocolo || 'N/A'}\nData/Hora: ${response.data.dh_recepcao || 'N/A'}\nStatus: ${response.data.descricao}${mensagemS5501}`);
             setShowSendModal(false);
-            loadRecords();
         } catch (err) {
-            alert('❌ Erro ao enviar XML:\n\n' + (err.response?.data?.detail || err.message));
+            // Formatar mensagem de erro corretamente (igual S-2500)
+            let errorMessage = 'Erro desconhecido';
+            if (err.response?.data?.detail) {
+                const detail = err.response.data.detail;
+                if (typeof detail === 'object' && detail.ocorrencias) {
+                    const ocorrList = detail.ocorrencias;
+                    if (Array.isArray(ocorrList) && ocorrList.length > 0) {
+                        const formattedOcorr = ocorrList.map(oc => {
+                            if (typeof oc === 'object') {
+                                return `• Tipo ${oc.tipo || '?'} - Código ${oc.codigo || '?'}: ${oc.descricao || 'Sem descrição'}`;
+                            }
+                            return `• ${oc}`;
+                        }).join('\n');
+                        errorMessage = `${detail.message || 'Erro ao enviar'}\n\nOcorrências SERPRO:\n${formattedOcorr}`;
+                    } else {
+                        errorMessage = detail.message || JSON.stringify(detail, null, 2);
+                    }
+                } else if (typeof detail === 'object') {
+                    errorMessage = JSON.stringify(detail, null, 2);
+                } else {
+                    errorMessage = detail;
+                }
+            } else if (err.response?.data?.message) {
+                errorMessage = err.response.data.message;
+            } else if (err.message) {
+                errorMessage = err.message;
+            }
+
+            alert('❌ Erro ao enviar XML:\n\n' + errorMessage);
+            await loadRecords();
         }
     };
 
@@ -2046,8 +2236,21 @@ const ReposWebService = () => {
                                             {record.status}
                                         </span>
                                     </td>
-                                    <td style={{ maxWidth: '150px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', padding: '8px', fontSize: '11px' }} title={record.ocorr}>
-                                        {record.ocorr || '-'}
+                                    <td style={{ maxWidth: '150px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', padding: '8px', fontSize: '11px' }} title="Clique para ver detalhes">
+                                        <span 
+                                            onClick={() => handleOcorrenciaClick(record)}
+                                            style={{ 
+                                                cursor: 'pointer', 
+                                                color: record.ocorr && record.ocorr !== '-' ? '#1976D2' : '#999',
+                                                textDecoration: record.ocorr && record.ocorr !== '-' ? 'underline' : 'none',
+                                                display: 'inline-block',
+                                                maxWidth: '140px',
+                                                overflow: 'hidden',
+                                                textOverflow: 'ellipsis'
+                                            }}
+                                        >
+                                            {record.ocorr || '-'}
+                                        </span>
                                     </td>
                                     <td style={{ textAlign: 'center', padding: '8px' }}>
                                         {record.xml_path ? (
@@ -2202,6 +2405,257 @@ const ReposWebService = () => {
                         >
                             Próxima →
                         </button>
+                    </div>
+                </div>
+            )}
+
+            {/* Painel de Debug de Ocorrências (igual S-2500) */}
+            {showDebugPanel && debugOcorrencia && (
+                <div style={{
+                    marginTop: '20px',
+                    border: '2px solid #1976D2',
+                    borderRadius: '12px',
+                    overflow: 'hidden',
+                    boxShadow: '0 4px 20px rgba(25, 118, 210, 0.2)'
+                }}>
+                    {/* Header */}
+                    <div style={{
+                        background: 'linear-gradient(135deg, #1976D2 0%, #1565C0 100%)',
+                        color: 'white',
+                        padding: '16px 20px',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center'
+                    }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <span style={{ fontSize: '24px' }}>🔍</span>
+                            <div>
+                                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '600' }}>
+                                    Debug de Ocorrências - S-2501
+                                </h3>
+                                <span style={{ fontSize: '12px', opacity: 0.9 }}>
+                                    {debugOcorrencia.record?.cpfTrab ? `CPF: ${formatCPF(debugOcorrencia.record.cpfTrab)}` : 'Evento'} • Processo: {debugOcorrencia.record?.processo || '-'}
+                                </span>
+                            </div>
+                        </div>
+                        <button 
+                            onClick={() => setShowDebugPanel(false)}
+                            style={{
+                                background: 'rgba(255,255,255,0.2)',
+                                border: 'none',
+                                borderRadius: '50%',
+                                width: '32px',
+                                height: '32px',
+                                cursor: 'pointer',
+                                color: 'white',
+                                fontSize: '16px'
+                            }}
+                        >
+                            ✕
+                        </button>
+                    </div>
+
+                    {/* Body */}
+                    <div style={{ padding: '20px', backgroundColor: '#fafafa' }}>
+                        {/* Info do Evento */}
+                        <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                            gap: '16px',
+                            marginBottom: '20px'
+                        }}>
+                            <div style={{ background: 'white', padding: '12px', borderRadius: '8px', border: '1px solid #e0e0e0' }}>
+                                <div style={{ fontSize: '11px', color: '#666', marginBottom: '4px' }}>📋 ID do Registro</div>
+                                <div style={{ fontSize: '13px', fontWeight: '600', fontFamily: 'monospace' }}>
+                                    {debugOcorrencia.record?.id || '-'}
+                                </div>
+                            </div>
+                            <div style={{ background: 'white', padding: '12px', borderRadius: '8px', border: '1px solid #e0e0e0' }}>
+                                <div style={{ fontSize: '11px', color: '#666', marginBottom: '4px' }}>⚖️ Processo</div>
+                                <div style={{ fontSize: '13px', fontWeight: '600' }}>
+                                    {debugOcorrencia.record?.processo || '-'}
+                                </div>
+                            </div>
+                            <div style={{ background: 'white', padding: '12px', borderRadius: '8px', border: '1px solid #e0e0e0' }}>
+                                <div style={{ fontSize: '11px', color: '#666', marginBottom: '4px' }}>📊 Status</div>
+                                <div style={{ fontSize: '13px', fontWeight: '600' }}>
+                                    {debugOcorrencia.record?.status?.toUpperCase() || '-'}
+                                </div>
+                            </div>
+                            <div style={{ background: 'white', padding: '12px', borderRadius: '8px', border: '1px solid #e0e0e0' }}>
+                                <div style={{ fontSize: '11px', color: '#666', marginBottom: '4px' }}>🧾 Recibo</div>
+                                <div style={{ fontSize: '13px', fontWeight: '600', fontFamily: 'monospace' }}>
+                                    {debugOcorrencia.record?.nrorecibo || '-'}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Ocorrência Raw */}
+                        <div style={{
+                            background: '#263238',
+                            color: '#e0e0e0',
+                            padding: '16px',
+                            borderRadius: '8px',
+                            marginBottom: '20px',
+                            fontFamily: 'monospace',
+                            fontSize: '12px',
+                            overflowX: 'auto'
+                        }}>
+                            <div style={{ color: '#81c784', marginBottom: '8px', fontSize: '11px' }}>// Mensagem Original</div>
+                            <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                                {debugOcorrencia.raw || 'Nenhuma ocorrência'}
+                            </pre>
+                        </div>
+
+                        {/* Erros */}
+                        {debugOcorrencia.errors.length > 0 && (
+                            <div style={{ marginBottom: '16px' }}>
+                                <h4 style={{ 
+                                    margin: '0 0 12px 0', 
+                                    color: '#c62828', 
+                                    fontSize: '14px',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '8px'
+                                }}>
+                                    ❌ Erros ({debugOcorrencia.errors.length})
+                                </h4>
+                                {debugOcorrencia.errors.map((err, idx) => (
+                                    <div key={idx} style={{
+                                        background: '#ffebee',
+                                        border: '1px solid #ef9a9a',
+                                        borderRadius: '8px',
+                                        padding: '16px',
+                                        marginBottom: '8px'
+                                    }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                                            <span style={{
+                                                background: '#c62828',
+                                                color: 'white',
+                                                padding: '2px 8px',
+                                                borderRadius: '4px',
+                                                fontSize: '11px',
+                                                fontWeight: '600'
+                                            }}>
+                                                Código {err.codigo}
+                                            </span>
+                                            <span style={{ fontSize: '13px', fontWeight: '600', color: '#c62828' }}>
+                                                {err.descricao}
+                                            </span>
+                                        </div>
+                                        <div style={{ fontSize: '12px', color: '#333', marginBottom: '8px' }}>
+                                            {err.mensagem}
+                                        </div>
+                                        <div style={{
+                                            background: '#fff3e0',
+                                            padding: '10px',
+                                            borderRadius: '6px',
+                                            fontSize: '12px',
+                                            color: '#e65100'
+                                        }}>
+                                            💡 <strong>Solução:</strong> {err.solucao}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {/* Avisos */}
+                        {debugOcorrencia.warnings.length > 0 && (
+                            <div style={{ marginBottom: '16px' }}>
+                                <h4 style={{ 
+                                    margin: '0 0 12px 0', 
+                                    color: '#f57c00', 
+                                    fontSize: '14px',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '8px'
+                                }}>
+                                    ⚠️ Avisos ({debugOcorrencia.warnings.length})
+                                </h4>
+                                {debugOcorrencia.warnings.map((warn, idx) => (
+                                    <div key={idx} style={{
+                                        background: '#fff3e0',
+                                        border: '1px solid #ffcc80',
+                                        borderRadius: '8px',
+                                        padding: '16px',
+                                        marginBottom: '8px'
+                                    }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                                            <span style={{
+                                                background: '#f57c00',
+                                                color: 'white',
+                                                padding: '2px 8px',
+                                                borderRadius: '4px',
+                                                fontSize: '11px',
+                                                fontWeight: '600'
+                                            }}>
+                                                Código {warn.codigo}
+                                            </span>
+                                        </div>
+                                        <div style={{ fontSize: '12px', color: '#333' }}>
+                                            {warn.mensagem}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {/* Informações */}
+                        {debugOcorrencia.infos.length > 0 && (
+                            <div>
+                                <h4 style={{ 
+                                    margin: '0 0 12px 0', 
+                                    color: '#1976D2', 
+                                    fontSize: '14px',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '8px'
+                                }}>
+                                    ℹ️ Informações ({debugOcorrencia.infos.length})
+                                </h4>
+                                {debugOcorrencia.infos.map((info, idx) => (
+                                    <div key={idx} style={{
+                                        background: '#e3f2fd',
+                                        border: '1px solid #90caf9',
+                                        borderRadius: '8px',
+                                        padding: '16px',
+                                        marginBottom: '8px'
+                                    }}>
+                                        <div style={{ fontSize: '13px', color: '#1565c0', marginBottom: '8px' }}>
+                                            {info.mensagem}
+                                        </div>
+                                        <div style={{ fontSize: '12px', color: '#333' }}>
+                                            {info.descricao}
+                                        </div>
+                                        {info.solucao && (
+                                            <div style={{
+                                                marginTop: '8px',
+                                                padding: '8px',
+                                                background: '#e8f5e9',
+                                                borderRadius: '4px',
+                                                fontSize: '12px',
+                                                color: '#2e7d32'
+                                            }}>
+                                                💡 {info.solucao}
+                                            </div>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {/* Timestamp */}
+                        <div style={{
+                            marginTop: '16px',
+                            paddingTop: '16px',
+                            borderTop: '1px solid #e0e0e0',
+                            fontSize: '11px',
+                            color: '#999',
+                            textAlign: 'right'
+                        }}>
+                            🕐 Análise gerada em: {new Date(debugOcorrencia.timestamp).toLocaleString('pt-BR')}
+                        </div>
                     </div>
                 </div>
             )}

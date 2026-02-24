@@ -553,8 +553,34 @@ const ReposWebServiceS2500 = () => {
                 const dtProcessamento = data.detalhes?.dhProcessamento || new Date().toLocaleString();
                 const avisos = formatOcorrencias(data.avisos);
                 
-                const mensagemSucesso = `✅ Evento PROCESSADO pelo eSocial!\n\nRecibo: ${recibo}\nData: ${dtProcessamento}${avisos ? '\n\n⚠️ Avisos:\n' + avisos : ''}`;
-                alert(mensagemSucesso);
+                const mensagemSucesso = `✅ Evento PROCESSADO pelo eSocial!\n\nRecibo: ${recibo}\nData: ${dtProcessamento}${avisos ? '\n\n⚠️ Avisos:\n' + avisos : ''}\n\n🔄 Deseja prosseguir para o S-2501 (Tributos)?`;
+                
+                // Buscar dados do draft para redirecionar
+                const draftAtual = drafts.find(d => (d._id || d.id) === draftId);
+                
+                if (draftAtual && window.confirm(mensagemSucesso)) {
+                    const companyId = draftAtual.company_id || 'default';
+                    const cpfTrab = (draftAtual.cpfTrab || '').replace(/\D/g, '');
+                    const nrProcTrab = (draftAtual.nrProcTrab || '').replace(/\D/g, '');
+                    
+                    const s2501JaPreenchido = sessionStorage.getItem(`s2501_preenchido_${cpfTrab}_${nrProcTrab}`);
+                    
+                    if (s2501JaPreenchido) {
+                        // Já preencheu S-2501 antes — ir direto para aba WebService
+                        console.log('🔄 Status PS na consulta! Redirecionando para S-2501 (aba WebService)');
+                        window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${draftId}?tab=webservice`;
+                    } else {
+                        // Primeira vez — ir para aba Empregador (preencher S-2501)
+                        sessionStorage.setItem(`s2501_preenchido_${cpfTrab}_${nrProcTrab}`, 'true');
+                        console.log('🔄 Status PS na consulta! Redirecionando para S-2501 (aba Empregador)');
+                        window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${draftId}?tab=empregador`;
+                    }
+                    return;
+                } else if (!draftAtual) {
+                    // Sem dados do draft, apenas alert simples
+                    alert(`✅ Evento PROCESSADO pelo eSocial!\n\nRecibo: ${recibo}\nData: ${dtProcessamento}${avisos ? '\n\n⚠️ Avisos:\n' + avisos : ''}`);
+                }
+                // Se clicou "Cancelar" no confirm, continua sem redirecionar
             }
             // Evento em processamento (verificar primeiro pelo flag, depois pelo status HTTP)
             else if (data.processando === true || response.status === 201) {
