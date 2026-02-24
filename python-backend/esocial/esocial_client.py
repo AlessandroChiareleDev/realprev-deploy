@@ -924,9 +924,18 @@ class ESocialClient:
                 except Exception as e:
                     logger_debug.warning(f"Erro na limpeza automática de debug: {e}")
                 
-                # Procurar pelo evento S-5501 no retorno
-                # O eSocial retorna um evtTribProcTrab dentro do retornoProcessamentoLoteEventos
+                # Procurar pelo evento totalizador no retorno
+                # S-5501 (evtTribProcTrab) = retorno de S-2501 (tributos)
+                # S-5503 (evtFGTSProcTrab) = retorno de S-2500 (FGTS processo trabalhista)
                 s5501_elem = xml_response.xpath('//*[local-name()="evtTribProcTrab"]')
+                tipo_retorno = 'S5501'
+                
+                if not s5501_elem:
+                    # Tentar S-5503 (retorno FGTS de processo trabalhista - S-2500)
+                    s5501_elem = xml_response.xpath('//*[local-name()="evtFGTSProcTrab"]')
+                    if s5501_elem:
+                        tipo_retorno = 'S5503'
+                        logger.info(f"📋 Encontrado retorno S-5503 (FGTS Processo Trabalhista)")
                 
                 if not s5501_elem:
                     # Lote ainda não processado ou sem S-5501
@@ -1080,15 +1089,17 @@ class ESocialClient:
                 # Extrair recibo(s) do retorno
                 recibos = xml_response.xpath('//*[local-name()="nrRecibo"]/text()')
                 
-                # Salvar arquivo S-5501
+                # Salvar arquivo de retorno
                 s5501_path = self._salvar_retorno_s5501(
                     xml_original_path,
-                    s5501_xml
+                    s5501_xml,
+                    tipo_retorno=tipo_retorno
                 )
                 
                 return {
                     'sucesso': True,
-                    'mensagem': 'Retorno S-5501 baixado com sucesso',
+                    'mensagem': f'Retorno {tipo_retorno} baixado com sucesso',
+                    'tipo_retorno': tipo_retorno,
                     's5501_path': s5501_path,
                     'protocolo': protocolo,
                     'recibos': recibos if recibos else None
@@ -1109,16 +1120,17 @@ class ESocialClient:
                 'detalhes': f'Erro ao consultar e baixar S-5501: {type(e).__name__}'
             }
     
-    def _salvar_retorno_s5501(self, xml_original_path, s5501_xml):
+    def _salvar_retorno_s5501(self, xml_original_path, s5501_xml, tipo_retorno='S5501'):
         """
-        Salva arquivo de retorno S-5501 no mesmo diretório do XML original
+        Salva arquivo de retorno S-5501/S-5503 no mesmo diretório do XML original
         
         Args:
             xml_original_path: caminho do XML enviado
-            s5501_xml: XML do evento S-5501
+            s5501_xml: XML do evento S-5501 ou S-5503
+            tipo_retorno: 'S5501' (tributos S-2501) ou 'S5503' (FGTS S-2500)
             
         Returns:
-            Caminho do arquivo S-5501 salvo
+            Caminho do arquivo salvo
         """
         try:
             dir_path = os.path.dirname(xml_original_path)
@@ -1127,7 +1139,7 @@ class ESocialClient:
             nome_sem_ext = base_name.replace('.xml', '').replace('_ASSINADO', '')
             
             timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-            s5501_nome = f"{nome_sem_ext}_RETORNO_S5501_{timestamp}.xml"
+            s5501_nome = f"{nome_sem_ext}_RETORNO_{tipo_retorno}_{timestamp}.xml"
             
             s5501_path = os.path.join(dir_path, s5501_nome)
             

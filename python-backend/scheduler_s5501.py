@@ -537,10 +537,15 @@ def verificar_e_baixar_s5501_s2500_pendentes():
                         erros += 1
                         continue
                     
-                    # Consultar e baixar S-5501
+                    # Consultar e baixar S-5501/S-5503
+                    # Usar xml_path do draft (caminho no repositório) para salvar retorno no local correto
+                    xml_path_real = draft.xml_path
+                    if xml_path_real and not os.path.isabs(xml_path_real):
+                        xml_path_real = os.path.join(os.path.dirname(__file__), "Repositorio_XML", xml_path_real)
+                    
                     resultado = client.consultar_e_baixar_s5501(
                         protocolo=draft.protocolo,
-                        xml_original_path=xml_temp_path,
+                        xml_original_path=xml_path_real if xml_path_real and os.path.exists(os.path.dirname(xml_path_real)) else xml_temp_path,
                         cert_path=cert_full_path,
                         cert_password=senha_certificado,
                         tp_insc_empregador=tp_insc,
@@ -594,6 +599,8 @@ def verificar_e_baixar_s5501_s2500_pendentes():
                     
                     import json as json_lib
                     
+                    tipo_retorno = resultado.get('tipo_retorno', 'S5501')
+                    
                     draft.s5501_xml = s5501_xml_content
                     draft.s5501_path = s5501_path
                     draft.s5501_baixado_em = datetime.utcnow()
@@ -605,11 +612,11 @@ def verificar_e_baixar_s5501_s2500_pendentes():
                         draft.nr_rec_arq_base = resultado['recibos'][0] if len(resultado['recibos']) == 1 else json_lib.dumps(resultado['recibos'], ensure_ascii=False)
                     
                     # Atualizar ocorrencias com sucesso
-                    draft.ocorrencias = f"✅ S-5501 baixado automaticamente pelo scheduler"
+                    draft.ocorrencias = f"✅ {tipo_retorno} baixado automaticamente pelo scheduler"
                     
                     db.commit()
                     
-                    logger.info(f"✅ [S2500] Draft {draft.id}: S-5501 baixado e salvo com sucesso! Path: {s5501_path}")
+                    logger.info(f"✅ [S2500] Draft {draft.id}: {tipo_retorno} baixado e salvo com sucesso! Path: {s5501_path}")
                     sucessos += 1
                     
                 finally:
