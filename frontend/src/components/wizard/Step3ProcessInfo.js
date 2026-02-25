@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useWizard } from './WizardContext';
 import MunicipioAutocomplete from '../MunicipioAutocomplete';
+import ProcessoConsultaCard from './ProcessoConsultaCard';
 
 // Helper: formata digitação como dd/mm/aaaa
 const formatDateInput = (value) => {
@@ -70,6 +71,11 @@ export default function Step3ProcessInfo() {
   const data = formData.infoProcesso || {};
   const dadosCompl = data.dadosCompl || {};
 
+  // ─── Estado da consulta Datajud ───
+  const [consultaLoading, setConsultaLoading] = useState(false);
+  const [consultaDados, setConsultaDados] = useState(null);
+  const [consultaErro, setConsultaErro] = useState('');
+
   const handleChange = (field, value) => {
     updateFormData('infoProcesso', { ...data, [field]: value });
   };
@@ -94,6 +100,62 @@ export default function Step3ProcessInfo() {
       }
     });
   };
+
+  // ─── Consulta ao Datajud (CNJ) ───
+  const nrProcDigitos = (data.nrProcTrab || '').replace(/\D/g, '');
+  const podeConsultar = data.origem === '1' && nrProcDigitos.length === 20;
+
+  const consultarProcesso = useCallback(async () => {
+    if (!podeConsultar) return;
+    setConsultaLoading(true);
+    setConsultaErro('');
+    setConsultaDados(null);
+
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch('http://localhost:8001/api/datajud/consulta-processo', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ nrProcTrab: data.nrProcTrab })
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || `Erro ${res.status}`);
+      }
+
+      const result = await res.json();
+
+      if (result.success && result.dados) {
+        setConsultaDados(result.dados);
+
+        // Auto-preencher campos do processo judicial
+        const d = result.dados;
+        const currentJud = dadosCompl.infoProcJud || {};
+        updateFormData('infoProcesso', {
+          ...data,
+          dadosCompl: {
+            infoProcJud: {
+              ...currentJud,
+              ufVara: d.ufVara || currentJud.ufVara || '',
+              codMunic: d.codMunic || currentJud.codMunic || '',
+              idVara: d.idVara || currentJud.idVara || ''
+            }
+          }
+        });
+      } else {
+        setConsultaErro(result.message || 'Processo não encontrado.');
+      }
+    } catch (err) {
+      console.error('Erro ao consultar Datajud:', err);
+      setConsultaErro(err.message || 'Erro ao consultar processo.');
+    } finally {
+      setConsultaLoading(false);
+    }
+  }, [podeConsultar, data, dadosCompl, updateFormData]);
 
   const formatProcessoJudicial = (value) => {
     const digits = value.replace(/\D/g, '').slice(0, 20);
@@ -231,24 +293,71 @@ export default function Step3ProcessInfo() {
             <label style={styles.label}>
               Número do Processo <span style={styles.required}>*</span>
             </label>
-            <input
-              type="text"
-              style={styles.input}
-              value={data.nrProcTrab || ''}
-              onChange={(e) => {
-                const formatted = data.origem === '1' 
-                  ? formatProcessoJudicial(e.target.value)
-                  : e.target.value.replace(/\D/g, '').slice(0, 15);
-                handleChange('nrProcTrab', formatted);
-              }}
-              placeholder={data.origem === '1' ? 'NNNNNNN-DD.AAAA.J.TT.OOOO' : '15 dígitos'}
-              required
-            />
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
+              <input
+                type="text"
+                style={{ ...styles.input, flex: 1 }}
+                value={data.nrProcTrab || ''}
+                onChange={(e) => {
+                  const formatted = data.origem === '1' 
+                    ? formatProcessoJudicial(e.target.value)
+                    : e.target.value.replace(/\D/g, '').slice(0, 15);
+                  handleChange('nrProcTrab', formatted);
+                  // Limpar consulta anterior ao mudar número
+                  if (consultaDados) {
+                    setConsultaDados(null);
+                    setConsultaErro('');
+                  }
+                }}
+                placeholder={data.origem === '1' ? 'NNNNNNN-DD.AAAA.J.TT.OOOO' : '15 dígitos'}
+                required
+              />
+              {data.origem === '1' && (
+                <button
+                  type="button"
+                  onClick={consultarProcesso}
+                  disabled={!podeConsultar || consultaLoading}
+                  style={{
+                    padding: '12px 16px',
+                    backgroundColor: podeConsultar && !consultaLoading ? '#1976d2' : '#ccc',
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: '4px',
+                    cursor: podeConsultar && !consultaLoading ? 'pointer' : 'not-allowed',
+                    fontSize: '14px',
+                    fontWeight: '500',
+                    whiteSpace: 'nowrap',
+                    minWidth: '140px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px'
+                  }}
+                  title={!podeConsultar ? 'Digite o número completo do processo (20 dígitos)' : 'Consultar dados do processo no Datajud/CNJ'}
+                >
+                  {consultaLoading ? '⏳ Consultando...' : '🔍 Consultar'}
+                </button>
+              )}
+            </div>
             <span style={styles.hint}>
-              {data.origem === '1' ? 'Formato CNJ: NNNNNNN-DD.AAAA.J.TT.OOOO' : '15 dígitos numéricos'}
+              {data.origem === '1' ? 'Formato CNJ: NNNNNNN-DD.AAAA.J.TT.OOOO — Use o botão para auto-preencher os dados da vara' : '15 dígitos numéricos'}
             </span>
+            {/* Erro da consulta */}
+            {consultaErro && (
+              <div style={{ color: '#d32f2f', fontSize: '13px', marginTop: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                ⚠️ {consultaErro}
+              </div>
+            )}
           </div>
         </div>
+
+        {/* Card com dados do processo consultado */}
+        {consultaDados && (
+          <ProcessoConsultaCard
+            dados={consultaDados}
+            onClose={() => setConsultaDados(null)}
+          />
+        )}
 
         {/* Campo obsProcTrab - Observações do Processo */}
         <div style={{ marginTop: '20px' }}>

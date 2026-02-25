@@ -4777,6 +4777,62 @@ def delete_s2500_worker_cache(
         raise HTTPException(status_code=500, detail=f"Erro ao remover cache: {str(e)}")
 
 
+# ═══════════════════════════════════════════════════════════════════════════════
+# DATAJUD CNJ - Consulta de Processos Trabalhistas (API Pública Gratuita)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+@app.post("/api/datajud/consulta-processo")
+async def consultar_processo_datajud(
+    payload: dict,
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Consulta processo trabalhista na API Pública do Datajud (CNJ).
+    Retorna dados para auto-preenchimento do Step 3 do S-2500.
+
+    Input: { "nrProcTrab": "NNNNNNN-DD.AAAA.J.TT.OOOO" }
+    Output: { success, dados: { ufVara, codMunic, idVara, nomeVara, ... } }
+    """
+    try:
+        from datajud_service import consultar_processo
+
+        nr_proc = payload.get("nrProcTrab", "").strip()
+        if not nr_proc:
+            raise HTTPException(status_code=400, detail="Campo nrProcTrab é obrigatório")
+
+        resultado = consultar_processo(nr_proc)
+
+        if resultado is None:
+            return JSONResponse(
+                content={
+                    "success": False,
+                    "message": "Processo não encontrado na base do Datajud/CNJ. "
+                               "Verifique o número e tente novamente.",
+                    "dados": None
+                },
+                media_type="application/json; charset=utf-8"
+            )
+
+        return JSONResponse(
+            content={
+                "success": True,
+                "message": "Processo encontrado com sucesso!",
+                "dados": resultado
+            },
+            media_type="application/json; charset=utf-8"
+        )
+
+    except ValueError as ve:
+        logger.warning(f"Datajud - Validação: {ve}")
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        logger.error(f"Datajud - Erro ao consultar processo: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Erro ao consultar processo no Datajud: {str(e)}"
+        )
+
+
 @app.get("/api/serpro/cpf/{cpf}")
 async def consultar_cpf_serpro(
     cpf: str,
