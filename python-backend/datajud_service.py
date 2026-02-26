@@ -36,6 +36,36 @@ TRT_UF_PRINCIPAL = {
 }
 
 
+# ─── Códigos de movimentos CNJ relevantes para datas de decisão ──────────────
+# Mapeamento: código CNJ → rótulo amigável para exibição
+CODIGOS_DECISAO = {
+    # Sentenças (decisões de mérito)
+    221: "Procedência em Parte",
+    212: "Procedência",
+    220: "Improcedência",
+    198: "Condenação",
+    # Acordos
+    385: "Acordo / Conciliação",
+    # Decisões gerais
+    22: "Decisão",
+    12164: "Outras Decisões",
+    # Trânsito em julgado
+    848: "Trânsito em Julgado",
+    # Homologação
+    237: "Homologação",
+    11009: "Homologação de Transação / Acordo",
+    # Julgamento
+    3: "Julgamento",
+    442: "Julgamento do Mérito",
+    # Liquidação
+    11384: "Liquidação Iniciada",
+    # Embargos
+    871: "Acolhimento de Embargos de Declaração",
+    # Arquivamento definitivo
+    246: "Arquivamento Definitivo"
+}
+
+
 def ibge_to_uf(codigo_ibge) -> str:
     """Extrai UF dos 2 primeiros dígitos do código IBGE do município."""
     if not codigo_ibge:
@@ -166,12 +196,64 @@ def consultar_processo(numero_processo: str) -> dict:
         if len(clean) >= 8:
             data_ajuizamento = f"{clean[6:8]}/{clean[4:6]}/{clean[0:4]}"
     
-    # 13. Montar resposta
+    # 13. Extrair datas de decisão/sentença dos movimentos
+    movimentos = processo.get("movimentos", [])
+    datas_decisao = []
+    
+    for mov in movimentos:
+        codigo_mov = mov.get("codigo")
+        if codigo_mov in CODIGOS_DECISAO:
+            data_hora = mov.get("dataHora", "")
+            if data_hora:
+                # Formatar data ISO para dd/mm/yyyy
+                try:
+                    clean = data_hora.replace("-", "").replace("T", " ").split(" ")[0]
+                    if len(clean) >= 8:
+                        data_fmt = f"{clean[6:8]}/{clean[4:6]}/{clean[0:4]}"
+                    else:
+                        data_fmt = data_hora[:10]
+                except Exception:
+                    data_fmt = data_hora[:10]
+                
+                # Formato YYYY-MM-DD para o campo do formulário
+                try:
+                    data_valor = f"{clean[0:4]}-{clean[4:6]}-{clean[6:8]}"
+                except Exception:
+                    data_valor = ""
+                
+                datas_decisao.append({
+                    "codigo": codigo_mov,
+                    "tipo": CODIGOS_DECISAO[codigo_mov],
+                    "data": data_fmt,
+                    "dataValor": data_valor,  # YYYY-MM-DD para input date
+                    "dataHoraOriginal": data_hora
+                })
+    
+    # Ordenar: sentenças de mérito primeiro, depois trânsito, depois outras
+    prioridade = {
+        212: 1, 221: 1, 220: 1, 198: 1,   # Sentenças de mérito
+        385: 2, 11009: 2, 237: 2,            # Acordos/Homologação
+        3: 3, 442: 3,                        # Julgamentos
+        848: 4,                               # Trânsito em julgado
+        11384: 5,                             # Liquidação
+        12164: 6,                             # Outras decisões
+        22: 6, 871: 7, 246: 8                # Embargos, arquivamento
+    }
+    datas_decisao.sort(key=lambda x: (prioridade.get(x["codigo"], 99), x["dataHoraOriginal"]))
+    
+    logger.info(f"Datas de decisão encontradas: {len(datas_decisao)}")
+    for dd in datas_decisao:
+        logger.info(f"  → [{dd['codigo']}] {dd['tipo']} em {dd['data']}")
+    
+    # 14. Montar resposta
     resultado = {
         # Campos S-2500 (auto-preenchimento)
         "ufVara": uf,
         "codMunic": cod_munic,
         "idVara": id_vara.zfill(4),  # Padronizar com 4 dígitos
+        
+        # Datas de decisão extraídas dos movimentos
+        "datasDecisao": datas_decisao,
         
         # Dados informativos extras
         "nomeVara": nome_vara,

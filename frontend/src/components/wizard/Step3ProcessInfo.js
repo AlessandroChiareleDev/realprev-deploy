@@ -112,7 +112,7 @@ export default function Step3ProcessInfo() {
     setConsultaDados(null);
 
     try {
-      const token = localStorage.getItem('token');
+      const token = localStorage.getItem('access_token');
       const res = await fetch('http://localhost:8001/api/datajud/consulta-processo', {
         method: 'POST',
         headers: {
@@ -356,6 +356,10 @@ export default function Step3ProcessInfo() {
           <ProcessoConsultaCard
             dados={consultaDados}
             onClose={() => setConsultaDados(null)}
+            onSelecionarData={(dataValor) => {
+              // Preencher dtSent com a data selecionada pelo usuário
+              handleDadosComplChange('dtSent', dataValor);
+            }}
           />
         )}
 

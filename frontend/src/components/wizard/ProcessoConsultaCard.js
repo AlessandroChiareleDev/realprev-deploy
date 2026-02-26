@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 
 /**
  * Card que exibe informações do processo consultado via API Datajud (CNJ).
  * Mostra dados extras como nome da vara, classe processual, assuntos, etc.
+ * Permite selecionar data de decisão para preencher dtSent.
  */
-export default function ProcessoConsultaCard({ dados, onClose }) {
+export default function ProcessoConsultaCard({ dados, onClose, onSelecionarData }) {
+  const [dataSelecionada, setDataSelecionada] = useState(null);
   if (!dados) return null;
 
   const styles = {
@@ -91,6 +93,101 @@ export default function ProcessoConsultaCard({ dados, onClose }) {
     },
     fullWidth: {
       gridColumn: '1 / -1'
+    },
+    datasSection: {
+      marginTop: '16px',
+      padding: '14px',
+      backgroundColor: '#fff8e1',
+      border: '1px solid #ffe082',
+      borderRadius: '8px'
+    },
+    datasTitle: {
+      fontSize: '13px',
+      fontWeight: '600',
+      color: '#e65100',
+      marginBottom: '10px',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '6px'
+    },
+    dataOption: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px',
+      padding: '8px 12px',
+      marginBottom: '6px',
+      borderRadius: '6px',
+      cursor: 'pointer',
+      border: '1px solid transparent',
+      transition: 'all 0.15s ease'
+    },
+    dataOptionSelected: {
+      backgroundColor: '#e3f2fd',
+      border: '1px solid #90caf9'
+    },
+    dataOptionHover: {
+      backgroundColor: '#f5f5f5'
+    },
+    radioCircle: {
+      width: '16px',
+      height: '16px',
+      borderRadius: '50%',
+      border: '2px solid #999',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0
+    },
+    radioCircleSelected: {
+      borderColor: '#1976d2'
+    },
+    radioDot: {
+      width: '8px',
+      height: '8px',
+      borderRadius: '50%',
+      backgroundColor: '#1976d2'
+    },
+    dataTipo: {
+      fontSize: '13px',
+      fontWeight: '500',
+      color: '#333'
+    },
+    dataDate: {
+      fontSize: '13px',
+      fontWeight: '600',
+      color: '#1565c0',
+      marginLeft: 'auto'
+    },
+    datasNenhuma: {
+      fontSize: '13px',
+      color: '#777',
+      fontStyle: 'italic'
+    },
+    aplicarBtn: {
+      marginTop: '8px',
+      padding: '6px 16px',
+      backgroundColor: '#1976d2',
+      color: '#fff',
+      border: 'none',
+      borderRadius: '6px',
+      fontSize: '13px',
+      fontWeight: '500',
+      cursor: 'pointer'
+    },
+    aplicarBtnDisabled: {
+      backgroundColor: '#bbb',
+      cursor: 'default'
+    },
+    naoUsarBtn: {
+      marginTop: '8px',
+      marginLeft: '8px',
+      padding: '6px 16px',
+      backgroundColor: 'transparent',
+      color: '#666',
+      border: '1px solid #ccc',
+      borderRadius: '6px',
+      fontSize: '13px',
+      cursor: 'pointer'
     }
   };
 
@@ -171,8 +268,78 @@ export default function ProcessoConsultaCard({ dados, onClose }) {
         )}
       </div>
 
+      {/* Seção de datas de decisão */}
+      {dados.datasDecisao && dados.datasDecisao.length > 0 ? (
+        <div style={styles.datasSection}>
+          <div style={styles.datasTitle}>
+            📋 Datas de Decisão encontradas — selecione para preencher "Data da Sentença":
+          </div>
+          {dados.datasDecisao.map((dd, i) => {
+            const isSelected = dataSelecionada === i;
+            return (
+              <div
+                key={i}
+                style={{
+                  ...styles.dataOption,
+                  ...(isSelected ? styles.dataOptionSelected : {})
+                }}
+                onClick={() => setDataSelecionada(i)}
+              >
+                <div style={{
+                  ...styles.radioCircle,
+                  ...(isSelected ? styles.radioCircleSelected : {})
+                }}>
+                  {isSelected && <div style={styles.radioDot} />}
+                </div>
+                <span style={styles.dataTipo}>
+                  {dd.tipo}
+                  <span style={{ fontSize: '11px', color: '#999', marginLeft: '6px' }}>
+                    (cód. {dd.codigo})
+                  </span>
+                </span>
+                <span style={styles.dataDate}>{dd.data}</span>
+              </div>
+            );
+          })}
+          <div style={{ display: 'flex', alignItems: 'center', marginTop: '4px' }}>
+            <button
+              style={{
+                ...styles.aplicarBtn,
+                ...(dataSelecionada === null ? styles.aplicarBtnDisabled : {})
+              }}
+              disabled={dataSelecionada === null}
+              onClick={() => {
+                if (dataSelecionada !== null && onSelecionarData) {
+                  onSelecionarData(dados.datasDecisao[dataSelecionada].dataValor);
+                }
+              }}
+            >
+              ✓ Aplicar como Data da Sentença
+            </button>
+            <button
+              style={styles.naoUsarBtn}
+              onClick={() => setDataSelecionada(null)}
+            >
+              Limpar seleção
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div style={{ ...styles.datasSection, backgroundColor: '#f5f5f5', borderColor: '#e0e0e0' }}>
+          <span style={styles.datasNenhuma}>
+            ℹ️ Nenhuma data de decisão/sentença encontrada nos movimentos deste processo.
+            Preencha manualmente o campo "Data da Sentença".
+          </span>
+        </div>
+      )}
+
       <div style={styles.autoFillBadge}>
         ✅ Campos UF da Vara, Município e ID da Vara preenchidos automaticamente
+        {dataSelecionada !== null && (
+          <span style={{ marginLeft: '8px' }}>
+            | 📅 Data da Sentença: {dados.datasDecisao[dataSelecionada].data}
+          </span>
+        )}
       </div>
     </div>
   );
