@@ -664,7 +664,7 @@ const ReposWebService = () => {
                     
                     logger.log(`✅ Employee encontrado: ID=${employeeId}, CompanyID=${companyId}`);
                     
-                    const wizardUrl = `/wizard-s2500/company/${companyId}/employee/${employeeId}`;
+                    const wizardUrl = `/s2500/company/${companyId}/employee/${employeeId}`;
                     
                     alert(
                         '⚠️ Nenhum S-2500 encontrado para este CPF.\n\n' +
@@ -676,7 +676,7 @@ const ReposWebService = () => {
                     setShowXmlModal(false);
                     setLoading(false);
                     
-                    // Redirecionar para Wizard S-2500
+                    // Redirecionar para S-2500
                     window.location.href = wizardUrl;
                     return;
                 } catch (employeeError) {
@@ -759,7 +759,7 @@ const ReposWebService = () => {
                     
                     logger.log(`✅ Employee encontrado: ID=${employeeId}, CompanyID=${companyId}`);
                     
-                    const wizardUrl = `/wizard-s2500/company/${companyId}/employee/${employeeId}`;
+                    const wizardUrl = `/s2500/company/${companyId}/employee/${employeeId}`;
                     
                     const mensagem = s2500Response.data.total > 0
                         ? `⚠️ S-2500 não encontrado para este Processo específico.\n\n` +
@@ -777,7 +777,7 @@ const ReposWebService = () => {
                     setShowXmlModal(false);
                     setLoading(false);
                     
-                    // Redirecionar para Wizard S-2500
+                    // Redirecionar para S-2500
                     window.location.href = wizardUrl;
                     return;
                 } catch (employeeError) {
@@ -861,7 +861,7 @@ const ReposWebService = () => {
                 // Construir URL de redirecionamento para ambos os cenários
                 const companyId = latestS2500.companyId || latestS2500.company_id || 'default';
                 const employeeId = latestS2500.employeeId || latestS2500.employee_id;
-                const wizardUrl = `/wizard-s2500/company/${companyId}/employee/${employeeId}/draft/${draftId}#step8`;
+                const wizardUrl = `/s2500/company/${companyId}/employee/${employeeId}/draft/${draftId}#step8`;
                 
                 if (s2501JaPreenchido) {
                     logger.log('✅ S-2501 já foi preenchido anteriormente. Redirecionando para Step 8 do S-2500...');
@@ -928,7 +928,7 @@ const ReposWebService = () => {
                 setShowXmlModal(false);
                 setLoading(false);
                 
-                // Redirecionar para Wizard S-2500
+                // Redirecionar para S-2500
                 window.location.href = wizardUrl;
                 return;
             }

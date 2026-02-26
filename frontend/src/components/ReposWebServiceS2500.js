@@ -911,7 +911,7 @@ const ReposWebServiceS2500 = () => {
 
             if (!draft) {
                 console.error('❌ Nenhum draft encontrado para CPF:', cpfClean);
-                alert('❌ Nenhum rascunho encontrado para este CPF.\n\nCrie um novo evento S-2500 no Wizard primeiro.');
+                alert('❌ Nenhum rascunho encontrado para este CPF.\n\nCrie um novo evento S-2500 primeiro.');
                 return;
             }
 

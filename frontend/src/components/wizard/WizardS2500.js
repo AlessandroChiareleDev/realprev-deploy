@@ -11,14 +11,31 @@ import Step5ContractInfo from './Step5ContractInfo';
 import Step6BaseTributos from './Step6BaseTributos';
 import Step7Validation from './Step7Validation';
 import Step8Repository from './Step8Repository';
+import { useAutoSave } from '../../hooks/useAutoSave';
+import eSocialLogo from '../../image2.png';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
 
 /**
- * Main Wizard S-2500 Component
+ * Main S-2500 Component
  */
 function WizardContent({ company, employee, existingDraft }) {
-  const { currentStep, nextStep, prevStep, steps: STEPS, updateFormData, setFormDataFull } = useWizard();
+  const { currentStep, nextStep, prevStep, steps: STEPS, updateFormData, setFormDataFull, formData, companyId, employeeId } = useWizard();
+
+  // Hook de auto-save (salva a cada 30s se houver mudanças)
+  const { isSaving, lastSaved, saveDraft, saveError } = useAutoSave(formData, companyId, employeeId, 30000);
+
+  // Save manual via toolbar
+  const handleSave = async () => {
+    const result = await saveDraft(false);
+    if (result.success) {
+      alert('✅ Dados salvos com sucesso!');
+    } else if (result.reason === 'insufficient_data') {
+      alert('⚠️ Preencha ao menos alguns campos antes de salvar.');
+    } else if (result.error) {
+      alert(`❌ Erro ao salvar: ${result.error}`);
+    }
+  };
 
   // Carregar dados do rascunho existente
   useEffect(() => {
@@ -75,26 +92,6 @@ function WizardContent({ company, employee, existingDraft }) {
       maxWidth: '1200px',
       margin: '0 auto',
       padding: '20px'
-    },
-    header: {
-      backgroundColor: '#1976d2',
-      color: 'white',
-      padding: '24px 32px',
-      borderRadius: '12px 12px 0 0',
-      marginBottom: '0'
-    },
-    title: {
-      margin: 0,
-      fontSize: '24px',
-      fontWeight: '600',
-      display: 'flex',
-      alignItems: 'center',
-      gap: '12px'
-    },
-    subtitle: {
-      margin: '8px 0 0 0',
-      fontSize: '14px',
-      opacity: 0.9
     },
     content: {
       backgroundColor: '#f5f5f5',
@@ -229,15 +226,33 @@ function WizardContent({ company, employee, existingDraft }) {
         </div>
       )}
 
-      {/* Header */}
-      <div style={styles.header}>
-        <h1 style={styles.title}>
-          <span>⚖️</span>
-          Wizard S-2500 - Processo Trabalhista
-        </h1>
-        <p style={styles.subtitle}>
-          Geração de evento S-2500 do eSocial para processos trabalhistas
-        </p>
+      {/* Header - alinhado com S-2501 */}
+      <h2 className="form-title">
+        <img src={eSocialLogo} alt="eSocial Logo" />
+        <span>PROCESSO TRABALHISTA - S2500</span>
+      </h2>
+
+      {/* Toolbar - mesmo padrão do S-2501 */}
+      <div className="button-group top-actions">
+        <button 
+          type="button" 
+          className="gradient-button icon-btn" 
+          onClick={handleSave} 
+          disabled={isSaving}
+          title={isSaving ? "Salvando..." : "Salvar"}
+        >
+          {isSaving ? "⏳" : "💾"}
+        </button>
+        {lastSaved && (
+          <span style={{ fontSize: '12px', color: '#666', alignSelf: 'center' }}>
+            Salvo: {lastSaved.toLocaleTimeString('pt-BR')}
+          </span>
+        )}
+        {saveError && (
+          <span style={{ fontSize: '12px', color: '#dc3545', alignSelf: 'center' }}>
+            ⚠️ Erro ao salvar
+          </span>
+        )}
       </div>
 
       {/* Content */}
@@ -288,7 +303,7 @@ function WizardContent({ company, employee, existingDraft }) {
 }
 
 /**
- * WizardS2500 - Wrapper with Provider
+ * S2500 - Wrapper with Provider
  */
 export default function WizardS2500() {
   const { companyId, employeeId, draftId } = useParams();
@@ -334,7 +349,7 @@ export default function WizardS2500() {
       try {
         setLoading(true);
         
-        console.log('🔍 WizardS2500 loadData - Parâmetros:');
+        console.log('🔍 S2500 loadData - Parâmetros:');
         console.log('  - companyId:', companyId);
         console.log('  - employeeId:', employeeId);
         console.log('  - draftId:', draftId);

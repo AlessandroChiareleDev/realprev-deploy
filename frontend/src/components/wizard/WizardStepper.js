@@ -2,7 +2,7 @@ import React from 'react';
 import { useWizard, STEPS } from './WizardContext';
 
 /**
- * Navegação por Tabs do Wizard S-2500
+ * Navegação por Tabs do S-2500
  * Estilo pills/capsulas igual ao S-2501
  * Usa classes CSS do App.css (.tabs, .tab-btn, .tab-btn.active)
  * 

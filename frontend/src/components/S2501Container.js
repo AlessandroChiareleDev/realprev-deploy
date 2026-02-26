@@ -356,7 +356,7 @@ const S2501Container = () => {
         }
 
         const mapped = periodos.map((periodo, index) => {
-            // Frontend do Wizard salva em "baseCalculo", XML espera "basesCp"
+            // Frontend salva em "baseCalculo", XML espera "basesCp"
             const baseCalculo = periodo.baseCalculo || {};
             const basesCp = periodo.basesCp || {};
             

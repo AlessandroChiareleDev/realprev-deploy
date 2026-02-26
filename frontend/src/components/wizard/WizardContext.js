@@ -1,8 +1,8 @@
 import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 
 /**
- * WizardContext para S-2500 (Processo Trabalhista)
- * Gerencia estado do wizard de 8 steps
+ * Context para S-2500 (Processo Trabalhista)
+ * Gerencia estado do formulário de 8 steps
  */
 
 const WizardContext = createContext(null);
