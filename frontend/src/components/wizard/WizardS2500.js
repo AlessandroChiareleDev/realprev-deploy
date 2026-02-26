@@ -88,70 +88,6 @@ function WizardContent({ company, employee, existingDraft }) {
   };
 
   const styles = {
-    container: {
-      maxWidth: '1200px',
-      margin: '0 auto',
-      padding: '20px'
-    },
-    content: {
-      backgroundColor: '#f5f5f5',
-      padding: '24px',
-      borderRadius: '0 0 12px 12px',
-      minHeight: '500px'
-    },
-    stepContent: {
-      backgroundColor: '#fff',
-      borderRadius: '8px',
-      padding: '24px',
-      marginTop: '20px',
-      boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
-    },
-    stepTitle: {
-      fontSize: '18px',
-      fontWeight: '600',
-      color: '#333',
-      marginBottom: '20px',
-      paddingBottom: '12px',
-      borderBottom: '2px solid #e3f2fd',
-      display: 'flex',
-      alignItems: 'center',
-      gap: '10px'
-    },
-    navigation: {
-      display: 'flex',
-      justifyContent: 'space-between',
-      marginTop: '24px',
-      paddingTop: '20px',
-      borderTop: '1px solid #e0e0e0'
-    },
-    navButton: {
-      padding: '12px 32px',
-      border: 'none',
-      borderRadius: '8px',
-      cursor: 'pointer',
-      fontSize: '14px',
-      fontWeight: '600',
-      display: 'flex',
-      alignItems: 'center',
-      gap: '8px',
-      transition: 'all 0.2s ease'
-    },
-    prevButton: {
-      backgroundColor: '#f5f5f5',
-      color: '#666',
-      border: '1px solid #ddd'
-    },
-    nextButton: {
-      backgroundColor: '#1976d2',
-      color: 'white'
-    },
-    disabledButton: {
-      opacity: 0.5,
-      cursor: 'not-allowed'
-    },
-    invisibleButton: {
-      visibility: 'hidden'
-    },
     contextBanner: {
       backgroundColor: '#e3f2fd',
       padding: '12px 20px',
@@ -201,31 +137,7 @@ function WizardContent({ company, employee, existingDraft }) {
   };
 
   return (
-    <div style={styles.container}>
-      {/* Banner de contexto - empresa e funcionário */}
-      {(company || employee) && (
-        <div style={styles.contextBanner}>
-          {company && (
-            <div style={styles.contextItem}>
-              <span>🏢</span>
-              <span style={styles.contextLabel}>Empregador:</span>
-              <span style={styles.contextValue}>
-                {company.razao_social || company.nome_fantasia} ({company.tp_insc === 2 ? formatCPF(company.cnpj) : formatCNPJ(company.cnpj)})
-              </span>
-            </div>
-          )}
-          {employee && (
-            <div style={styles.contextItem}>
-              <span>👤</span>
-              <span style={styles.contextLabel}>Funcionário:</span>
-              <span style={styles.contextValue}>
-                {employee.nome} ({formatCPF(employee.cpf)})
-              </span>
-            </div>
-          )}
-        </div>
-      )}
-
+    <div className="form-container">
       {/* Header - alinhado com S-2501 */}
       <h2 className="form-title">
         <img src={eSocialLogo} alt="eSocial Logo" />
@@ -255,48 +167,59 @@ function WizardContent({ company, employee, existingDraft }) {
         )}
       </div>
 
-      {/* Content */}
-      <div style={styles.content}>
-        {/* Stepper */}
-        <WizardStepper />
+      {/* Stepper/Tabs */}
+      <WizardStepper />
 
-        {/* Step Content */}
-        <div style={styles.stepContent}>
-          <h2 style={styles.stepTitle}>
-            {currentStepInfo.id}. {currentStepInfo.title}
-          </h2>
-          
-          {renderStep()}
-
-          {/* Navigation */}
-          <div style={styles.navigation}>
-            <button
-              onClick={prevStep}
-              disabled={currentStep === 0}
-              style={{
-                ...styles.navButton,
-                ...styles.prevButton,
-                ...(currentStep === 0 ? styles.invisibleButton : {})
-              }}
-            >
-              ← Anterior
-            </button>
-
-            {currentStep < STEPS.length - 1 ? (
-              <button
-                onClick={nextStep}
-                style={{
-                  ...styles.navButton,
-                  ...styles.nextButton
-                }}
-              >
-                Próximo →
-              </button>
-            ) : (
-              <div style={{ width: '120px' }} /> // Placeholder for last step
-            )}
-          </div>
+      {/* Banner de contexto - empresa e funcionário */}
+      {(company || employee) && (
+        <div style={styles.contextBanner}>
+          {company && (
+            <div style={styles.contextItem}>
+              <span>🏢</span>
+              <span style={styles.contextLabel}>Empregador:</span>
+              <span style={styles.contextValue}>
+                {company.razao_social || company.nome_fantasia} ({company.tp_insc === 2 ? formatCPF(company.cnpj) : formatCNPJ(company.cnpj)})
+              </span>
+            </div>
+          )}
+          {employee && (
+            <div style={styles.contextItem}>
+              <span>👤</span>
+              <span style={styles.contextLabel}>Funcionário:</span>
+              <span style={styles.contextValue}>
+                {employee.nome} ({formatCPF(employee.cpf)})
+              </span>
+            </div>
+          )}
         </div>
+      )}
+
+      {/* Step Content */}
+      <fieldset>
+        <legend>{currentStepInfo.id}. {currentStepInfo.title}</legend>
+        {renderStep()}
+      </fieldset>
+
+      {/* Navigation - mesmo padrão do S-2501 */}
+      <div className="button-group tab-navigation">
+        <button
+          type="button"
+          className="gradient-button"
+          onClick={prevStep}
+          disabled={currentStep === 0}
+        >
+          ◄ Anterior
+        </button>
+
+        {currentStep < STEPS.length - 1 && (
+          <button
+            type="button"
+            className="gradient-button"
+            onClick={nextStep}
+          >
+            Próximo ►
+          </button>
+        )}
       </div>
     </div>
   );
