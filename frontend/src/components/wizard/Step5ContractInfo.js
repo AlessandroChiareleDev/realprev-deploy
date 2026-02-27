@@ -903,17 +903,21 @@ export default function Step5ContractInfo() {
         </div>
 
         <div style={{ ...styles.grid, marginTop: '20px' }}>
+          {/* dtInicio - Obrigatório e EXCLUSIVO se: (tpContr=6 E indContr=N) OU matrícula não preenchida */}
+          {((data.tpContr === '6' && data.indContr === 'N') || !data.matricula) && (
           <div style={styles.formGroup}>
             <label style={styles.label}>
-              Data de Início das Verbas
+              Data de Início TSVE {(data.tpContr === '6' && data.indContr === 'N') && <span style={styles.required}>*</span>}
             </label>
             <DateInput
               style={styles.input}
               value={data.dtInicio || ''}
               onChange={(val) => handleChange('dtInicio', val)}
+              required={data.tpContr === '6' && data.indContr === 'N'}
             />
-            <span style={styles.hint}>Data inicial do período de apuração das verbas</span>
+            <span style={styles.hint}>Data de início do Trabalhador Sem Vínculo de Emprego (TSVE)</span>
           </div>
+          )}
         </div>
       </div>
 

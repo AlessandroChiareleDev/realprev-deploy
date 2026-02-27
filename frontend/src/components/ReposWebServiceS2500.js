@@ -409,9 +409,27 @@ const ReposWebServiceS2500 = () => {
             const s5501Info = response.data.s5501_automatico;
             let mensagemS5501 = '';
             
-            // VERIFICAR REJEIÇÃO antes de mostrar sucesso
+            // Função auxiliar para redirecionar para S-2501 (SEMPRE após envio)
+            const redirectToS2501 = () => {
+                if (!draftData) return;
+                const companyId = draftData.company_id || 'default';
+                const cpfTrab = draftData.cpfTrab?.replace(/\D/g, '') || '';
+                const nrProcTrab = draftData.nrProcTrab?.replace(/\D/g, '') || '';
+                
+                const s2501JaPreenchido = sessionStorage.getItem(`s2501_preenchido_${cpfTrab}_${nrProcTrab}`);
+                
+                if (s2501JaPreenchido) {
+                    console.log('🔄 Redirecionando para S-2501 (aba WebService) com:', { companyId, cpfTrab, draftId: sendDraftId });
+                    window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${sendDraftId}?tab=webservice`;
+                } else {
+                    sessionStorage.setItem(`s2501_preenchido_${cpfTrab}_${nrProcTrab}`, 'true');
+                    console.log('🔄 Redirecionando para S-2501 (aba Empregador) com:', { companyId, cpfTrab, draftId: sendDraftId });
+                    window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${sendDraftId}?tab=empregador`;
+                }
+            };
+
+            // VERIFICAR REJEIÇÃO — mostrar alerta mas SEMPRE redirecionar para S-2501
             if (s5501Info?.rejeitado) {
-                // Evento foi rejeitado pelo eSocial após envio!
                 let ocorrenciasTexto = '';
                 if (s5501Info?.ocorrencias && Array.isArray(s5501Info.ocorrencias)) {
                     ocorrenciasTexto = s5501Info.ocorrencias.map(oc => {
@@ -422,12 +440,11 @@ const ReposWebServiceS2500 = () => {
                     }).join('\n');
                 }
                 
-                alert(`❌ Evento REJEITADO pelo eSocial!\n\nProtocolo: ${response.data.protocolo || 'N/A'}\n\nMotivo(s):\n${ocorrenciasTexto || s5501Info?.mensagem || 'Verifique o portal eSocial'}\n\n⚠️ Corrija os erros e reenvie.`);
+                alert(`❌ Evento REJEITADO pelo eSocial!\n\nProtocolo: ${response.data.protocolo || 'N/A'}\n\nMotivo(s):\n${ocorrenciasTexto || s5501Info?.mensagem || 'Verifique o portal eSocial'}\n\n🔄 Redirecionando para S-2501...\n⚠️ Na tela do S-2501, ao tentar enviar, o sistema verificará o status do S-2500.`);
                 
                 await loadDrafts();
-                setActionLoading(null);
-                setSendDraftId(null);
-                return; // NÃO redirecionar para S-2501
+                redirectToS2501();
+                return;
             }
             
             if (s5501Info?.baixado) {
@@ -439,36 +456,8 @@ const ReposWebServiceS2500 = () => {
             // Mostrar sucesso
             alert(`✅ XML enviado para eSocial!\n\nProtocolo: ${response.data.protocolo || 'N/A'}\nData/Hora: ${response.data.dh_recepcao || 'N/A'}\nStatus: ${response.data.descricao || 'Processando'}${mensagemS5501}\n\n🔄 Redirecionando para S-2501...`);
             
-            // Redirecionar automaticamente para S-2501 
-            if (draftData) {
-                // Usar o company_id que vem do draft (ID numérico do SQLite)
-                // O company_id está na raiz do draft (campo direto)
-                const companyId = draftData.company_id || 'default';
-                const cpfTrab = draftData.cpfTrab?.replace(/\D/g, '') || '';
-                const nrProcTrab = draftData.nrProcTrab?.replace(/\D/g, '') || '';
-                
-                // Verificar se já preencheu S-2501 anteriormente (veio da correção no Step 8)
-                const s2501JaPreenchido = sessionStorage.getItem(`s2501_preenchido_${cpfTrab}_${nrProcTrab}`);
-                
-                if (s2501JaPreenchido) {
-                    // CASO 2: Veio da correção - já preencheu S-2501 antes
-                    // Redirecionar para aba WebService do S-2501 (pular formulário)
-                    console.log('🔄 Correção concluída! Redirecionando para S-2501 (aba WebService) com:', { companyId, cpfTrab, draftId: sendDraftId });
-                    console.log('✅ S-2501 já foi preenchido anteriormente (flag encontrada)');
-                    
-                    window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${sendDraftId}?tab=webservice`;
-                } else {
-                    // CASO 1: Primeiro envio - vai preencher S-2501 agora
-                    // Salvar flag indicando que S-2501 será preenchido
-                    sessionStorage.setItem(`s2501_preenchido_${cpfTrab}_${nrProcTrab}`, 'true');
-                    
-                    console.log('🔄 Redirecionando para S-2501 (aba Empregador) com:', { companyId, cpfTrab, draftId: sendDraftId });
-                    console.log('✅ Flag sessionStorage salva:', `s2501_preenchido_${cpfTrab}_${nrProcTrab}`);
-                    
-                    // Redirecionar para aba Empregador
-                    window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${sendDraftId}?tab=empregador`;
-                }
-            }
+            // SEMPRE redirecionar para S-2501 após envio
+            redirectToS2501();
         } catch (err) {
             console.error('❌ ERRO AO ENVIAR XML S-2500:');
             console.error('Erro completo:', err);
@@ -482,7 +471,6 @@ const ReposWebServiceS2500 = () => {
             if (err.response?.data?.detail) {
                 const detail = err.response.data.detail;
                 if (typeof detail === 'object' && detail.ocorrencias) {
-                    // Erro estruturado do backend com ocorrencias SERPRO
                     const ocorrList = detail.ocorrencias;
                     if (Array.isArray(ocorrList) && ocorrList.length > 0) {
                         const formattedOcorr = ocorrList.map(oc => {
@@ -506,7 +494,21 @@ const ReposWebServiceS2500 = () => {
                 errorMessage = err.message;
             }
             
-            alert('❌ Erro ao enviar XML:\n\n' + errorMessage);
+            alert('❌ Erro ao enviar XML:\n\n' + errorMessage + '\n\n🔄 Redirecionando para S-2501...');
+            
+            // MESMO com erro, redirecionar para S-2501
+            if (draftData) {
+                const companyId = draftData.company_id || 'default';
+                const cpfTrab = draftData.cpfTrab?.replace(/\D/g, '') || '';
+                const nrProcTrab = draftData.nrProcTrab?.replace(/\D/g, '') || '';
+                const s2501JaPreenchido = sessionStorage.getItem(`s2501_preenchido_${cpfTrab}_${nrProcTrab}`);
+                if (s2501JaPreenchido) {
+                    window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${sendDraftId}?tab=webservice`;
+                } else {
+                    sessionStorage.setItem(`s2501_preenchido_${cpfTrab}_${nrProcTrab}`, 'true');
+                    window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${sendDraftId}?tab=empregador`;
+                }
+            }
         } finally {
             setActionLoading(null);
             setSendDraftId(null);

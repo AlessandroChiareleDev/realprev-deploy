@@ -2898,7 +2898,7 @@ def _draft_to_dict(d):
     }
 
 def _get_form_data(draft):
-    """Carrega formData JSON de um S2500Draft ORM object"""
+    """Carrega formData JSON de um S2500Draft ORM object (LEGADO — usar _reconstruct_form_data_from_tables)"""
     import json as json_lib
     return json_lib.loads(draft.form_data) if draft.form_data else {}
 
@@ -2906,6 +2906,243 @@ def _save_form_data(draft, form_data):
     """Salva formData JSON num S2500Draft ORM object"""
     import json as json_lib
     draft.form_data = json_lib.dumps(form_data, ensure_ascii=False)
+
+
+def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
+    """
+    Reconstrói o formData completo a partir das tabelas normalizadas S-2500.
+    Inverso de _sync_s2500_draft_to_tables().
+    
+    Retorna o mesmo dict que o frontend espera (compatível com INITIAL_FORM_DATA do WizardContext).
+    Se as tabelas estão vazias, retorna fallback do JSON blob.
+    """
+    import json as json_lib
+
+    # Buscar o draft para fallback
+    draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == draft_id).first()
+    if not draft:
+        return {}
+
+    # 1. ideEvento
+    ide_evento_row = db.query(models.S2500IdeEvento).filter(
+        models.S2500IdeEvento.draft_id == draft_id
+    ).first()
+
+    # Se não tem dados normalizados, fallback para JSON blob
+    if not ide_evento_row:
+        logging.info(f"[Reconstruct] Draft {draft_id}: sem dados normalizados, fallback para JSON blob")
+        return json_lib.loads(draft.form_data) if draft.form_data else {}
+
+    ide_evento = {
+        "indRetif": ide_evento_row.indRetif or "1",
+        "tpAmb": ide_evento_row.tpAmb or "2",
+        "procEmi": ide_evento_row.procEmi or "1",
+        "verProc": ide_evento_row.verProc or "1.0",
+        "nrRecibo": ide_evento_row.nrRecibo or ""
+    }
+
+    # 2. ideEmpregador
+    ide_emp_row = db.query(models.S2500IdeEmpregador).filter(
+        models.S2500IdeEmpregador.draft_id == draft_id
+    ).first()
+    ide_empregador = {
+        "tpInsc": ide_emp_row.tpInsc or "1" if ide_emp_row else "1",
+        "nrInsc": ide_emp_row.nrInsc or "" if ide_emp_row else "",
+        "ideResp": None
+    }
+    if ide_emp_row and (ide_emp_row.ideResp_tpInsc or ide_emp_row.ideResp_nrInsc):
+        ide_empregador["ideResp"] = {
+            "tpInsc": ide_emp_row.ideResp_tpInsc or "",
+            "nrInsc": ide_emp_row.ideResp_nrInsc or ""
+        }
+
+    # 3. infoProcesso + dadosCompl
+    info_proc_row = db.query(models.S2500InfoProcesso).filter(
+        models.S2500InfoProcesso.draft_id == draft_id
+    ).first()
+    info_processo = {
+        "origem": info_proc_row.origem or "" if info_proc_row else "",
+        "nrProcTrab": info_proc_row.nrProcTrab or "" if info_proc_row else "",
+        "obsProcTrab": info_proc_row.obsProcTrab or "" if info_proc_row else "",
+        "dadosCompl": {
+            "infoProcJud": {
+                "dtSent": info_proc_row.dtSent or "" if info_proc_row else "",
+                "ufVara": info_proc_row.ufVara or "" if info_proc_row else "",
+                "codMunic": info_proc_row.codMunic or "" if info_proc_row else "",
+                "idVara": info_proc_row.idVara or "" if info_proc_row else ""
+            },
+            "infoCCP": {
+                "dtCCP": info_proc_row.dtCCP or "" if info_proc_row else "",
+                "tpCCP": info_proc_row.tpCCP or "" if info_proc_row else "",
+                "cnpjCCP": info_proc_row.cnpjCCP or "" if info_proc_row else ""
+            }
+        }
+    }
+
+    # 4. ideTrab
+    ide_trab_row = db.query(models.S2500IdeTrab).filter(
+        models.S2500IdeTrab.draft_id == draft_id
+    ).first()
+    ide_trab = {
+        "cpfTrab": ide_trab_row.cpfTrab or "" if ide_trab_row else "",
+        "nmTrab": ide_trab_row.nmTrab or "" if ide_trab_row else "",
+        "dtNascto": ide_trab_row.dtNascto or "" if ide_trab_row else "",
+        "ideSeqTrab": "1"
+    }
+
+    # 5. infoContr (pode ter múltiplos, mas wizard atual usa 1)
+    info_contr_rows = db.query(models.S2500InfoContr).filter(
+        models.S2500InfoContr.draft_id == draft_id
+    ).all()
+
+    # Se tem contratos, reconstruir o primeiro (wizard atual sempre usa 1)
+    if info_contr_rows:
+        contr = info_contr_rows[0]
+
+        # 5a. ideEstab
+        estab_row = db.query(models.S2500IdeEstab).filter(
+            models.S2500IdeEstab.info_contr_id == contr.id
+        ).first()
+
+        # 5b. idePeriodo
+        periodo_rows = db.query(models.S2500IdePeriodo).filter(
+            models.S2500IdePeriodo.info_contr_id == contr.id
+        ).order_by(models.S2500IdePeriodo.perRef).all()
+
+        # Reconstruir periodos
+        periodos_list = []
+        for per in periodo_rows:
+            periodo_dict = {
+                "perRef": per.perRef or "",
+                "baseCalculo": {
+                    "vrBcCpMensal": per.vrBcCpMensal or "",
+                    "vrInss": per.vrInss or "",
+                    "vrBcCp13": per.vrBcCp13 or "",
+                    "vrInss13": per.vrInss13 or "",
+                    "infoAgNocivo": {"grauExp": per.infoAgNocivo} if per.infoAgNocivo else None
+                },
+                "infoFGTS": {
+                    "vrBcFGTSProcTrab": per.vrBcFGTSProcTrab or "",
+                    "vrBcFGTSSefip": per.vrBcFGTSSefip or "",
+                    "vrBcFGTSDecAnt": per.vrBcFGTSDecAnt or ""
+                } if (per.vrBcFGTSProcTrab or per.vrBcFGTSSefip or per.vrBcFGTSDecAnt) else None,
+                "baseMudCateg": {
+                    "vrBcCPrev": per.vrBcCPrev or ""
+                } if per.vrBcCPrev else {}
+            }
+            periodos_list.append(periodo_dict)
+
+        # Reconstruir ideEstab
+        ide_estab = {
+            "tpInsc": estab_row.tpInsc or "1" if estab_row else "1",
+            "nrInsc": estab_row.nrInsc or "" if estab_row else "",
+            "infoVlr": {
+                "compIni": estab_row.compIni or "" if estab_row else "",
+                "compFim": estab_row.compFim or "" if estab_row else "",
+                "indReperc": estab_row.indReperc or "" if estab_row else "",
+                "indenSD": estab_row.indenSD or "" if estab_row else "",
+                "indenAbono": estab_row.indenAbono or "" if estab_row else "",
+                "abono": json_lib.loads(estab_row.abono) if estab_row and estab_row.abono else [],
+                "idePeriodo": periodos_list
+            }
+        }
+
+        # Reconstruir infoContr completo
+        info_contr = {
+            "tpContr": contr.tpContr or "",
+            "indContr": contr.indContr or "",
+            "dtAdmOrig": contr.dtAdmOrig or "",
+            "indReint": contr.indReint or "",
+            "indCateg": contr.indCateg or "",
+            "indNatAtiv": contr.indNatAtiv or "",
+            "indMotDeslig": contr.indMotDeslig or "",
+            "matricula": contr.matricula or "",
+            "codCateg": contr.codCateg or "",
+            "dtInicio": contr.dtInicio or "",
+            "indUnic": contr.indUnic or "",
+            "infoCompl": {
+                "codCBO": contr.codCBO or "",
+                "natAtividade": contr.natAtividade or "",
+                "remuneracao": [],
+                "infoVinc": {
+                    "tpRegTrab": contr.tpRegTrab or "",
+                    "tpRegPrev": contr.tpRegPrev or "",
+                    "dtAdm": contr.dtAdm or "",
+                    "tmpParc": contr.tmpParc or "",
+                    "duracao": {
+                        "tpContr": contr.dur_tpContr or "",
+                        "dtTerm": contr.dur_dtTerm or "",
+                        "clauAssec": contr.dur_clauAssec or "",
+                        "objDet": contr.dur_objDet or ""
+                    },
+                    "observacoes": [],
+                    "sucessaoVinc": None,
+                    "infoDeslig": {
+                        "dtDeslig": contr.dtDeslig or "",
+                        "mtvDeslig": contr.mtvDeslig or "",
+                        "mtvDesligTSV": "",
+                        "dtProjFimAPI": contr.dtProjFimAPI or "",
+                        "pensAlim": contr.pensAlim or "",
+                        "percAliment": contr.percAliment or "",
+                        "vrAlim": contr.vrAlim or ""
+                    },
+                    "infoTerm": None
+                }
+            },
+            "mudCategAtiv": [],
+            "unicContr": [],
+            "ideEstab": ide_estab
+        }
+    else:
+        # Sem contratos — estrutura vazia
+        info_contr = {
+            "tpContr": "", "indContr": "", "dtAdmOrig": "", "indReint": "",
+            "indCateg": "", "indNatAtiv": "", "indMotDeslig": "",
+            "matricula": "", "codCateg": "", "dtInicio": "", "indUnic": "",
+            "infoCompl": {
+                "codCBO": "", "natAtividade": "", "remuneracao": [],
+                "infoVinc": {
+                    "tpRegTrab": "", "tpRegPrev": "", "dtAdm": "", "tmpParc": "",
+                    "duracao": {"tpContr": "", "dtTerm": "", "clauAssec": "", "objDet": ""},
+                    "observacoes": [], "sucessaoVinc": None,
+                    "infoDeslig": {"dtDeslig": "", "mtvDeslig": "", "mtvDesligTSV": "",
+                                   "dtProjFimAPI": "", "pensAlim": "", "percAliment": "", "vrAlim": ""},
+                    "infoTerm": None
+                }
+            },
+            "mudCategAtiv": [], "unicContr": [],
+            "ideEstab": {
+                "tpInsc": "1", "nrInsc": "",
+                "infoVlr": {"compIni": "", "compFim": "", "indReperc": "",
+                             "indenSD": "", "indenAbono": "", "abono": [], "idePeriodo": []}
+            }
+        }
+
+    # 6. infoBaseTrib (legado — reconstruir a partir dos periodos se existirem)
+    info_base_trib = {
+        "periodos": periodos_list if info_contr_rows else []
+    }
+
+    # 7. Preservar xmlGerado e validacao do JSON blob (não estão nas tabelas normalizadas)
+    json_blob = json_lib.loads(draft.form_data) if draft.form_data else {}
+    xml_gerado = json_blob.get("xmlGerado") or draft.xml_gerado
+    validacao = json_blob.get("validacao", {"errors": [], "warnings": [], "isValid": False})
+
+    form_data = {
+        "ideEvento": ide_evento,
+        "ideEmpregador": ide_empregador,
+        "infoProcesso": info_processo,
+        "ideTrab": ide_trab,
+        "infoContr": info_contr,
+        "infoBaseTrib": info_base_trib,
+        "validacao": validacao,
+        "xmlGerado": xml_gerado
+    }
+
+    logging.info(f"[Reconstruct] Draft {draft_id}: formData reconstruído com sucesso das tabelas normalizadas "
+                 f"({len(periodos_list) if info_contr_rows else 0} períodos)")
+
+    return form_data
 
 @app.get("/api/s2500/drafts")
 def get_s2500_drafts(
@@ -3100,7 +3337,7 @@ def save_s2500_draft(
         except Exception as sync_err:
             logging.warning(f"Erro ao sincronizar tabelas S-2500: {sync_err}", exc_info=True)
         
-        return {"success": True, "id": draft_id, "message": "Rascunho salvo com sucesso"}
+        return {"success": True, "id": draft_id, "draft_id": draft_id, "message": "Rascunho salvo com sucesso"}
     except HTTPException:
         raise
     except Exception as e:
@@ -3325,8 +3562,8 @@ def get_s2500_draft(
             raise HTTPException(status_code=404, detail="Rascunho não encontrado")
         
         result = _draft_to_dict(draft)
-        # BUG3 FIX: Incluir formData no endpoint individual (S2501Container precisa da estrutura aninhada)
-        result["formData"] = _get_form_data(draft)
+        # PHASE 2: Reconstruir formData das tabelas normalizadas (não mais do JSON blob)
+        result["formData"] = _reconstruct_form_data_from_tables(db, draft.id)
         return result
     except HTTPException:
         raise
@@ -3338,12 +3575,13 @@ def get_s2500_draft(
 @app.get("/api/s2500/draft/by-cpf/{cpf}")
 def get_s2500_draft_by_cpf(
     cpf: str,
-    company_id: int,
+    company_id: int = None,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
     """
     Busca o rascunho mais recente de S-2500 pelo CPF do trabalhador
+    company_id é opcional — se omitido, busca em todas as empresas
     """
     try:
         cpf_clean = cpf.replace(".", "").replace("-", "").replace("/", "")
@@ -3351,10 +3589,12 @@ def get_s2500_draft_by_cpf(
         if len(cpf_clean) != 11:
             raise HTTPException(status_code=400, detail="CPF inválido (deve ter 11 dígitos)")
         
-        draft = db.query(models.S2500Draft).filter(
-            models.S2500Draft.company_id == str(company_id),
+        query = db.query(models.S2500Draft).filter(
             models.S2500Draft.cpf_trab == cpf_clean
-        ).order_by(models.S2500Draft.updated_at.desc()).first()
+        )
+        if company_id:
+            query = query.filter(models.S2500Draft.company_id == str(company_id))
+        draft = query.order_by(models.S2500Draft.updated_at.desc()).first()
         
         if not draft:
             return {"found": False, "draft": None}
@@ -3362,7 +3602,8 @@ def get_s2500_draft_by_cpf(
         logging.info(f"Draft encontrado para CPF {cpf_clean}: {draft.id}")
         
         result = _draft_to_dict(draft)
-        result["formData"] = _get_form_data(draft)
+        # PHASE 2: Reconstruir formData das tabelas normalizadas
+        result["formData"] = _reconstruct_form_data_from_tables(db, draft.id)
         return {"found": True, "draft": result}
         
     except HTTPException:

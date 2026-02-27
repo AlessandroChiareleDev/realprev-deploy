@@ -31,8 +31,9 @@ const S2501Container = () => {
     });
     
     // Ler parâmetro ?tab= da URL (empregador, webservice, calculos, tributos)
-    // Se vem do S-2500, SEMPRE forçar aba 'empregador' (ignorar ?tab= da URL)
-    const initialTab = fromS2500DraftId ? 'empregador' : (searchParams.get('tab') || 'empregador');
+    // Se vem do S-2500, respeitar o ?tab= da URL (pode ser 'webservice' no retorno de correção)
+    // Se não especificado, default é 'empregador' para primeiro preenchimento
+    const initialTab = searchParams.get('tab') || 'empregador';
     console.log('📑 S2501Container - Vem do S-2500?', !!fromS2500DraftId);
     console.log('📑 S2501Container - Aba inicial:', initialTab);
 

@@ -21,46 +21,30 @@ export default function Step7Validation() {
     const errors = [];
     const warnings = [];
 
-    // Step 1 - Evento
-    if (!formData.ideEvento?.indRetif) {
-      errors.push({ step: 1, field: 'indRetif', message: 'Tipo de arquivo é obrigatório' });
-    }
-    if (!formData.ideEvento?.tpAmb) {
-      errors.push({ step: 1, field: 'tpAmb', message: 'Ambiente é obrigatório' });
-    }
-    if (formData.ideEvento?.indRetif === '2' && !formData.ideEvento?.nrRecibo) {
-      errors.push({ step: 1, field: 'nrRecibo', message: 'Número do recibo obrigatório para retificação' });
-    }
-
-    // Step 2 - Empregador
+    // Step 1 - Empregador
     if (!formData.ideEmpregador?.nrInsc) {
-      errors.push({ step: 2, field: 'nrInsc', message: 'CNPJ/CPF do empregador é obrigatório' });
+      errors.push({ step: 1, field: 'nrInsc', message: 'CNPJ/CPF do empregador é obrigatório' });
     }
 
-    // Step 3 - Processo
+    // Step 2 - Processo
     if (!formData.infoProcesso?.nrProcTrab) {
-      errors.push({ step: 3, field: 'nrProcTrab', message: 'Número do processo é obrigatório' });
+      errors.push({ step: 2, field: 'nrProcTrab', message: 'Número do processo é obrigatório' });
     }
 
-    // Step 4 - Trabalhador
+    // Step 3 - Trabalhador
     if (!formData.ideTrab?.cpfTrab) {
-      errors.push({ step: 4, field: 'cpfTrab', message: 'CPF do trabalhador é obrigatório' });
+      errors.push({ step: 3, field: 'cpfTrab', message: 'CPF do trabalhador é obrigatório' });
     }
     if (!formData.ideTrab?.nmTrab) {
-      errors.push({ step: 4, field: 'nmTrab', message: 'Nome do trabalhador é obrigatório' });
+      errors.push({ step: 3, field: 'nmTrab', message: 'Nome do trabalhador é obrigatório' });
     }
 
-    // Step 5 - Contrato
+    // Step 4 - Contrato
     if (!formData.infoContr?.tpContr) {
-      errors.push({ step: 5, field: 'tpContr', message: 'Tipo de contrato é obrigatório' });
+      errors.push({ step: 4, field: 'tpContr', message: 'Tipo de contrato é obrigatório' });
     }
     if (!formData.infoContr?.codCateg) {
-      errors.push({ step: 5, field: 'codCateg', message: 'Categoria do trabalhador é obrigatória' });
-    }
-
-    // Warnings
-    if (formData.ideEvento?.tpAmb === '1') {
-      warnings.push({ step: 1, message: '⚠️ Evento será enviado para PRODUÇÃO' });
+      errors.push({ step: 4, field: 'codCateg', message: 'Categoria do trabalhador é obrigatória' });
     }
 
     const isValid = errors.length === 0;
@@ -181,11 +165,13 @@ export default function Step7Validation() {
   };
 
   const getAmbienteLabel = () => {
-    return formData.ideEvento?.tpAmb === '1' ? '🔴 PRODUÇÃO' : '🟢 Homologação/Testes';
+    // ideEvento automático — tpAmb vem do config do servidor (padrão S-2501)
+    return '🟢 Homologação/Testes (automático)';
   };
 
   const getTipoEventoLabel = () => {
-    return formData.ideEvento?.indRetif === '1' ? '📄 Original' : '🔄 Retificação';
+    // ideEvento automático — indRetif determinado na geração do XML
+    return '📄 Original (automático)';
   };
 
   const getTotalPeriodos = () => {
@@ -568,12 +554,7 @@ export default function Step7Validation() {
             <span style={styles.cardLabel}>Ambiente</span>
             <span style={styles.cardValue}>{getAmbienteLabel()}</span>
           </div>
-          {formData.ideEvento?.indRetif === '2' && (
-            <div style={styles.cardRow}>
-              <span style={styles.cardLabel}>Recibo Original</span>
-              <span style={styles.cardValue}>{formData.ideEvento?.nrRecibo || '-'}</span>
-            </div>
-          )}
+
         </div>
 
         {/* Valores */}
