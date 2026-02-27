@@ -1,8 +1,8 @@
 import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 
 /**
- * WizardContext para S-2500 (Processo Trabalhista)
- * Gerencia estado do wizard de 8 steps
+ * Context para S-2500 (Processo Trabalhista)
+ * Gerencia estado do formulário de 7 steps
  */
 
 const WizardContext = createContext(null);
@@ -16,7 +16,8 @@ export const useWizard = () => {
 };
 
 const INITIAL_FORM_DATA = {
-  // Step 1: Evento
+  // ideEvento - gerado automaticamente no XML (padrão S-2501)
+  // NÃO editável pelo usuário
   ideEvento: {
     indRetif: '1',
     tpAmb: '2',
@@ -24,14 +25,14 @@ const INITIAL_FORM_DATA = {
     verProc: '1.0',
     nrRecibo: ''
   },
-  // Step 2: Empregador
+  // Step 1: Empregador
   ideEmpregador: {
     tpInsc: '1',
     nrInsc: '',
     // ideResp - responsabilidade indireta (quando tpContr = 8)
     ideResp: null // { tpInsc, nrInsc, dtAdmRespDir, matRespDir }
   },
-  // Step 3: Processo
+  // Step 2: Processo
   infoProcesso: {
     origem: '',
     nrProcTrab: '',
@@ -41,14 +42,14 @@ const INITIAL_FORM_DATA = {
       infoCCP: { dtCCP: '', tpCCP: '', cnpjCCP: '' }
     }
   },
-  // Step 4: Trabalhador
+  // Step 3: Trabalhador
   ideTrab: {
     cpfTrab: '',
     nmTrab: '',
     dtNascto: '',
     ideSeqTrab: '1'
   },
-  // Step 5: Contrato de Trabalho (EXPANDIDO para XSD completo)
+  // Step 4: Contrato de Trabalho (EXPANDIDO para XSD completo)
   infoContr: {
     tpContr: '',          // 1-9 (9 tipos!)
     indContr: '',         // S/N
@@ -114,29 +115,28 @@ const INITIAL_FORM_DATA = {
       }
     }
   },
-  // Step 6: Bases e Tributos - LEGADO (agora usa infoContr.ideEstab.infoVlr)
+  // Step 5: Bases e Tributos - LEGADO (agora usa infoContr.ideEstab.infoVlr)
   infoBaseTrib: {
     periodos: []  // Mantido para compatibilidade
   },
-  // Step 7: Validação
+  // Step 6: Validação
   validacao: {
     errors: [],
     warnings: [],
     isValid: false
   },
-  // Step 8: XML
+  // Step 7: XML/Repositório
   xmlGerado: null
 };
 
 const STEPS = [
-  { id: 1, title: 'Evento', description: 'Informações do evento' },
-  { id: 2, title: 'Empregador', description: 'Dados do empregador' },
-  { id: 3, title: 'Processo', description: 'Informações do processo' },
-  { id: 4, title: 'Trabalhador', description: 'Dados do trabalhador' },
-  { id: 5, title: 'Contrato', description: 'Informações contratuais' },
-  { id: 6, title: 'Bases/Tributos', description: 'Bases e tributos' },
-  { id: 7, title: 'Revisar e Salvar', description: 'Revisão final e salvamento' },
-  { id: 8, title: 'Repositório', description: 'Repositório de eventos S-2500' }
+  { id: 1, title: 'Empregador', description: 'Dados do empregador' },
+  { id: 2, title: 'Processo', description: 'Informações do processo' },
+  { id: 3, title: 'Trabalhador', description: 'Dados do trabalhador' },
+  { id: 4, title: 'Contrato', description: 'Informações contratuais' },
+  { id: 5, title: 'Bases/Tributos', description: 'Bases e tributos' },
+  { id: 6, title: 'Revisar e Salvar', description: 'Revisão final e salvamento' },
+  { id: 7, title: 'Repositório', description: 'Repositório de eventos S-2500' }
 ];
 
 export function WizardProvider({ children, companyId, employeeId, existingDraft }) {
@@ -145,6 +145,7 @@ export function WizardProvider({ children, companyId, employeeId, existingDraft 
   const [isSaving, setIsSaving] = useState(false);
   const [draftId, setDraftId] = useState(existingDraft?.id || null);
   const [visitedSteps, setVisitedSteps] = useState(new Set([0])); // Track visited steps (0-based)
+  const [isEditing, setIsEditing] = useState(true); // ✏️ Controle de edição (true = campos habilitados)
 
   // ✅ Atualizar formData quando existingDraft for carregado (async)
   useEffect(() => {
@@ -204,7 +205,7 @@ export function WizardProvider({ children, companyId, employeeId, existingDraft 
   }, [currentStep]);
 
   const goToStep = useCallback((stepIndex) => {
-    // stepIndex é 0-based (0 a 7 para 8 steps)
+    // stepIndex é 0-based (0 a 6 para 7 steps)
     if (stepIndex >= 0 && stepIndex < STEPS.length) {
       setCurrentStep(stepIndex);
       setVisitedSteps(prev => new Set([...prev, stepIndex]));
@@ -223,24 +224,22 @@ export function WizardProvider({ children, companyId, employeeId, existingDraft 
     return visitedSteps.has(stepIndex);
   }, [visitedSteps]);
 
-  // isStepComplete recebe índice 0-based (0 a 7)
+  // isStepComplete recebe índice 0-based (0 a 6 para 7 steps)
   const isStepComplete = useCallback((stepIndex) => {
     switch (stepIndex) {
-      case 0: // Step 1 - Evento
-        return formData.ideEvento?.indRetif && formData.ideEvento?.tpAmb;
-      case 1: // Step 2 - Empregador
+      case 0: // Step 1 - Empregador
         return formData.ideEmpregador?.tpInsc && formData.ideEmpregador?.nrInsc;
-      case 2: // Step 3 - Processo
+      case 1: // Step 2 - Processo
         return formData.infoProcesso?.origem && formData.infoProcesso?.nrProcTrab;
-      case 3: // Step 4 - Trabalhador
+      case 2: // Step 3 - Trabalhador
         return formData.ideTrab?.cpfTrab && formData.ideTrab?.nmTrab;
-      case 4: // Step 5 - Contrato
+      case 3: // Step 4 - Contrato
         return formData.infoContr?.tpContr && formData.infoContr?.codCateg;
-      case 5: // Step 6 - Bases/Tributos
+      case 4: // Step 5 - Bases/Tributos
         return formData.infoContr?.ideEstab?.infoVlr?.idePeriodo?.length > 0;
-      case 6: // Step 7 - Revisar e Salvar
+      case 5: // Step 6 - Revisar e Salvar
         return formData.validacao?.isValid;
-      case 7: // Step 8 - Repositório (não tem estado de completude)
+      case 6: // Step 7 - Repositório (não tem estado de completude)
         return false;
       default:
         return false;
@@ -265,7 +264,9 @@ export function WizardProvider({ children, companyId, employeeId, existingDraft 
     draftId,
     setDraftId,
     companyId,
-    employeeId
+    employeeId,
+    isEditing,
+    setIsEditing
   };
 
   return (

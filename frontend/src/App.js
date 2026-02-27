@@ -218,7 +218,7 @@ function App() {
             }
           />
           <Route 
-            path="/wizard-s2500" 
+            path="/s2500" 
             element={
               <PrivateRoute>
                 <PolicyRoute permissionKey="canEdit">
@@ -230,7 +230,7 @@ function App() {
             }
           />
           <Route 
-            path="/wizard-s2500/company/:companyId/employee/:employeeId" 
+            path="/s2500/company/:companyId/employee/:employeeId" 
             element={
               <PrivateRoute>
                 <PolicyRoute permissionKey="canEdit">
@@ -242,7 +242,7 @@ function App() {
             }
           />
           <Route 
-            path="/wizard-s2500/company/:companyId/employee/:employeeId/draft/:draftId" 
+            path="/s2500/company/:companyId/employee/:employeeId/draft/:draftId" 
             element={
               <PrivateRoute>
                 <PolicyRoute permissionKey="canEdit">

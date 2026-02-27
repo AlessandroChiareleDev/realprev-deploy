@@ -263,7 +263,7 @@ const DashboardLayout = ({ children }) => {
           <div className="nav-section">
             <span className="nav-section-title">eSocial</span>
           </div>
-          <Link to="/wizard-s2500" className={`nav-item ${isActive('/wizard-s2500')}`} title="S-2500 - Processo Trabalhista">
+          <Link to="/s2500" className={`nav-item ${isActive('/s2500')}`} title="S-2500 - Processo Trabalhista">
             <span className="nav-icon">{Icons.s2500}</span>
             <span className="nav-label">S-2500</span>
             <span className="nav-indicator"></span>

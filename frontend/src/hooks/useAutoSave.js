@@ -144,9 +144,12 @@ export const useAutoSave = (formData, companyId, employeeId, autoSaveInterval = 
     }, [autoSaveInterval, saveDraft]);
     
     /**
-     * Salvar ao desmontar componente (usuário saindo da página)
+     * Salvar ao desmontar componente (apenas se auto-save ativo)
      */
     useEffect(() => {
+        // FASE 2: Não salvar automaticamente ao sair se auto-save desabilitado
+        if (autoSaveInterval <= 0) return;
+        
         return () => {
             if (hasUnsavedChanges() && hasMinimumData()) {
                 console.log('[AutoSave] Salvando antes de sair...');

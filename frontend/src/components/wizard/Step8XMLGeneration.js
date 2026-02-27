@@ -154,7 +154,7 @@ export default function Step8XMLGeneration() {
   };
 
   const buildXML = () => {
-    const { ideEvento, ideEmpregador, infoProcesso, ideTrab, infoContr } = formData;
+    const { ideEmpregador, infoProcesso, ideTrab, infoContr } = formData;
     
     // Gerar ID do evento: ID + tpInsc(1) + nrInsc(14) + yyyyMMddHHmmss + sequencial(5)
     const now = new Date();
@@ -162,15 +162,16 @@ export default function Step8XMLGeneration() {
     const seq = String(Math.floor(Math.random() * 99999)).padStart(5, '0');
     const evtId = `ID${ideEmpregador?.tpInsc || '1'}${onlyNumbers(ideEmpregador?.nrInsc).padStart(14, '0')}${timestamp}${seq}`;
     
+    // ideEvento — valores automáticos (padrão S-2501)
+    // indRetif/nrRecibo serão determinados pelo backend ao gerar XML final
     let xml = `<?xml version="1.0" encoding="UTF-8"?>
 <eSocial xmlns="http://www.esocial.gov.br/schema/evt/evtProcTrab/v_S_01_03_00" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <evtProcTrab Id="${evtId}">
     <ideEvento>
-      <indRetif>${ideEvento?.indRetif || '1'}</indRetif>
-${ideEvento?.indRetif === '2' && ideEvento?.nrRecibo ? `      <nrRecibo>${escapeXml(ideEvento.nrRecibo)}</nrRecibo>\n` : ''}\
-      <tpAmb>${ideEvento?.tpAmb || '2'}</tpAmb>
-      <procEmi>${ideEvento?.procEmi || '1'}</procEmi>
-      <verProc>${escapeXml(ideEvento?.verProc || '1.0.0')}</verProc>
+      <indRetif>1</indRetif>
+      <tpAmb>2</tpAmb>
+      <procEmi>1</procEmi>
+      <verProc>1.0</verProc>
     </ideEvento>
     <ideEmpregador>
       <tpInsc>${ideEmpregador?.tpInsc || '1'}</tpInsc>

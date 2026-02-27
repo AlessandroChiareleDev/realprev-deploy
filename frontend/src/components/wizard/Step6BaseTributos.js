@@ -164,6 +164,33 @@ export default function Step6BaseTributos() {
   const prevPeriodosRef = useRef(JSON.stringify(periodos));
   const formDataRef = useRef(formData);
   
+  // Inicializar toggles a partir de dados existentes (ao carregar draft salvo)
+  const lastInitializedPeriodsRef = useRef('');
+  useEffect(() => {
+    const periods = infoVlr.idePeriodo || [];
+    const periodsKey = JSON.stringify(periods.map(p => p.perRef));
+    if (periods.length > 0 && periodsKey !== lastInitializedPeriodsRef.current) {
+      lastInitializedPeriodsRef.current = periodsKey;
+      const fgtsMap = {};
+      const mudCategMap = {};
+      const intermMap = {};
+      periods.forEach(p => {
+        if (p.infoFGTS && (p.infoFGTS.vrBcFGTSProcTrab || p.infoFGTS.vrBcFGTSSefip || p.infoFGTS.vrBcFGTSDecAnt)) {
+          fgtsMap[p.perRef] = true;
+        }
+        if (p.baseMudCateg && (p.baseMudCateg.codCateg || p.baseMudCateg.vrBcCPrev)) {
+          mudCategMap[p.perRef] = true;
+        }
+        if (p.infoInterm && p.infoInterm.length > 0) {
+          intermMap[p.perRef] = true;
+        }
+      });
+      setShowFgtsMap(prev => ({ ...prev, ...fgtsMap }));
+      setShowMudCategMap(prev => ({ ...prev, ...mudCategMap }));
+      setShowIntermMap(prev => ({ ...prev, ...intermMap }));
+    }
+  }, [infoVlr.idePeriodo]);
+  
   // Manter formDataRef atualizado
   useEffect(() => {
     formDataRef.current = formData;

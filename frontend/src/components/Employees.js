@@ -268,13 +268,13 @@ export default function Employees() {
       
       if (drafts.length > 0) {
         const lastDraft = drafts[0];
-        navigate(`/wizard-s2500/company/${selectedCompany.id}/employee/${emp.id}/draft/${lastDraft.id}`);
+        navigate(`/s2500/company/${selectedCompany.id}/employee/${emp.id}/draft/${lastDraft.id}`);
       } else {
-        navigate(`/wizard-s2500/company/${selectedCompany.id}/employee/${emp.id}`);
+        navigate(`/s2500/company/${selectedCompany.id}/employee/${emp.id}`);
       }
     } catch (err) {
       console.warn('Erro ao buscar rascunhos, criando novo:', err);
-      navigate(`/wizard-s2500/company/${selectedCompany.id}/employee/${emp.id}`);
+      navigate(`/s2500/company/${selectedCompany.id}/employee/${emp.id}`);
     }
   };
 

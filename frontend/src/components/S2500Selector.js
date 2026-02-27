@@ -273,7 +273,7 @@ export default function S2500Selector({ onSelect, onClose }) {
               <div style={styles.emptyIcon}>📋</div>
               <p>Nenhum rascunho S-2500 encontrado</p>
               <p style={{ fontSize: '13px', marginTop: '8px' }}>
-                Use o Wizard S-2500 para criar um novo processo
+                Use o formulário S-2500 para criar um novo processo
               </p>
             </div>
           ) : (

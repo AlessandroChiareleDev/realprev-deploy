@@ -1,9 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import axios from 'axios';
 import { WizardProvider, useWizard } from './WizardContext';
 import WizardStepper from './WizardStepper';
-import Step1EventInfo from './Step1EventInfo';
 import Step2EmployerInfo from './Step2EmployerInfo';
 import Step3ProcessInfo from './Step3ProcessInfo';
 import Step4WorkerInfo from './Step4WorkerInfo';
@@ -11,19 +10,200 @@ import Step5ContractInfo from './Step5ContractInfo';
 import Step6BaseTributos from './Step6BaseTributos';
 import Step7Validation from './Step7Validation';
 import Step8Repository from './Step8Repository';
+import { useAutoSave } from '../../hooks/useAutoSave';
+import eSocialLogo from '../../image2.png';
+import Dialog from '@mui/material/Dialog';
+import DialogTitle from '@mui/material/DialogTitle';
+import DialogContent from '@mui/material/DialogContent';
+import DialogActions from '@mui/material/DialogActions';
+import Button from '@mui/material/Button';
+import Table from '@mui/material/Table';
+import TableBody from '@mui/material/TableBody';
+import TableCell from '@mui/material/TableCell';
+import TableContainer from '@mui/material/TableContainer';
+import TableHead from '@mui/material/TableHead';
+import TableRow from '@mui/material/TableRow';
+import Paper from '@mui/material/Paper';
+import TextField from '@mui/material/TextField';
+import InputAdornment from '@mui/material/InputAdornment';
+import SearchIcon from '@mui/icons-material/Search';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
 
 /**
- * Main Wizard S-2500 Component
+ * Main S-2500 Component
  */
 function WizardContent({ company, employee, existingDraft }) {
-  const { currentStep, nextStep, prevStep, steps: STEPS, updateFormData, setFormDataFull } = useWizard();
+  const { currentStep, nextStep, prevStep, steps: STEPS, updateFormData, setFormDataFull, formData, companyId, employeeId, resetWizard, draftId, setDraftId, isEditing, setIsEditing } = useWizard();
+  const [message, setMessage] = useState('');
+  const [searchDialogOpen, setSearchDialogOpen] = useState(false);
+  const [searchResults, setSearchResults] = useState([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchFilter, setSearchFilter] = useState('');
+
+  // Hook de save (FASE 2: apenas manual, sem auto-save - interval=0)
+  const { isSaving, lastSaved, saveDraft, saveError, savedDraftId } = useAutoSave(formData, companyId, employeeId, 0);
+
+  // Sync savedDraftId → context draftId
+  useEffect(() => {
+    if (savedDraftId && savedDraftId !== draftId) {
+      setDraftId(savedDraftId);
+    }
+  }, [savedDraftId, draftId, setDraftId]);
+
+  const getHeaders = useCallback(() => {
+    const token = localStorage.getItem('access_token');
+    return { Authorization: `Bearer ${token}` };
+  }, []);
+
+  // 💾 Save manual via toolbar
+  const handleSave = async () => {
+    const result = await saveDraft(false);
+    if (result.success) {
+      setIsEditing(false); // ✏️ Travar edição após salvar
+      setMessage('✅ Dados salvos com sucesso!');
+      setTimeout(() => setMessage(''), 3000);
+    } else if (result.reason === 'insufficient_data') {
+      setMessage('⚠️ Preencha ao menos alguns campos antes de salvar.');
+    } else if (result.error) {
+      setMessage(`❌ Erro ao salvar: ${result.error}`);
+    }
+  };
+
+  // 🔍 Pesquisar — abre diálogo com todos os drafts cadastrados
+  const handleSearchByCPF = async () => {
+    try {
+      setSearchLoading(true);
+      setSearchDialogOpen(true);
+      setSearchFilter('');
+
+      // Buscar todos os drafts (opcionalmente filtrando por empresa se disponível)
+      let url = `${API_URL}/api/s2500/drafts`;
+      const cid = companyId || company?.id;
+      if (cid) url += `?company_id=${cid}`;
+
+      const response = await axios.get(url, { headers: getHeaders() });
+      setSearchResults(response.data.drafts || []);
+    } catch (error) {
+      console.error('Erro ao buscar drafts:', error);
+      setMessage(`❌ Erro ao buscar registros: ${error.response?.data?.detail || error.message}`);
+      setSearchDialogOpen(false);
+    } finally {
+      setSearchLoading(false);
+    }
+  };
+
+  // Carregar draft selecionado no diálogo
+  const handleSelectDraft = async (draft) => {
+    try {
+      setSearchDialogOpen(false);
+      setMessage('🔍 Carregando dados...');
+      
+      const response = await axios.get(
+        `${API_URL}/api/s2500/draft/${draft.id}`,
+        { headers: getHeaders() }
+      );
+
+      if (response.data && response.data.formData) {
+        setFormDataFull(response.data.formData);
+        setDraftId(response.data.id);
+        setIsEditing(false); // ✏️ Travar edição após carregar draft
+        setMessage(`✅ Dados carregados — CPF ${formatCPF(draft.cpfTrab)}, ${draft.nmTrab || 'N/A'} (Draft #${draft.id})`);
+      } else {
+        setMessage('⚠️ Draft encontrado mas sem dados de formulário.');
+      }
+    } catch (error) {
+      console.error('Erro ao carregar draft:', error);
+      setMessage(`❌ Erro ao carregar: ${error.response?.data?.detail || error.message}`);
+    }
+  };
+
+  // Filtro local para o diálogo de pesquisa
+  const filteredResults = searchResults.filter(d => {
+    if (!searchFilter) return true;
+    const term = searchFilter.toLowerCase();
+    return (
+      (d.cpfTrab || '').toLowerCase().includes(term) ||
+      (d.nmTrab || '').toLowerCase().includes(term) ||
+      (d.nrProcTrab || '').toLowerCase().includes(term)
+    );
+  });
+
+  // 🗑️ Excluir draft
+  const handleDelete = async () => {
+    const currentDraftId = draftId || savedDraftId;
+    const cpf = formData.ideTrab?.cpfTrab;
+
+    if (!currentDraftId) {
+      setMessage('⚠️ Nenhum registro salvo para excluir. Salve primeiro ou pesquise um CPF.');
+      return;
+    }
+
+    if (!window.confirm(
+      `Tem certeza que deseja EXCLUIR o registro S-2500${cpf ? ` do CPF ${formatCPF(cpf)}` : ''} (Draft #${currentDraftId})?\n\nEsta ação não pode ser desfeita.`
+    )) return;
+
+    try {
+      setMessage('🗑️ Excluindo registro...');
+      const response = await axios.delete(
+        `${API_URL}/api/s2500/draft/${currentDraftId}`,
+        { headers: getHeaders() }
+      );
+
+      if (response.data.success) {
+        setMessage('✅ Registro excluído com sucesso! Formulário será limpo...');
+        setTimeout(() => {
+          resetWizard();
+          setIsEditing(true); // ✏️ Destravar edição após excluir (novo formulário)
+          // Repopular dados da empresa/funcionário
+          if (company) {
+            const tpInsc = company.tp_insc === 2 ? '2' : '1';
+            const nrInsc = (company.cnpj || company.nrinsc || '').replace(/\D/g, '');
+            updateFormData('ideEmpregador', { tpInsc, nrInsc });
+          }
+          if (employee) {
+            updateFormData('ideTrab', {
+              cpfTrab: employee.cpf?.replace(/\D/g, '') || '',
+              nmTrab: employee.nome || '',
+              dtNascto: employee.data_nascimento || ''
+            });
+          }
+          setMessage('Formulário limpo. Pronto para novo lançamento.');
+        }, 1500);
+      }
+    } catch (error) {
+      console.error('Erro ao excluir:', error);
+      setMessage(`❌ Erro ao excluir: ${error.response?.data?.detail || error.message}`);
+    }
+  };
+
+  // ✨ Limpar formulário para novo lançamento
+  const handleClearForm = () => {
+    if (!window.confirm('Deseja limpar o formulário para um novo lançamento?\n\nOs dados salvos no sistema permanecem intactos.')) return;
+    
+    resetWizard();
+    setIsEditing(true); // ✏️ Destravar edição para novo lançamento
+    // Repopular dados da empresa/funcionário (mesma empresa, mesmo funcionário)
+    if (company) {
+      const tpInsc = company.tp_insc === 2 ? '2' : '1';
+      const nrInsc = (company.cnpj || company.nrinsc || '').replace(/\D/g, '');
+      updateFormData('ideEmpregador', { tpInsc, nrInsc });
+    }
+    if (employee) {
+      updateFormData('ideTrab', {
+        cpfTrab: employee.cpf?.replace(/\D/g, '') || '',
+        nmTrab: employee.nome || '',
+        dtNascto: employee.data_nascimento || ''
+      });
+    }
+    setMessage('✨ Formulário limpo para novo lançamento.');
+  };
 
   // Carregar dados do rascunho existente
   useEffect(() => {
     if (existingDraft && existingDraft.formData) {
       setFormDataFull(existingDraft.formData);
+      setIsEditing(false); // ✏️ Travar edição ao carregar draft existente via URL
       return; // Não sobrescrever com dados da empresa/funcionário se já tem rascunho
     }
     
@@ -50,111 +230,25 @@ function WizardContent({ company, employee, existingDraft }) {
   const renderStep = () => {
     switch (currentStep) {
       case 0:
-        return <Step1EventInfo />;
-      case 1:
         return <Step2EmployerInfo />;
-      case 2:
+      case 1:
         return <Step3ProcessInfo />;
-      case 3:
+      case 2:
         return <Step4WorkerInfo />;
-      case 4:
+      case 3:
         return <Step5ContractInfo />;
-      case 5:
+      case 4:
         return <Step6BaseTributos />;
-      case 6:
+      case 5:
         return <Step7Validation />;
-      case 7:
+      case 6:
         return <Step8Repository />;
       default:
-        return <Step1EventInfo />;
+        return <Step2EmployerInfo />;
     }
   };
 
   const styles = {
-    container: {
-      maxWidth: '1200px',
-      margin: '0 auto',
-      padding: '20px'
-    },
-    header: {
-      backgroundColor: '#1976d2',
-      color: 'white',
-      padding: '24px 32px',
-      borderRadius: '12px 12px 0 0',
-      marginBottom: '0'
-    },
-    title: {
-      margin: 0,
-      fontSize: '24px',
-      fontWeight: '600',
-      display: 'flex',
-      alignItems: 'center',
-      gap: '12px'
-    },
-    subtitle: {
-      margin: '8px 0 0 0',
-      fontSize: '14px',
-      opacity: 0.9
-    },
-    content: {
-      backgroundColor: '#f5f5f5',
-      padding: '24px',
-      borderRadius: '0 0 12px 12px',
-      minHeight: '500px'
-    },
-    stepContent: {
-      backgroundColor: '#fff',
-      borderRadius: '8px',
-      padding: '24px',
-      marginTop: '20px',
-      boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
-    },
-    stepTitle: {
-      fontSize: '18px',
-      fontWeight: '600',
-      color: '#333',
-      marginBottom: '20px',
-      paddingBottom: '12px',
-      borderBottom: '2px solid #e3f2fd',
-      display: 'flex',
-      alignItems: 'center',
-      gap: '10px'
-    },
-    navigation: {
-      display: 'flex',
-      justifyContent: 'space-between',
-      marginTop: '24px',
-      paddingTop: '20px',
-      borderTop: '1px solid #e0e0e0'
-    },
-    navButton: {
-      padding: '12px 32px',
-      border: 'none',
-      borderRadius: '8px',
-      cursor: 'pointer',
-      fontSize: '14px',
-      fontWeight: '600',
-      display: 'flex',
-      alignItems: 'center',
-      gap: '8px',
-      transition: 'all 0.2s ease'
-    },
-    prevButton: {
-      backgroundColor: '#f5f5f5',
-      color: '#666',
-      border: '1px solid #ddd'
-    },
-    nextButton: {
-      backgroundColor: '#1976d2',
-      color: 'white'
-    },
-    disabledButton: {
-      opacity: 0.5,
-      cursor: 'not-allowed'
-    },
-    invisibleButton: {
-      visibility: 'hidden'
-    },
     contextBanner: {
       backgroundColor: '#e3f2fd',
       padding: '12px 20px',
@@ -204,7 +298,80 @@ function WizardContent({ company, employee, existingDraft }) {
   };
 
   return (
-    <div style={styles.container}>
+    <div className="form-container">
+      {/* Header - alinhado com S-2501 */}
+      <h2 className="form-title">
+        <img src={eSocialLogo} alt="eSocial Logo" />
+        <span>PROCESSO TRABALHISTA - S2500</span>
+      </h2>
+
+      {/* Toolbar - mesmo padrão do S-2501 */}
+      <div className="button-group top-actions">
+        <button 
+          type="button" 
+          className="gradient-button icon-btn" 
+          onClick={handleSave} 
+          disabled={isSaving}
+          title={isSaving ? "Salvando..." : "Salvar"}
+        >
+          {isSaving ? "⏳" : "💾"}
+        </button>
+        <button 
+          type="button" 
+          className="gradient-button icon-btn" 
+          onClick={() => setIsEditing(true)}
+          disabled={isEditing}
+          title={isEditing ? "Já está em modo de edição" : "Habilitar edição"}
+        >
+          ✏️
+        </button>
+        <button 
+          type="button" 
+          className="gradient-button icon-btn" 
+          onClick={handleSearchByCPF}
+          title="Pesquisar por CPF"
+        >
+          🔍
+        </button>
+        <button 
+          type="button" 
+          onClick={handleDelete} 
+          className="gradient-button delete-button icon-btn" 
+          title="Excluir Cadastro"
+        >
+          🗑️
+        </button>
+        {formData.ideTrab?.cpfTrab && (
+          <button 
+            type="button" 
+            onClick={handleClearForm} 
+            className="gradient-button icon-btn" 
+            title="Limpar formulário para novo lançamento"
+            style={{ background: 'linear-gradient(135deg, #17a2b8 0%, #138496 100%)' }}
+          >
+            ✨
+          </button>
+        )}
+      </div>
+
+      {/* Mensagem de feedback */}
+      {message && (
+        <div style={{
+          padding: '8px 16px',
+          marginBottom: '10px',
+          borderRadius: '6px',
+          fontSize: '14px',
+          backgroundColor: message.startsWith('✅') ? '#d4edda' : message.startsWith('❌') ? '#f8d7da' : '#fff3cd',
+          color: message.startsWith('✅') ? '#155724' : message.startsWith('❌') ? '#721c24' : '#856404',
+          border: `1px solid ${message.startsWith('✅') ? '#c3e6cb' : message.startsWith('❌') ? '#f5c6cb' : '#ffeeba'}`
+        }}>
+          {message}
+        </div>
+      )}
+
+      {/* Stepper/Tabs */}
+      <WizardStepper />
+
       {/* Banner de contexto - empresa e funcionário */}
       {(company || employee) && (
         <div style={styles.contextBanner}>
@@ -229,66 +396,121 @@ function WizardContent({ company, employee, existingDraft }) {
         </div>
       )}
 
-      {/* Header */}
-      <div style={styles.header}>
-        <h1 style={styles.title}>
-          <span>⚖️</span>
-          Wizard S-2500 - Processo Trabalhista
-        </h1>
-        <p style={styles.subtitle}>
-          Geração de evento S-2500 do eSocial para processos trabalhistas
-        </p>
+      {/* Step Content */}
+      <fieldset disabled={!isEditing && currentStep <= 4}>
+        <legend>{currentStepInfo.id}. {currentStepInfo.title}</legend>
+        {renderStep()}
+      </fieldset>
+
+      {/* Navigation - mesmo padrão do S-2501 */}
+      <div className="button-group tab-navigation">
+        <button
+          type="button"
+          className="gradient-button"
+          onClick={prevStep}
+          disabled={currentStep === 0}
+        >
+          ◄ Anterior
+        </button>
+
+        {currentStep < STEPS.length - 1 && (
+          <button
+            type="button"
+            className="gradient-button"
+            onClick={nextStep}
+          >
+            Próximo ►
+          </button>
+        )}
       </div>
 
-      {/* Content */}
-      <div style={styles.content}>
-        {/* Stepper */}
-        <WizardStepper />
-
-        {/* Step Content */}
-        <div style={styles.stepContent}>
-          <h2 style={styles.stepTitle}>
-            {currentStepInfo.id}. {currentStepInfo.title}
-          </h2>
-          
-          {renderStep()}
-
-          {/* Navigation */}
-          <div style={styles.navigation}>
-            <button
-              onClick={prevStep}
-              disabled={currentStep === 0}
-              style={{
-                ...styles.navButton,
-                ...styles.prevButton,
-                ...(currentStep === 0 ? styles.invisibleButton : {})
-              }}
-            >
-              ← Anterior
-            </button>
-
-            {currentStep < STEPS.length - 1 ? (
-              <button
-                onClick={nextStep}
-                style={{
-                  ...styles.navButton,
-                  ...styles.nextButton
-                }}
-              >
-                Próximo →
-              </button>
-            ) : (
-              <div style={{ width: '120px' }} /> // Placeholder for last step
-            )}
-          </div>
-        </div>
-      </div>
+      {/* 🔍 Diálogo de Pesquisa — lista todos os drafts S-2500 cadastrados */}
+      <Dialog
+        open={searchDialogOpen}
+        onClose={() => setSearchDialogOpen(false)}
+        maxWidth="md"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontWeight: 'bold' }}>🔍 Registros S-2500 Cadastrados</DialogTitle>
+        <DialogContent>
+          <TextField
+            autoFocus
+            fullWidth
+            size="small"
+            placeholder="Filtrar por CPF, nome ou nº processo..."
+            value={searchFilter}
+            onChange={(e) => setSearchFilter(e.target.value)}
+            sx={{ mb: 2, mt: 1 }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon />
+                </InputAdornment>
+              )
+            }}
+          />
+          {searchLoading ? (
+            <p style={{ textAlign: 'center', padding: '20px' }}>⏳ Carregando registros...</p>
+          ) : filteredResults.length === 0 ? (
+            <p style={{ textAlign: 'center', padding: '20px', color: '#666' }}>
+              {searchResults.length === 0 ? 'Nenhum registro S-2500 cadastrado ainda.' : 'Nenhum resultado para o filtro informado.'}
+            </p>
+          ) : (
+            <TableContainer component={Paper} sx={{ maxHeight: 400 }}>
+              <Table stickyHeader size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell sx={{ fontWeight: 'bold' }}>#</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold' }}>CPF</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold' }}>Nome</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold' }}>Nº Processo</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold' }}>Status</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold' }}>Atualizado</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold' }}>Ação</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {filteredResults.map((draft) => (
+                    <TableRow key={draft.id} hover sx={{ cursor: 'pointer' }} onClick={() => handleSelectDraft(draft)}>
+                      <TableCell>{draft.id}</TableCell>
+                      <TableCell>{formatCPF(draft.cpfTrab)}</TableCell>
+                      <TableCell>{draft.nmTrab || '—'}</TableCell>
+                      <TableCell>{draft.nrProcTrab || '—'}</TableCell>
+                      <TableCell>
+                        <span style={{
+                          padding: '2px 8px',
+                          borderRadius: '12px',
+                          fontSize: '12px',
+                          fontWeight: '600',
+                          backgroundColor: draft.status === 'enviado' ? '#d4edda' : draft.status === 'assinado' ? '#cce5ff' : '#fff3cd',
+                          color: draft.status === 'enviado' ? '#155724' : draft.status === 'assinado' ? '#004085' : '#856404'
+                        }}>
+                          {draft.status || 'rascunho'}
+                        </span>
+                      </TableCell>
+                      <TableCell>{draft.updatedAt ? new Date(draft.updatedAt).toLocaleDateString('pt-BR') : '—'}</TableCell>
+                      <TableCell>
+                        <Button size="small" variant="outlined" onClick={(e) => { e.stopPropagation(); handleSelectDraft(draft); }}>
+                          Carregar
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setSearchDialogOpen(false)}>Fechar</Button>
+        </DialogActions>
+      </Dialog>
     </div>
   );
 }
 
 /**
- * WizardS2500 - Wrapper with Provider
+ * S2500 - Wrapper with Provider
  */
 export default function WizardS2500() {
   const { companyId, employeeId, draftId } = useParams();
@@ -326,15 +548,15 @@ export default function WizardS2500() {
       };
 
       if (!isValidId(companyId) || !isValidId(employeeId)) {
-        console.warn('⚠️ IDs inválidos:', { companyId, employeeId });
+        console.warn('⚠️ IDs não fornecidos — modo direto (sem empresa/funcionário):', { companyId, employeeId });
         setLoading(false);
-        return;
+        return; // Continua sem dados company/employee — o formulário funciona normalmente
       }
 
       try {
         setLoading(true);
         
-        console.log('🔍 WizardS2500 loadData - Parâmetros:');
+        console.log('🔍 S2500 loadData - Parâmetros:');
         console.log('  - companyId:', companyId);
         console.log('  - employeeId:', employeeId);
         console.log('  - draftId:', draftId);
