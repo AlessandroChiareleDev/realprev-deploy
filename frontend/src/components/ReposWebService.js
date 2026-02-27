@@ -664,7 +664,7 @@ const ReposWebService = () => {
                     
                     logger.log(`✅ Employee encontrado: ID=${employeeId}, CompanyID=${companyId}`);
                     
-                    const wizardUrl = `/wizard-s2500/company/${companyId}/employee/${employeeId}`;
+                    const wizardUrl = `/s2500/company/${companyId}/employee/${employeeId}`;
                     
                     alert(
                         '⚠️ Nenhum S-2500 encontrado para este CPF.\n\n' +
@@ -676,7 +676,7 @@ const ReposWebService = () => {
                     setShowXmlModal(false);
                     setLoading(false);
                     
-                    // Redirecionar para Wizard S-2500
+                    // Redirecionar para S-2500
                     window.location.href = wizardUrl;
                     return;
                 } catch (employeeError) {
@@ -759,7 +759,7 @@ const ReposWebService = () => {
                     
                     logger.log(`✅ Employee encontrado: ID=${employeeId}, CompanyID=${companyId}`);
                     
-                    const wizardUrl = `/wizard-s2500/company/${companyId}/employee/${employeeId}`;
+                    const wizardUrl = `/s2500/company/${companyId}/employee/${employeeId}`;
                     
                     const mensagem = s2500Response.data.total > 0
                         ? `⚠️ S-2500 não encontrado para este Processo específico.\n\n` +
@@ -777,7 +777,7 @@ const ReposWebService = () => {
                     setShowXmlModal(false);
                     setLoading(false);
                     
-                    // Redirecionar para Wizard S-2500
+                    // Redirecionar para S-2500
                     window.location.href = wizardUrl;
                     return;
                 } catch (employeeError) {
@@ -861,7 +861,7 @@ const ReposWebService = () => {
                 // Construir URL de redirecionamento para ambos os cenários
                 const companyId = latestS2500.companyId || latestS2500.company_id || 'default';
                 const employeeId = latestS2500.employeeId || latestS2500.employee_id;
-                const wizardUrl = `/wizard-s2500/company/${companyId}/employee/${employeeId}/draft/${draftId}#step8`;
+                const wizardUrl = `/s2500/company/${companyId}/employee/${employeeId}/draft/${draftId}#step8`;
                 
                 if (s2501JaPreenchido) {
                     logger.log('✅ S-2501 já foi preenchido anteriormente. Redirecionando para Step 8 do S-2500...');
@@ -928,7 +928,7 @@ const ReposWebService = () => {
                 setShowXmlModal(false);
                 setLoading(false);
                 
-                // Redirecionar para Wizard S-2500
+                // Redirecionar para S-2500
                 window.location.href = wizardUrl;
                 return;
             }
@@ -1752,6 +1752,80 @@ const ReposWebService = () => {
     const handleSendSubmit = async () => {
         try {
             const token = localStorage.getItem('access_token');
+            
+            // ============================================================
+            // PRÉ-VALIDAÇÃO: Verificar status do S-2500 antes de enviar S-2501
+            // Se S-2500 não está 'processed', redirecionar para S-2500
+            // ============================================================
+            const recordParaEnviar = records.find(r => r.id === sendRecordId);
+            if (recordParaEnviar?.cpfTrab) {
+                const cpfLimpo = recordParaEnviar.cpfTrab.replace(/\D/g, '');
+                console.log('🔍 Verificando S-2500 antes de enviar S-2501. CPF:', cpfLimpo);
+                
+                try {
+                    const s2500Response = await axios.get('http://localhost:8001/api/s2500/drafts', {
+                        headers: { Authorization: `Bearer ${token}` }
+                    });
+                    const allS2500 = s2500Response.data.drafts || s2500Response.data || [];
+                    
+                    // Filtrar por CPF do trabalhador
+                    const s2500DoCpf = allS2500.filter(d => {
+                        const dCpf = (d.cpfTrab || '').replace(/\D/g, '');
+                        return dCpf === cpfLimpo;
+                    });
+                    
+                    if (s2500DoCpf.length > 0) {
+                        // Pegar o mais recente
+                        const latestS2500 = s2500DoCpf.sort((a, b) => 
+                            new Date(b.updatedAt || b.updated_at || b.createdAt || b.created_at || 0) - 
+                            new Date(a.updatedAt || a.updated_at || a.createdAt || a.created_at || 0)
+                        )[0];
+                        
+                        const statusS2500 = (latestS2500.status || '').toLowerCase();
+                        console.log('📋 S-2500 mais recente - ID:', latestS2500.id, 'Status:', statusS2500);
+                        
+                        if (statusS2500 !== 'processed') {
+                            // S-2500 NÃO está processado — bloquear envio do S-2501
+                            const companyId = latestS2500.company_id || 'default';
+                            const employeeId = latestS2500.employee_id || cpfLimpo;
+                            const draftId = latestS2500.id || latestS2500._id;
+                            const wizardUrl = `/s2500/company/${companyId}/employee/${employeeId}/draft/${draftId}`;
+                            
+                            let mensagemStatus = '';
+                            if (statusS2500 === 'sent') {
+                                mensagemStatus = '⏳ O S-2500 foi enviado mas ainda aguarda processamento.\n\nAguarde o retorno do eSocial.';
+                            } else if (statusS2500 === 'rejected') {
+                                mensagemStatus = '❌ O S-2500 foi REJEITADO pelo eSocial.\n\nCorrija os erros e reenvie.';
+                            } else if (statusS2500 === 'error') {
+                                mensagemStatus = '❌ O S-2500 teve um ERRO no envio.\n\nVerifique e reenvie.';
+                            } else {
+                                mensagemStatus = `⚠️ Status atual do S-2500: ${statusS2500.toUpperCase()}\n\nÉ necessário que o S-2500 esteja PROCESSADO (PS).`;
+                            }
+                            
+                            alert(
+                                `🚫 NÃO É POSSÍVEL ENVIAR S-2501\n\n` +
+                                `O evento S-2500 precisa estar processado com sucesso (PS) pelo eSocial.\n\n` +
+                                `${mensagemStatus}\n\n` +
+                                `Você será redirecionado para o S-2500 para verificar/corrigir.`
+                            );
+                            
+                            setShowSendModal(false);
+                            window.location.href = wizardUrl;
+                            return;
+                        }
+                        
+                        console.log('✅ S-2500 processado (PS). Prosseguindo com envio do S-2501...');
+                    } else {
+                        console.warn('⚠️ Nenhum S-2500 encontrado para CPF:', cpfLimpo);
+                        // Permitir envio mesmo sem S-2500 encontrado (pode ter sido deletado)
+                    }
+                } catch (s2500Err) {
+                    console.error('⚠️ Erro ao verificar S-2500 (prosseguindo):', s2500Err);
+                    // Em caso de erro na verificação, não bloquear o envio
+                }
+            }
+            // ============================================================
+            
             const formData = new FormData();
             // Senha não é mais necessária - já está armazenada no certificado
             formData.append('ambiente', sendAmbiente);

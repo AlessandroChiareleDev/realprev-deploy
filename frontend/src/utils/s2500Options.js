@@ -2,7 +2,7 @@
  * S-2500 Options - Arrays de opções do XSD evtProcTrab
  * Versão: S-1.3 (v_S_01_03_00)
  * 
- * Este arquivo contém todos os ENUMs e opções necessárias para o wizard S-2500
+ * Este arquivo contém todos os ENUMs e opções necessárias para o S-2500
  */
 
 // ============================================

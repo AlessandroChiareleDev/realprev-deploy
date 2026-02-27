@@ -55,8 +55,8 @@ function Login() {
         console.log('Fullscreen não disponível ou bloqueado:', err);
       }
       
-      // ✅ Redirecionar direto para formulário S-2500 (Wizard) após login
-      setTimeout(() => navigate('/wizard-s2500'), 500);
+      // ✅ Redirecionar direto para formulário S-2500 após login
+      setTimeout(() => navigate('/s2500'), 500);
 
     } catch (error) {
       setMessage(error.message);
