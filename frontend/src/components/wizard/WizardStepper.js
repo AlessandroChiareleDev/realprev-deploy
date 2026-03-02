@@ -70,7 +70,7 @@ export default function WizardStepper() {
           onClick={() => goToStep(index)}
           title={step.description}
         >
-          {step.id}. {step.title}
+          {step.title}
           {getBadge(index)}
         </button>
       ))}

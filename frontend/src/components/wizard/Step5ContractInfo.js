@@ -740,7 +740,7 @@ export default function Step5ContractInfo() {
       {/* SEÇÃO 1: TIPO DE CONTRATO */}
       <div style={styles.section}>
         <h3 style={styles.sectionTitle}>
-          📄 Tipo de Contrato (tpContr)
+          📄 Tipo de Contrato
         </h3>
 
         <div style={styles.grid}>
@@ -1004,7 +1004,7 @@ export default function Step5ContractInfo() {
       {showUnicContr && (
         <div style={styles.section}>
           <h3 style={styles.sectionTitle}>
-            🔗 Unicidade Contratual (unicContr) <span style={styles.required}>*</span>
+            🔗 Unicidade Contratual <span style={styles.required}>*</span>
           </h3>
           
           <div style={styles.warningBox}>
@@ -1070,7 +1070,7 @@ export default function Step5ContractInfo() {
       {showMudCategAtiv && (
         <div style={styles.section}>
           <h3 style={styles.sectionTitle}>
-            📋 Mudança de Categoria/Atividade (mudCategAtiv) <span style={styles.required}>*</span>
+            📋 Mudança de Categoria/Atividade <span style={styles.required}>*</span>
           </h3>
           
           <div style={styles.infoBox}>
@@ -1136,7 +1136,7 @@ export default function Step5ContractInfo() {
       {showInfoCompl && (
         <div style={styles.section}>
           <h3 style={styles.sectionTitle}>
-            📝 Informações Complementares (infoCompl)
+            📝 Informações Complementares
           </h3>
           
           <div style={styles.infoBox}>
@@ -1376,7 +1376,7 @@ export default function Step5ContractInfo() {
       {showDesligamento && (
         <div style={styles.section}>
           <h3 style={styles.sectionTitle}>
-            📤 Informações do Desligamento (infoDeslig)
+            📤 Informações do Desligamento
           </h3>
 
           <div style={styles.grid}>
@@ -1499,7 +1499,7 @@ export default function Step5ContractInfo() {
       {showInfoCompl && (
         <div style={styles.section}>
           <h3 style={styles.sectionTitle}>
-            📝 Observações do Vínculo (observacoes)
+            📝 Observações do Vínculo
             <span style={{ fontSize: '12px', fontWeight: 'normal', color: '#666', marginLeft: '10px' }}>
               (Opcional - até 99)
             </span>
@@ -1567,7 +1567,7 @@ export default function Step5ContractInfo() {
       {showInfoCompl && (
         <div style={styles.section}>
           <h3 style={styles.sectionTitle}>
-            🔄 Sucessão de Vínculos (sucessaoVinc)
+            🔄 Sucessão de Vínculos
             <span style={{ fontSize: '12px', fontWeight: 'normal', color: '#666', marginLeft: '10px' }}>
               (Opcional)
             </span>
@@ -1674,7 +1674,7 @@ export default function Step5ContractInfo() {
       {data.tpContr === '6' && showInfoCompl && (
         <div style={styles.section}>
           <h3 style={styles.sectionTitle}>
-            📋 Término do TSVE (infoTerm)
+            📋 Término do TSVE
             <span style={{ fontSize: '12px', fontWeight: 'normal', color: '#666', marginLeft: '10px' }}>
               (Opcional - para encerramento de Trabalhador Sem Vínculo)
             </span>
@@ -1744,7 +1744,7 @@ export default function Step5ContractInfo() {
               Contrato Intermitente Selecionado
             </p>
             <p style={{ fontSize: '13px', color: '#555', margin: '4px 0 0 0' }}>
-              Você precisará informar os dias trabalhados (infoInterm) no Step 6 - Bases/Tributos.
+              Você precisará informar os dias trabalhados no Step 6 - Bases/Tributos.
             </p>
           </div>
         </div>

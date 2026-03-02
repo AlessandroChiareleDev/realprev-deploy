@@ -390,7 +390,7 @@ export default function Step2EmployerInfo() {
           border: '1px solid #90caf9'
         }}>
           <span style={{ fontSize: '14px', color: '#1565c0' }}>
-            ℹ️ Campos adicionais podem aparecer aqui após você definir o Tipo de Contrato (tpContr) no Step 5.
+            ℹ️ Campos adicionais podem aparecer aqui após você definir o Tipo de Contrato no Step 5.
           </span>
         </div>
       )}

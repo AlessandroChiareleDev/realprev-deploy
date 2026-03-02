@@ -1637,6 +1637,7 @@ function MainForm({
     // Normalizar tab inicial: aceitar 'webservice' ou 'repos' (ambos mapeiam para 'repos')
     const normalizedInitialTab = initialTab === 'webservice' ? 'repos' : initialTab;
     const [activeTab, setActiveTab] = useState(normalizedInitialTab);
+    const [visitedTabs, setVisitedTabs] = useState(new Set([normalizedInitialTab || 'empregador'])); // Track visited tabs
     console.log('📑 MainForm - Aba inicial recebida:', initialTab);
     console.log('📑 MainForm - Aba normalizada:', normalizedInitialTab);
     console.log('📑 MainForm - activeTab state:', activeTab);
@@ -1751,6 +1752,7 @@ function MainForm({
     // Função para trocar de aba e focar no primeiro campo
     const handleTabChange = (tabKey) => {
         setActiveTab(tabKey);
+        setVisitedTabs(prev => new Set([...prev, tabKey])); // Mark tab as visited
         // Focar no primeiro campo da aba após a renderização
         setTimeout(() => {
             // Para aba de cálculos, focar no botão SIM de lançamentos manuais
@@ -1784,6 +1786,83 @@ function MainForm({
 
     const isFirstTab = tabs.findIndex(t => t.key === activeTab) === 0;
     const isLastTab = tabs.findIndex(t => t.key === activeTab) === tabs.length - 1;
+
+    // Verificação de completude por aba (similar ao S-2500)
+    const isTabComplete = (tabKey) => {
+        switch (tabKey) {
+            case 'empregador':
+                return !!(formData.ideEmpregador?.tplnsc && formData.ideEmpregador?.nrinsc);
+            case 'processo':
+                return !!(formData.evtContProc?.tpProc && formData.evtContProc?.nrProcTrab);
+            case 'trabalhador':
+                return !!(formData.ideTrab?.cpfTrab);
+            case 'calculos':
+                return formData.calculoTributos?.length > 0;
+            case 'ir':
+                return formData.infoCRIRRF?.some(item => item.tpCR && item.vrCR);
+            case 'rra':
+                return !!(formData.infoRRA?.descRRA);
+            case 'isentos':
+                return !!(formData.rendIsen0561?.vlrDiarias || formData.rendIsen0561?.vlrAjudaCusto || formData.rendIsen0561?.vlrindResContrato || formData.rendIsen0561?.vlrAbonoPec || formData.rendIsen0561?.vlrAuxMoradia);
+            case 'deducoes':
+                return formData.dedDepen?.some(item => item.tpRend && item.vlrDeducao);
+            case 'pensao':
+                return formData.penAlim?.some(item => item.tpRend && item.vlrPensao);
+            case 'naoRetencao':
+                return !!(formData.infoProcRet?.tpProcRet && formData.infoProcRet?.nrProcRet);
+            case 'dependentes':
+                return !!(formData.infoIRComplem?.dtLaudo) || formData.infoIRComplem?.infoDep?.length > 0;
+            case 'repos':
+                return false; // Repositório nunca é "completo"
+            default:
+                return false;
+        }
+    };
+
+    // Badge de status para tabs (✓ completa, ! visitada incompleta)
+    const getTabBadge = (tabKey) => {
+        if (tabKey === activeTab) return null;
+
+        if (isTabComplete(tabKey)) {
+            return (
+                <span style={{
+                    marginLeft: '6px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: '18px',
+                    height: '18px',
+                    borderRadius: '50%',
+                    backgroundColor: '#4caf50',
+                    color: '#fff',
+                    fontSize: '11px',
+                    fontWeight: 'bold',
+                    lineHeight: 1
+                }}>✓</span>
+            );
+        }
+
+        if (visitedTabs.has(tabKey)) {
+            return (
+                <span style={{
+                    marginLeft: '6px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: '18px',
+                    height: '18px',
+                    borderRadius: '50%',
+                    backgroundColor: '#ff9800',
+                    color: '#fff',
+                    fontSize: '11px',
+                    fontWeight: 'bold',
+                    lineHeight: 1
+                }}>!</span>
+            );
+        }
+
+        return null;
+    };
 
     useEffect(() => {
         // Apply initial editability based on role when RBAC is strict
@@ -3636,6 +3715,7 @@ function MainForm({
         setHasInstallment(false);
         setInstallmentType('');
         setNumInstallments('');
+        setVisitedTabs(new Set(['empregador'])); // Reset visited tabs
         setMessage('Formulário limpo para novo lançamento.');
     };
 
@@ -4273,6 +4353,7 @@ function MainForm({
                         onClick={() => handleTabChange(t.key)}
                     >
                         {t.label}
+                        {getTabBadge(t.key)}
                     </button>
                 ))}
             </div>
