@@ -1053,11 +1053,11 @@ const ReposWebService = () => {
             }, 500);
             
         } catch (err) {
-            // Tratar erro de falta de alterações
-            if (err.response?.status === 400 && err.response?.data?.detail?.erro) {
+            // Tratar erro de falta de alterações (409=XML idêntico, 400=sem alterações nos dados)
+            if ((err.response?.status === 409 || err.response?.status === 400) && err.response?.data?.detail?.erro) {
                 const detail = err.response.data.detail;
-                let mensagemErro = `⚠️ ${detail.mensagem}\n\n`;
-                mensagemErro += `${detail.resumo}\n`;
+                let mensagemErro = `⚠️ ${detail.mensagem || detail.erro}\n\n`;
+                if (detail.resumo) mensagemErro += `${detail.resumo}\n`;
                 
                 if (detail.detalhes) {
                     mensagemErro += `\n📊 Dados atuais:`;
@@ -1704,8 +1704,11 @@ const ReposWebService = () => {
         const ocString = typeof oc === 'string' ? oc : JSON.stringify(oc);
 
         const catalogoErros = {
+            '2': { desc: 'Campo não pode ser preenchido', solucao: 'Um campo do XML está preenchido com valor inválido ou não deveria estar presente. Verifique os campos condicionais do evento.' },
+            '17': { desc: 'Atributo ou elemento não declarado no schema', solucao: 'O XML contém um campo com nome incorreto que não existe no XSD. Regenere o XML.' },
             '102': { desc: 'Evento não reconhecido pelo sistema', solucao: 'Verificar se o evento informado e a versão do leiaute estão de acordo com a Tabela 9 (Tipos de Arquivo do eSocial).' },
             '130': { desc: 'Empregador não cadastrado para o período', solucao: 'É necessário enviar o evento S-1000 antes. Verifique a procuração eletrônica no e-CAC.' },
+            '170': { desc: 'Contrato já existe na base nacional', solucao: 'O contrato informado já existe no eSocial. Verifique se indContr deveria ser "S" (contrato existente) ao invés de "N".' },
             '201': { desc: 'Registro já existe na base', solucao: 'Verifique se o evento já foi enviado anteriormente. Use retificação se necessário.' },
             '202': { desc: 'Dados obrigatórios não preenchidos', solucao: 'Revise o XML e preencha todos os campos obrigatórios.' },
             '301': { desc: 'CPF inválido ou não encontrado', solucao: 'Verifique se o CPF está correto e se o trabalhador está cadastrado no eSocial.' },
@@ -1714,11 +1717,17 @@ const ReposWebService = () => {
             '402': { desc: 'Schema do evento inválido', solucao: 'O XML contém campos vazios ou com formato inválido. Verifique e gere o XML novamente.' },
             '411': { desc: 'Assinante inválido / Procuração não autorizada', solucao: 'O certificado digital não possui procuração eletrônica no e-CAC para este tipo de evento.' },
             '501': { desc: 'Categoria do trabalhador incompatível', solucao: 'Verifique se o código de categoria está correto para o tipo de contrato.' },
+            '553': { desc: 'Grupo não deveria existir neste contexto', solucao: 'Um grupo XML (ex: infoCompl) está presente mas não deveria. Verifique as condições de grupo do XSD (indContr, tpContr).' },
             '555': { desc: 'ID do evento do lote não confere', solucao: 'O Id do evento no lote deve ser idêntico ao Id do evtContProc. Regenere o XML.' },
             '601': { desc: 'Período de apuração inconsistente', solucao: 'Os períodos informados devem ser válidos e consecutivos.' },
             '609': { desc: 'Código inválido no Id do evento ou grupo', solucao: 'O Id do evento deve seguir formato: ID{tpInsc}{nrInsc(14)}{YYYYMMDDHHMMSS}{seq(5)}. Grupo deve ser 2.' },
+            '632': { desc: 'Grupo duplicado com mesma chave de identificação', solucao: 'O XML contém elementos com a mesma chave (ex: infoCRContrib com mesmo tpCR). Remova as duplicatas.' },
             '701': { desc: 'Certificado digital inválido ou expirado', solucao: 'Renove ou importe um certificado digital válido.' },
             '801': { desc: 'Ambiente incorreto', solucao: 'Verifique se está enviando para o ambiente correto (produção/homologação).' },
+            '1774': { desc: 'Campo obrigatório não informado', solucao: 'Um campo obrigatório do XSD está ausente. Verifique matrícula, dtInicio, codCateg conforme as regras do tpContr/indContr.' },
+            '1964': { desc: 'Pré-requisito de evento não atendido', solucao: 'O tpContr informado requer um evento anterior (ex: tpContr=3 requer S-2299 com mesmo processo). Verifique a sequência de eventos.' },
+            '5501': { desc: 'Retorno S-5501 (Tributos) baixado com sucesso', solucao: 'O evento totalizador S-5501 foi processado e baixado automaticamente. Nenhuma ação necessária.' },
+            '999': { desc: 'Processado com sucesso', solucao: 'O evento foi processado com sucesso pelo eSocial. Nenhuma ação necessária.' },
         };
 
         const codigoMatch = ocString.match(/(\d{3,4})/);

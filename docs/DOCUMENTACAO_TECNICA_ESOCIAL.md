@@ -1,12 +1,327 @@
 # 📚 Documentação Técnica - Sistema eSocial S-2500/S-2501
 
 > **Sistema de Gestão de Processos Trabalhistas e Tributos**  
-> Versão: 4.0 | Data: 21 de Fevereiro 2026  
-> **Última Atualização:** Herança automática de assinante S-2501, CBO Autocomplete, Scheduler de Tabelas eSocial (21/02/2026)
+> Versão: 5.3 | Data: 05 de Março 2026  
+> **Última Atualização:** Correções XML S-2500/S-2501 para aceitação eSocial + Catálogo de Erros + Layout Repositório (05/03/2026)
 
 ---
 
-## 🆕 ATUALIZAÇÕES RECENTES (Fevereiro 2026)
+## 🆕 ATUALIZAÇÕES RECENTES (Março 2026)
+
+### ✅ Correções XML S-2500/S-2501 — Aceitação eSocial (05/03/2026)
+
+**Detalhes completos:** [`docs/AJUSTES_XML_ESOCIAL_05_03_2026.md`](AJUSTES_XML_ESOCIAL_05_03_2026.md)
+
+Sessão de correções que resultou na aceitação de ambos os eventos na Produção Restrita:
+
+| Correção | Erro eSocial | Arquivo |
+|----------|-------------|---------|
+| Eliminar duplicação `infoCRContrib` (ResultCalc vs InfoCRContrib mutuamente exclusivos) | Erro 632 | `xml_generator.py` |
+| Omitir campos `infoIR` com valor zero (condição `> 0`) | Erro 2 | `xml_generator.py` |
+| Null-check em `dtenvio` do comparador | NoneType | `comparador_dados.py` |
+| 9 novos códigos no catálogo de erros frontend | "Código não catalogado" | `ReposWebService*.js` |
+| Layout tabela Repositório S-2500 (fora do fieldset + colunas reduzidas) | Overflow visual | `WizardS2500.js`, `ReposWebServiceS2500.js` |
+
+**Regra de negócio estabelecida — Fontes de `infoCRContrib`:**
+- Prioridade: `parcelamento` → `ResultCalc` → `InfoCRContrib` (mutuamente exclusivos por CPF)
+
+---
+
+### ✅ Persistência Completa do Wizard S-2500 (03/03/2026)
+
+**Problema:** Diversos campos editáveis no frontend do Wizard S-2500 perdiam seus valores ao recarregar o draft. A função `_reconstruct_form_data_from_tables()` reconstruía o `formData` a partir de tabelas normalizadas, mas vários campos/arrays não tinham representação no banco, sendo devolvidos como `[]`, `None` ou `""` hardcoded.
+
+**Impacto anterior:** O usuário preenchia dados no Step 5 (Contrato), salvava, e ao reabrir o draft, os dados de remuneração, observações, sucessão de vínculo, mudança de categoria, contratos unificados e dados de término TSVE desapareciam — gerando insegurança e retrabalho.
+
+**Diagnóstico:** Auditoria completa de todos os 8 Steps do wizard contra as 3 funções do pipeline:
+1. `_sync_s2500_draft_to_tables()` — salva `formData` → tabelas normalizadas
+2. `_reconstruct_form_data_from_tables()` — reconstrói tabelas → `formData`
+3. `generate_s2500_xml_from_tables()` — gera XML a partir das tabelas
+
+#### 9 Gaps Encontrados e Corrigidos:
+
+| # | Campo/Grupo | Step | Tipo | Solução | Severidade |
+|---|-------------|------|------|---------|------------|
+| 1 | `infoCompl.remuneracao[]` | 5 | Array(0-99) | **Nova tabela** `s2500_remuneracao` | 🔴 Crítica |
+| 2 | `infoVinc.observacoes[]` | 5 | Array(0-99) | Coluna JSON em `s2500_info_contr` | 🔴 Alta |
+| 3 | `infoVinc.sucessaoVinc` | 5 | Objeto(4 campos) | 4 colunas em `s2500_info_contr` | 🔴 Alta |
+| 4 | `mudCategAtiv[]` | 5 | Array(0-99) | Coluna JSON em `s2500_info_contr` | 🔴 Alta |
+| 5 | `unicContr[]` | 5 | Array(0-99) | Coluna JSON em `s2500_info_contr` | 🔴 Alta |
+| 6 | `infoCompl.infoTerm` | 5 | Objeto(2 campos) | 2 colunas em `s2500_info_contr` | 🔴 Alta |
+| 7 | `infoDeslig.mtvDesligTSV` | 5 | String | 1 coluna em `s2500_info_contr` | 🟡 Média |
+| 8 | `ideResp.dtAdmRespDir` + `matRespDir` | 2 | 2 Strings | 2 colunas em `s2500_ide_empregador` | 🟡 Média |
+| 9 | `idePeriodo[].infoInterm[]` | 6 | Array(0-31)/período | Coluna JSON em `s2500_ide_periodo` | 🟡 Média |
+
+#### Arquivos Modificados:
+
+| Arquivo | Alterações |
+|---------|------------|
+| `python-backend/models.py` | Nova tabela `S2500Remuneracao` + 15 colunas em 3 modelos existentes |
+| `python-backend/main.py` | `_ensure_columns()` +13 migrações, `_sync` salva todos campos, `_reconstruct` recarrega tudo |
+| `python-backend/esocial/xml_generator.py` | Geração XML de `remuneracao`, `observacoes`, `sucessaoVinc`, `infoTerm`, `mudCategAtiv`, `unicContr`, `infoInterm` |
+
+#### Detalhes Técnicos:
+
+**Nova tabela `s2500_remuneracao`:**
+```
+id | info_contr_id (FK) | dtRemun | vrSalFx | undSalFixo | dscSalVar
+```
+- XSD: obrigatória se `tpContr≠6 E tpRegTrab=1 (CLT)` ou `codCateg ∈ [721,722,771]`
+- Até 99 registros por contrato, chave: `{dtRemun}`
+
+**Novas colunas em `s2500_info_contr`:**
+```
+mtvDesligTSV          — Motivo desligamento TSVE (Tabela 25)
+sucessaoVinc_tpInsc   — Tipo inscrição empregador anterior
+sucessaoVinc_nrInsc   — Número inscrição empregador anterior
+sucessaoVinc_matricAnt — Matrícula no empregador anterior
+sucessaoVinc_dtAdm    — Data admissão/transferência
+infoTerm_dtTerm       — Data de término TSVE
+infoTerm_mtvDesligTSV — Motivo desligamento TSV no termo
+observacoes           — JSON array [{observacao}] (até 99)
+mudCategAtiv          — JSON array [{codCateg, natAtividade, dtMudCategAtiv}]
+unicContr             — JSON array [{matUnic, codCateg, dtInicio}]
+```
+
+**Novas colunas em `s2500_ide_empregador`:**
+```
+ideResp_dtAdmRespDir  — Data admissão no responsável direto
+ideResp_matRespDir    — Matrícula no responsável direto
+```
+
+**Nova coluna em `s2500_ide_periodo`:**
+```
+infoInterm             — JSON array [{dia, hrsTrab}] (até 31, para codCateg=111)
+```
+
+#### Campos Confirmados OK (sem perda de dados):
+
+- `ideEvento` (5 campos) ✅
+- `ideEmpregador` (tpInsc, nrInsc, ideResp.tpInsc/nrInsc) ✅
+- `infoProcesso` (origem, nrProcTrab, obsProcTrab, dadosCompl completo) ✅
+- `ideTrab` (cpfTrab, nmTrab, dtNascto) ✅
+- `infoContr` (11 campos escalares) ✅
+- `infoCompl` (codCBO, natAtividade) ✅
+- `infoVinc` (tpRegTrab, tpRegPrev, dtAdm, tmpParc) ✅
+- `duracao` (4 campos) ✅
+- `infoDeslig` (dtDeslig, mtvDeslig, dtProjFimAPI, pensAlim, percAliment, vrAlim) ✅
+- `ideEstab` (tpInsc, nrInsc, infoVlr completo incl. abono[] como JSON) ✅
+- `idePeriodo[]` (perRef, baseCalculo, infoFGTS, baseMudCateg) ✅
+
+---
+
+### ✅ Bloqueio de Regeneração XML Sem Alterações (03/03/2026)
+
+Quando o XML já foi gerado e os dados do formulário não mudaram, a API agora retorna **HTTP 409 Conflict** ao invés de regenerar desnecessariamente. Implementado tanto para S-2500 quanto S-2501.
+
+---
+
+### ✅ Formatação de Datas Brasileiras no Wizard (03/03/2026)
+
+- Step 5 (Remunerações): datas agora exibidas como DD/MM/AAAA (antes: YYYY-MM-DD)
+- Step 7 (Validação/Review): Nascimento e Data Sentença em DD/MM/AAAA, Competências em MM/AAAA
+
+---
+
+### ✅ Correção de Nomes no Dropdown de Trabalhadores (03/03/2026)
+
+Endpoint `/api/workers` agora busca `nmTrab` de `s2500_ide_trab` como fallback quando `ide_trabs.observacao` está vazio, garantindo que o nome do trabalhador apareça corretamente no dropdown.
+
+---
+
+### ✅ Dashboard de Monitoramento — Endpoints Reais (03/03/2026)
+
+**Problema:** O painel de monitoramento do sistema exibia "Sistema Offline" permanentemente porque os endpoints `/health` e `/monitor/stats` não existiam no backend.
+
+**Solução:**
+- Criado endpoint `GET /health` — retorna status do sistema, uptime, versão, timestamp
+- Criado endpoint `GET /monitor/stats` — retorna métricas reais: CPU, memória, disco, requests/min, endpoints mais acessados
+- Implementado `MetricsMiddleware` no FastAPI para contabilizar requests por endpoint em tempo real
+- Dependência `psutil` adicionada para métricas de sistema operacional
+
+**Endpoints:**
+
+| Endpoint | Método | Retorno |
+|----------|--------|---------|
+| `/health` | GET | `{status, uptime_seconds, version, timestamp}` |
+| `/monitor/stats` | GET | `{cpu_percent, memory, disk, requests_per_minute, top_endpoints, active_connections, uptime}` |
+
+**Arquivo:** `main.py` (MetricsMiddleware + 2 endpoints)
+
+---
+
+### ✅ Scheduler Automático FPAS/CNAE — Tabelas 4, 24, 51, 56 (03/03/2026)
+
+**Funcionalidade:** Sincronização automática mensal das tabelas FPAS e CNAE com o portal eSocial, detectando e aplicando mudanças em tempo real.
+
+**Tabelas Monitoradas:**
+
+| Tabela | Código | Conteúdo | Registros |
+|--------|--------|----------|----------|
+| Tabela 4 | `TABELA4\|1` | Código e Alíquotas FPAS/Terceiros | ~108 |
+| Tabela 24 | `TABELA24\|3` | Compatibilidade FPAS × Classificação Tributária | ~26 |
+| Tabela 51 | `TABELA51\|1` | Códigos de Terceiro | ~13 |
+| Tabela 56 | `TABELA56\|1` | CNAE — Classificação Nacional de Atividades Econômicas | ~1530 |
+
+**Arquitetura:**
+- Download via `frontend.esocial.gov.br/adm/` (anti-forgery token + POST `BaixarConteudoTabela`)
+- Parse de CSVs pipe-delimited com formatos específicos por tabela
+- Comparação inteligente: CNAE por `codcnae` composite key, FPAS por `(codfpas, cod_terc)`
+- Detecção de: novos registros, encerrados (dtFim), alíquotas/RAT alterados, descrições mudadas
+- Backup automático dos CSVs originais (`TABELA4_backup.csv`, etc.)
+- Gerador de resumo JSON (`fpas_cnae_scheduler_resumo.json`)
+- Intervalo padrão: 30 dias (`FPAS_CNAE_INTERVAL_DAYS` env)
+
+**Comparação CNAE (Tabela 56 × banco):**
+- Novos CNAEs: inseridos com `codfpas`, `rat`, `descr_ativ`, `cod_terc` da Tabela 56
+- Encerrados: registros ativos no banco que receberam `dtFim` no eSocial
+- RAT alterado: atualiza `percentual` quando diverge
+- Descrição alterada: atualiza `descr_ativ` quando texto muda
+
+**Comparação FPAS (Tabela 4 × banco):**
+- Novos FPAS: inseridos herdando `tipo_contribuicao` e `cod_receita` de registros existentes com mesmo `codfpas`
+- Encerrados: registros ativos no banco que receberam `dtFim` no eSocial
+- Alíquota alterada: atualiza `percentual` quando diverge
+
+**Self-healing FPAS:**
+- Função `_reparar_fpas_vazios()` executa a cada sync
+- Detecta registros com `tipo_contribuicao` ou `cod_receita` vazios
+- Herda automaticamente de outros registros com mesmo `codfpas`
+- Na primeira execução reparou **69 de 71** registros inseridos sem esses campos
+
+**Primeira Sincronização (resultados):**
+- CNAE: +70 novos, 6 RAT alterados, 122 descrições atualizadas, 145 encerrados
+- FPAS: +71 novos, 6 alíquotas alteradas
+- Segunda execução: 0 alterações (idempotência confirmada)
+
+**Endpoints:**
+
+| Endpoint | Método | Descrição |
+|----------|--------|-----------|
+| `/api/esocial/fpas-cnae/scheduler/status` | GET | Status do scheduler (próxima execução, última execução, intervalo) |
+| `/api/esocial/fpas-cnae/scheduler/logs` | GET | Histórico das últimas execuções com detalhes |
+| `/api/esocial/fpas-cnae/atualizar` | POST | Forçar sincronização imediata |
+
+**Frontend — Painel de Sincronização (`Tabelas.js`):**
+- Indicador visual de status do scheduler (ativo/inativo)
+- Botão "Sincronizar Agora" para forçar atualização
+- Tabela de histórico de execuções com data, duração, e resumo de alterações
+
+**Arquivos:**
+
+| Arquivo | Propósito |
+|---------|----------|
+| `python-backend/scheduler_tabelas_fpas_cnae.py` | Scheduler completo (~960 linhas) |
+| `python-backend/main.py` | Endpoints API + registro no startup/shutdown |
+| `frontend/src/components/Tabelas.js` | Painel de sincronização no frontend |
+
+---
+
+### ✅ Correção FPAS — tipo_contribuicao e cod_receita (03/03/2026)
+
+**Problema:** Novos registros FPAS inseridos pelo scheduler tinham `tipo_contribuicao=''` e `cod_receita=''` porque a Tabela 4 do eSocial (`CODFPAS|INDCOOP|DtInicio|DtFim|CLASSTRIB|CODTERC|ALIQTERC`) não contém esses campos.
+
+**Impacto:** 71 registros FPAS sem tipo de contribuição e código de receita na tabela do frontend.
+
+**Solução:**
+1. Nova função `_buscar_referencia_fpas(db, codfpas)`: busca registros FPAS existentes com mesmo `codfpas` que tenham `tipo_contribuicao` preenchido
+2. Nova função `_reparar_fpas_vazios(db)`: executa a cada sync, detecta e repara registros com campos vazios (self-healing)
+3. `_aplicar_atualizacoes_fpas()` agora herda `tipo_contribuicao` e `cod_receita` ao criar novos registros
+4. Reparo executado independentemente de haver mudanças no eSocial
+
+**Resultado:** 69 dos 71 registros reparados. Os 2 restantes (FPAS 639 e 744) são códigos totalmente novos sem qualquer registro de referência no banco.
+
+**Arquivo:** `python-backend/scheduler_tabelas_fpas_cnae.py`
+
+---
+
+### ✅ Sistema de Versionamento Automático e Painel "Novidades" (03/03/2026)
+
+**Funcionalidade:** Sistema visual de versionamento SemVer com painel lateral de changelog acessível pelo usuário diretamente no Dashboard. Versionamento é **automático** — a fonte única de verdade é `changelog.json` no backend, servido via API.
+
+**Motivação:** Permitir que o usuário acompanhe atualizações importantes de estrutura, regras do governo, layouts XML e correções, com cache de 90 dias para consulta. Eliminar edição manual de arquivos frontend para atualizar versão.
+
+#### Arquitetura (v5.2+):
+
+```
+changelog.json (backend)  →  GET /api/version  →  VersionContext (React)  →  WhatsNew + DashboardLayout
+       ↑                                                  ↑
+  Fonte única                                    Cache localStorage 5min
+  de verdade                                     + fallback version.js
+```
+
+#### Arquivos:
+
+| Arquivo | Propósito |
+|---------|----------|
+| `python-backend/changelog.json` | **Fonte única de verdade** — versão, build_date, category_meta, changelog completo |
+| `python-backend/main.py` | Endpoint `GET /api/version` (rota pública, sem auth) |
+| `frontend/src/contexts/VersionContext.js` | React Context — fetch automático do backend, cache 5min em localStorage, fallback estático |
+| `frontend/src/version.js` | **Legado** — fallback estático mínimo (não editar manualmente) |
+| `frontend/src/components/WhatsNew.js` | Componente React — painel lateral via `useVersion()` hook |
+| `frontend/src/components/WhatsNew.css` | Estilização glassmorphism do painel com scrollbars customizados |
+| `frontend/src/components/DashboardLayout.js` | Badge `v5.x.x` no rodapé da sidebar via `useVersion()` hook |
+| `frontend/src/App.js` | `<VersionProvider>` envolvendo toda a aplicação |
+
+#### Estrutura do `changelog.json`:
+
+```json
+{
+  "version": "5.2.0",
+  "build_date": "2026-03-03",
+  "category_meta": {
+    "government": { "icon": "🏛️", "label": "Governo/eSocial", "color": "#dc2626" },
+    "feature":    { "icon": "✨", "label": "Funcionalidade", "color": "#7c3aed" }
+  },
+  "changelog": [
+    {
+      "version": "5.2.0",
+      "date": "2026-03-03",
+      "type": "minor",
+      "title": "Scheduler FPAS/CNAE + Dashboard",
+      "entries": [
+        { "category": "government", "title": "...", "description": "..." }
+      ]
+    }
+  ]
+}
+```
+
+#### SemVer — Critérios de Bump:
+
+| Tipo | Quando Usar | Exemplo |
+|------|-------------|---------|
+| **Major** (X.0.0) | Mudanças do governo, nova versão do layout eSocial, reestruturação de XML | Layout S-1.3 → S-1.4 |
+| **Minor** (x.Y.0) | Novos recursos, novas regras de validação, melhorias significativas | Novo relatório, auto-retificação |
+| **Patch** (x.y.Z) | Correções de bugs, ajustes de performance, melhorias menores | Fix de data, fix de persistência |
+
+#### Características do Painel "Novidades":
+
+- **Posição:** Painel lateral ancorado ao badge `v5.x.x` no rodapé da sidebar (não sobrepõe o conteúdo principal)
+- **Ativação:** Clique no badge de versão na sidebar (toggle abre/fecha)
+- **Auto-exibição:** Abre automaticamente na primeira visita após atualização (1x por sessão)
+- **Cache 90 dias:** `localStorage` com chave `esocial_changelog_last_seen` + expiração
+- **Filtros por categoria:** Botões para filtrar entries por governo, XML, funcionalidade, correção, etc.
+- **Scrollbar:** Vertical e horizontal customizados para navegação completa do changelog
+- **Badge vermelho:** Indicador pulsante quando há versões não vistas
+- **Backdrop:** Clique fora fecha o painel
+- **Responsivo:** Adapta-se a telas menores (mobile fullscreen)
+
+#### Como Adicionar Novas Releases:
+
+Editar **apenas** `python-backend/changelog.json`:
+1. Incrementar `"version"` conforme SemVer
+2. Atualizar `"build_date"`
+3. Adicionar novo objeto no **início** do array `"changelog"`
+4. Reiniciar o backend
+5. O frontend busca automaticamente via `GET /api/version` (cache 5 min)
+6. O painel exibirá badge vermelho + auto-abertura para todos os usuários
+
+> ⚠️ **Não editar** `frontend/src/version.js` — ele serve apenas como fallback estático.
+
+---
+
+## 🆕 ATUALIZAÇÕES (Fevereiro 2026)
 
 ### ✅ Herança Automática de Assinante S-2501 (21/02/2026)
 
@@ -62,12 +377,13 @@
 **Tabelas S-2500 normalizadas:**
 - `s2500_drafts` — rascunhos/status principal
 - `s2500_ide_evento` — identificação do evento
-- `s2500_ide_empregador` — dados do empregador + `ideResp` (procuração)
+- `s2500_ide_empregador` — dados do empregador + `ideResp` (procuração, dtAdmRespDir, matRespDir)
 - `s2500_info_processo` — dados do processo trabalhista
 - `s2500_ide_trab` — dados do trabalhador
-- `s2500_info_contr` — informações contratuais
+- `s2500_info_contr` — informações contratuais + sucessaoVinc, infoTerm, observacoes/mudCategAtiv/unicContr (JSON)
 - `s2500_ide_estab` — estabelecimento
-- `s2500_ide_periodo` — períodos de cálculo
+- `s2500_ide_periodo` — períodos de cálculo + infoInterm (JSON)
+- `s2500_remuneracao` — **NOVA** — remunerações do contrato (0-99 por contrato)
 
 ---
 
@@ -1195,6 +1511,7 @@ Projeto/
 │   ├── schemas.py                 # Schemas Pydantic
 │   ├── database.py                # Configuração SQLite
 │   ├── scheduler_tabelas.py       # Scheduler atualização CBO/Tabelas
+│   ├── scheduler_tabelas_fpas_cnae.py # Scheduler FPAS/CNAE (Tab 4,24,51,56)
 │   ├── scheduler_s2500.py         # Scheduler retornos S-2500
 │   ├── config.py                  # Configurações centralizadas
 │   ├── calculation_logic.py       # Cálculos previdenciários (~666 linhas)
@@ -3628,6 +3945,35 @@ Para dúvidas ou sugestões sobre esta documentação, consulte os arquivos READ
   - Prioridade máxima sobre MEI e outras regras
   - Mantém lógica de cálculo inalterada, apenas sobrescreve códigos de receita
 
+### Versão 5.2 - 03/03/2026
+**🔄 Scheduler FPAS/CNAE + Dashboard Monitoramento + Versionamento Automático:**
+- Novo scheduler automático `scheduler_tabelas_fpas_cnae.py` (~960 linhas)
+- Download e sync mensal das Tabelas 4, 24, 51, 56 do portal eSocial
+- Detecção inteligente de novos/encerrados/alterados para CNAE e FPAS
+- Self-healing: repara FPAS com `tipo_contribuicao`/`cod_receita` vazios
+- Painel de sincronização no frontend (`Tabelas.js`)
+- Dashboard Monitoramento com endpoints reais `/health` e `/monitor/stats`
+- `MetricsMiddleware` para contagem de requests por endpoint em tempo real
+- Dependência `psutil` para métricas de CPU/memória/disco
+- 3 novos endpoints: `/api/esocial/fpas-cnae/scheduler/status|logs`, `/api/esocial/fpas-cnae/atualizar`
+- **Versionamento automático:** `changelog.json` (backend) → `GET /api/version` → `VersionContext` (React)
+- Novo `VersionProvider` em `App.js`, `useVersion()` hook em `WhatsNew.js` e `DashboardLayout.js`
+- `version.js` reduzido a fallback estático — não é mais necessário editar manualmente
+
+### Versão 5.1 - 03/03/2026
+**🆕 Sistema de Versionamento SemVer + Painel "Novidades":**
+- Badge de versão no rodapé da sidebar
+- Painel lateral glassmorphism com changelog filtrado por categoria
+- Auto-exibição na primeira visita + cache 90 dias em localStorage
+
+### Versão 5.0 - 03/03/2026
+**🔧 Persistência Completa S-2500 + Correções:**
+- 9 gaps de persistência corrigidos (remuneração, observações, sucessão, etc.)
+- Nova tabela `s2500_remuneracao`
+- Bloqueio de regeneração XML sem alterações (HTTP 409)
+- Formatação de datas brasileiras DD/MM/AAAA no wizard
+- Correção de nomes no dropdown de trabalhadores
+
 ### Versão 4.0 - 21/02/2026
 **🆕 Herança Automática de Assinante S-2501:**
 - S-2501 herda automaticamente o assinante (Titular/Procuração) do S-2500 vinculado
@@ -3689,6 +4035,6 @@ Para dúvidas ou sugestões sobre esta documentação, consulte os arquivos READ
 
 ---
 
-**📚 Sistema eSocial S-2500/S-2501 - Versão 4.0**  
-*Arquitetura SQLite com SQLAlchemy ORM, 3 Schedulers Automáticos, Integração eSocial Completa*  
-*Documentação atualizada em 21 de Fevereiro de 2026*
+**📚 Sistema eSocial S-2500/S-2501 - Versão 5.2**  
+*Arquitetura SQLite com SQLAlchemy ORM, 4 Schedulers Automáticos (S-5501, S-2500, CBO, FPAS/CNAE), Dashboard de Monitoramento, Integração eSocial Completa*  
+*Documentação atualizada em 03 de Março de 2026*

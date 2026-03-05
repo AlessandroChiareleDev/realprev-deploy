@@ -952,7 +952,7 @@ export default function Step6BaseTributos() {
                       Mudança de Categoria Reconhecida
                     </p>
                     <p style={{ fontSize: '13px', color: '#555', margin: '4px 0 0 0' }}>
-                      Você poderá informar as bases já declaradas em GFIP nos períodos aplicáveis.
+                      Você poderá informar as bases já declaradas em GFIP (baseMudCateg) nos períodos aplicáveis.
                     </p>
                   </div>
                 </div>
@@ -1199,7 +1199,7 @@ export default function Step6BaseTributos() {
                         />
                         <div>
                           <span style={{ fontSize: '14px', fontWeight: '600', color: '#1f2937' }}>
-                            📆 Informar dias trabalhados?
+                            📆 Informar dias trabalhados (infoInterm)?
                           </span>
                           <p style={{ fontSize: '12px', color: '#6b7280', margin: '4px 0 0' }}>
                             Obrigatório para trabalhadores intermitentes (categoria 111)

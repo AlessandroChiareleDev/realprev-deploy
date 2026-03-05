@@ -1,0 +1,162 @@
+﻿Grau;Data/Hora;Código;Movimento;Complemento;Detalhes Complemento
+G1;24/07/2024 09:26;26;Distribuição;sorteio;tipo_de_distribuicao_redistribuicao: sorteio
+G1;24/07/2024 09:26;12749;de Instrução;"Juiz(a); designada";"dirigida_por: Juiz(a); situacao_da_audiencia: designada"
+G1;30/07/2024 10:44;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;30/07/2024 10:45;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;31/07/2024 05:45;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;31/07/2024 05:45;92;Publicação;;
+G1;07/08/2024 11:09;85;Petição;Petição (outras);tipo_de_peticao: Petição (outras)
+G1;08/08/2024 01:23;1051;Decurso de Prazo;;
+G1;09/08/2024 01:11;1051;Decurso de Prazo;;
+G1;15/08/2024 12:32;12749;de Instrução;"Juiz(a); designada";"dirigida_por: Juiz(a); situacao_da_audiencia: designada"
+G1;16/08/2024 10:46;51;Conclusão;para despacho;tipo_de_conclusao: para despacho
+G1;16/08/2024 23:05;11010;Mero expediente;;
+G1;16/08/2024 23:06;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;16/08/2024 23:06;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;19/08/2024 05:37;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;19/08/2024 05:37;92;Publicação;;
+G1;19/08/2024 05:37;92;Publicação;;
+G1;19/08/2024 05:37;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;28/08/2024 02:42;1051;Decurso de Prazo;;
+G1;28/08/2024 02:42;1051;Decurso de Prazo;;
+G1;28/08/2024 17:35;12749;de Instrução;"Juiz(a); designada";"dirigida_por: Juiz(a); situacao_da_audiencia: designada"
+G1;28/08/2024 17:35;12749;de Instrução;"Juiz(a); cancelada";"dirigida_por: Juiz(a); situacao_da_audiencia: cancelada"
+G1;28/08/2024 17:35;51;Conclusão;para despacho;tipo_de_conclusao: para despacho
+G1;28/08/2024 21:31;11010;Mero expediente;;
+G1;28/08/2024 21:32;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;28/08/2024 21:32;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;29/08/2024 04:00;92;Publicação;;
+G1;29/08/2024 04:00;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;29/08/2024 04:00;92;Publicação;;
+G1;29/08/2024 04:00;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;03/09/2024 20:29;85;Petição;Contestação;tipo_de_peticao: Contestação
+G1;05/09/2024 14:52;12749;de Instrução;"Juiz(a); realizada";"dirigida_por: Juiz(a); situacao_da_audiencia: realizada"
+G1;05/09/2024 16:51;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;05/09/2024 16:52;12749;de Instrução;"Juiz(a); designada";"dirigida_por: Juiz(a); situacao_da_audiencia: designada"
+G1;07/09/2024 02:09;1051;Decurso de Prazo;;
+G1;09/09/2024 16:22;85;Petição;Replica;tipo_de_peticao: Replica
+G1;09/09/2024 16:23;85;Petição;Petição (outras);tipo_de_peticao: Petição (outras)
+G1;11/09/2024 15:58;85;Petição;Procuração/substabelecimento com reserva de poderes;tipo_de_peticao: Procuração/substabelecimento com reserva de poderes
+G1;11/09/2024 17:48;85;Petição;Petição (outras);tipo_de_peticao: Petição (outras)
+G1;03/10/2024 12:12;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;03/10/2024 12:12;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;04/10/2024 03:47;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;04/10/2024 03:47;92;Publicação;;
+G1;04/10/2024 03:47;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;04/10/2024 03:47;92;Publicação;;
+G1;07/10/2024 13:16;85;Petição;Petição (outras);tipo_de_peticao: Petição (outras)
+G1;07/10/2024 15:23;51;Conclusão;para despacho;tipo_de_conclusao: para despacho
+G1;07/10/2024 15:35;11010;Mero expediente;;
+G1;07/10/2024 15:36;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;07/10/2024 15:36;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;08/10/2024 06:20;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;08/10/2024 06:20;92;Publicação;;
+G1;12/10/2024 00:48;1051;Decurso de Prazo;;
+G1;15/10/2024 01:29;1051;Decurso de Prazo;;
+G1;15/10/2024 02:23;1051;Decurso de Prazo;;
+G1;16/10/2024 17:55;85;Petição;Petição (outras);tipo_de_peticao: Petição (outras)
+G1;23/10/2024 10:41;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;12/11/2024 00:56;1051;Decurso de Prazo;;
+G1;13/11/2024 10:31;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;14/11/2024 10:32;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;14/11/2024 10:32;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;15/11/2024 07:53;92;Publicação;;
+G1;15/11/2024 07:53;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;15/11/2024 07:53;92;Publicação;;
+G1;15/11/2024 07:53;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;22/11/2024 14:04;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;25/11/2024 19:17;85;Petição;Petição (outras);tipo_de_peticao: Petição (outras)
+G1;30/11/2024 01:11;1051;Decurso de Prazo;;
+G1;05/12/2024 01:02;1051;Decurso de Prazo;;
+G1;13/12/2024 10:24;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;13/12/2024 10:24;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;16/12/2024 06:51;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;16/12/2024 06:51;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;16/12/2024 06:51;92;Publicação;;
+G1;16/12/2024 06:51;92;Publicação;;
+G1;07/01/2025 14:55;85;Petição;Petição (outras);tipo_de_peticao: Petição (outras)
+G1;30/01/2025 01:05;1051;Decurso de Prazo;;
+G1;12/02/2025 14:35;12749;de Instrução;"Juiz(a); realizada";"dirigida_por: Juiz(a); situacao_da_audiencia: realizada"
+G1;12/02/2025 17:19;12751;de Julgamento;"Juiz(a); designada";"dirigida_por: Juiz(a); situacao_da_audiencia: designada"
+G1;12/02/2025 17:19;51;Conclusão;para julgamento;tipo_de_conclusao: para julgamento
+G1;18/02/2025 10:43;85;Petição;Petição (outras);tipo_de_peticao: Petição (outras)
+G1;19/02/2025 13:27;787;Gratuidade da Justiça;;
+G1;19/02/2025 13:27;221;Procedência em Parte;;
+G1;06/03/2025 16:02;85;Petição;Recurso ordinário;tipo_de_peticao: Recurso ordinário
+G1;19/03/2025 12:59;12751;de Julgamento;"Juiz(a); cancelada";"dirigida_por: Juiz(a); situacao_da_audiencia: cancelada"
+G1;20/03/2025 10:57;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;24/03/2025 10:12;51;Conclusão;para admissibilidade recursal;tipo_de_conclusao: para admissibilidade recursal
+G1;24/03/2025 18:15;1059;Sem efeito suspensivo;;
+G1;24/03/2025 18:16;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;27/03/2025 22:20;92;Publicação;;
+G1;27/03/2025 22:20;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;28/03/2025 01:22;1051;Decurso de Prazo;;
+G1;01/04/2025 21:24;85;Petição;Contra-razões;tipo_de_peticao: Contra-razões
+G1;02/04/2025 09:40;123;Remessa;em grau de recurso;motivo_da_remessa: em grau de recurso
+G1;29/08/2025 14:14;132;Recebimento;;
+G1;29/08/2025 14:52;848;Trânsito em julgado;;
+G1;29/08/2025 14:52;11384;Liquidação iniciada;;
+G1;29/08/2025 14:52;51;Conclusão;para despacho;tipo_de_conclusao: para despacho
+G1;03/09/2025 13:39;11010;Mero expediente;;
+G1;03/09/2025 13:40;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;03/09/2025 13:40;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;04/09/2025 07:33;92;Publicação;;
+G1;04/09/2025 07:33;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;04/09/2025 07:33;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;04/09/2025 07:33;92;Publicação;;
+G1;09/09/2025 14:25;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;17/09/2025 22:12;85;Petição;Petição (outras);tipo_de_peticao: Petição (outras)
+G1;18/09/2025 00:16;1051;Decurso de Prazo;;
+G1;29/09/2025 19:31;85;Petição;Petição (outras);tipo_de_peticao: Petição (outras)
+G1;15/10/2025 17:41;51;Conclusão;para despacho;tipo_de_conclusao: para despacho
+G1;16/10/2025 10:43;11010;Mero expediente;;
+G1;16/10/2025 10:44;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;16/10/2025 10:44;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;17/10/2025 09:17;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;17/10/2025 09:17;92;Publicação;;
+G1;17/10/2025 09:17;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;17/10/2025 09:17;92;Publicação;;
+G1;17/10/2025 16:28;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;29/10/2025 00:16;1051;Decurso de Prazo;;
+G1;29/10/2025 00:16;1051;Decurso de Prazo;;
+G1;06/11/2025 16:34;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;06/11/2025 16:34;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;08/11/2025 16:21;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;08/11/2025 16:21;92;Publicação;;
+G1;08/11/2025 16:21;92;Publicação;;
+G1;08/11/2025 16:21;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;14/11/2025 07:30;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;17/11/2025 16:58;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;17/11/2025 16:58;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;19/11/2025 12:57;92;Publicação;;
+G1;19/11/2025 12:57;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;19/11/2025 12:57;92;Publicação;;
+G1;19/11/2025 12:57;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;25/11/2025 00:23;1051;Decurso de Prazo;;
+G1;25/11/2025 00:23;1051;Decurso de Prazo;;
+G1;02/12/2025 16:13;51;Conclusão;para decisão;tipo_de_conclusao: para decisão
+G1;02/12/2025 17:34;12164;Outras Decisões;;
+G1;02/12/2025 17:35;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;02/12/2025 17:35;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G1;03/12/2025 08:36;92;Publicação;;
+G1;03/12/2025 08:36;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;03/12/2025 08:36;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G1;03/12/2025 08:36;92;Publicação;;
+G1;04/12/2025 12:53;11385;Execução/Cumprimento de Sentença Iniciada (o);;
+G2;02/04/2025 09:40;26;Distribuição;sorteio;tipo_de_distribuicao_redistribuicao: sorteio
+G2;30/05/2025 11:16;51;Conclusão;para julgamento;tipo_de_conclusao: para julgamento
+G2;30/05/2025 14:50;15101;Conclusão;;
+G2;12/06/2025 16:53;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G2;13/06/2025 00:00;92;Publicação;;
+G2;15/07/2025 15:02;239;Não-Provimento;;
+G2;05/08/2025 17:01;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G2;05/08/2025 17:01;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G2;05/08/2025 17:01;60;Expedição de documento;Outros documentos;tipo_de_documento: Outros documentos
+G2;06/08/2025 02:58;92;Publicação;;
+G2;06/08/2025 02:58;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G2;06/08/2025 02:58;1061;Disponibilização no Diário da Justiça Eletrônico;;
+G2;06/08/2025 02:58;92;Publicação;;
+G2;21/08/2025 00:14;1051;Decurso de Prazo;;
+G2;21/08/2025 00:14;1051;Decurso de Prazo;;
+G2;29/08/2025 00:01;1051;Decurso de Prazo;;
+G2;29/08/2025 14:14;22;Baixa Definitiva;;

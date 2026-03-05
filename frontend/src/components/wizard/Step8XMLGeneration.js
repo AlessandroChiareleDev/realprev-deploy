@@ -163,15 +163,21 @@ export default function Step8XMLGeneration() {
     const evtId = `ID${ideEmpregador?.tpInsc || '1'}${onlyNumbers(ideEmpregador?.nrInsc).padStart(14, '0')}${timestamp}${seq}`;
     
     // ideEvento — valores automáticos (padrão S-2501)
-    // indRetif/nrRecibo serão determinados pelo backend ao gerar XML final
+    // indRetif/nrRecibo: usar valores do Step1 se disponíveis, senão o backend ajusta ao gerar XML final
+    const ideEvento = formData.ideEvento || {};
+    const indRetif = ideEvento.indRetif || '1';
+    const nrReciboLine = (indRetif === '2' && ideEvento.nrRecibo) 
+      ? `\n      <nrRecibo>${ideEvento.nrRecibo}</nrRecibo>` 
+      : '';
+    
     let xml = `<?xml version="1.0" encoding="UTF-8"?>
 <eSocial xmlns="http://www.esocial.gov.br/schema/evt/evtProcTrab/v_S_01_03_00" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <evtProcTrab Id="${evtId}">
     <ideEvento>
-      <indRetif>1</indRetif>
-      <tpAmb>2</tpAmb>
-      <procEmi>1</procEmi>
-      <verProc>1.0</verProc>
+      <indRetif>${indRetif}</indRetif>${nrReciboLine}
+      <tpAmb>${ideEvento.tpAmb || '2'}</tpAmb>
+      <procEmi>${ideEvento.procEmi || '1'}</procEmi>
+      <verProc>${ideEvento.verProc || '1.0'}</verProc>
     </ideEvento>
     <ideEmpregador>
       <tpInsc>${ideEmpregador?.tpInsc || '1'}</tpInsc>
@@ -243,8 +249,8 @@ ${infoContr?.indCateg ? `        <indCateg>${infoContr.indCateg}</indCateg>\n` :
 ${infoContr?.indNatAtiv ? `        <indNatAtiv>${infoContr.indNatAtiv}</indNatAtiv>\n` : ''}\
 ${infoContr?.indMotDeslig ? `        <indMotDeslig>${infoContr.indMotDeslig}</indMotDeslig>\n` : ''}\
 ${infoContr?.matricula ? `        <matricula>${escapeXml(infoContr.matricula)}</matricula>\n` : ''}\
-        <codCateg>${infoContr?.codCateg || ''}</codCateg>
-${infoContr?.dtInicio ? `        <dtInicio>${normalizeDate(infoContr.dtInicio)}</dtInicio>\n` : ''}`;  
+${(infoContr?.indContr === 'N' || !infoContr?.matricula) && infoContr?.codCateg ? `        <codCateg>${infoContr.codCateg}</codCateg>\n` : ''}\
+${infoContr?.dtInicio && ((infoContr?.tpContr === '6' && infoContr?.indContr === 'N') || !infoContr?.matricula) ? `        <dtInicio>${normalizeDate(infoContr.dtInicio)}</dtInicio>\n` : ''}`;  
 
     // infoCompl - Obrigatório quando indContr = N
     if (infoContr?.indContr === 'N' && infoContr?.infoCompl) {

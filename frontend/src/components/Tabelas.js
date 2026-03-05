@@ -36,6 +36,12 @@ const Tabelas = () => {
 
   const token = localStorage.getItem('access_token');
 
+  // Scheduler FPAS/CNAE state
+  const [schedulerStatus, setSchedulerStatus] = useState(null);
+  const [schedulerLogs, setSchedulerLogs] = useState([]);
+  const [syncLoading, setSyncLoading] = useState(false);
+  const [showSchedulerPanel, setShowSchedulerPanel] = useState(false);
+
   // Verificar se o usuário é admin
   useEffect(() => {
     try {
@@ -69,6 +75,62 @@ const Tabelas = () => {
     setMessage({ text, type });
     setTimeout(() => setMessage({ text: '', type: '' }), 5000);
   };
+
+  // ==================== SCHEDULER FPAS/CNAE ====================
+
+  const buscarStatusScheduler = async () => {
+    try {
+      const [statusRes, logsRes] = await Promise.all([
+        axios.get('http://localhost:8001/api/esocial/fpas-cnae/scheduler/status'),
+        axios.get('http://localhost:8001/api/esocial/fpas-cnae/scheduler/logs'),
+      ]);
+      setSchedulerStatus(statusRes.data);
+      setSchedulerLogs((logsRes.data.execucoes || []).slice(0, 5));
+    } catch (error) {
+      console.error('Erro ao buscar status scheduler:', error);
+    }
+  };
+
+  const forcarSincronizacao = async () => {
+    setSyncLoading(true);
+    showMessage('Sincronizando tabelas FPAS/CNAE com eSocial... Aguarde.', 'info');
+    try {
+      const response = await axios.post('http://localhost:8001/api/esocial/fpas-cnae/atualizar', {}, {
+        headers: { Authorization: `Bearer ${token}` },
+        timeout: 120000, // 2 min timeout
+      });
+      const res = response.data?.resultado;
+      if (res) {
+        const cnaeInfo = res.cnae || {};
+        const fpasInfo = res.fpas || {};
+        const mudancas = [];
+        if (cnaeInfo.houve_mudanca) mudancas.push(`CNAE: +${cnaeInfo.novos || 0} novos, ${cnaeInfo.encerrados || 0} encerrados, ${cnaeInfo.rat_alterados || 0} RAT alterados`);
+        if (fpasInfo.houve_mudanca) mudancas.push(`FPAS: +${fpasInfo.novos || 0} novos, ${fpasInfo.encerrados || 0} encerrados, ${fpasInfo.aliq_alterados || 0} alíq. alteradas`);
+        
+        if (mudancas.length > 0) {
+          showMessage(`Sincronização concluída com alterações: ${mudancas.join(' | ')}`, 'success');
+          // Recarregar dados da tabela ativa
+          if (activeTab === 'cnae') buscarCnae();
+          else buscarFpas();
+        } else {
+          showMessage(`Sincronização concluída. Tabelas já estão atualizadas (CNAE: ${cnaeInfo.total_esocial || '?'} registros, FPAS: ${fpasInfo.total_esocial || '?'} registros).`, 'success');
+        }
+      } else {
+        showMessage('Sincronização concluída.', 'success');
+      }
+      buscarStatusScheduler();
+    } catch (error) {
+      showMessage(`Erro na sincronização: ${error.response?.data?.detail || error.message}`, 'error');
+    } finally {
+      setSyncLoading(false);
+    }
+  };
+
+  // Buscar status do scheduler ao montar
+  useEffect(() => {
+    buscarStatusScheduler();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Função para formatar CNAE Organizado no padrão 0000-0/00
   const formatCnaeOrg = (value) => {
@@ -310,6 +372,94 @@ const Tabelas = () => {
   return (
     <div className="settings-container">
       <h2 className="form-title">Tabelas de Referência</h2>
+
+      {/* Painel Scheduler FPAS/CNAE */}
+      <div className="card" style={{ marginBottom: '20px', padding: '15px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <span style={{ 
+              display: 'inline-block', width: '10px', height: '10px', borderRadius: '50%',
+              backgroundColor: schedulerStatus?.rodando ? '#4caf50' : '#ff9800'
+            }}></span>
+            <strong>Sincronização eSocial</strong>
+            <span style={{ fontSize: '0.85em', color: '#666' }}>
+              {schedulerStatus?.rodando 
+                ? `Ativo — Próxima verificação: ${schedulerStatus.proxima_execucao || 'N/A'}`
+                : 'Scheduler não iniciado'}
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <button
+              className="gradient-button"
+              onClick={() => setShowSchedulerPanel(!showSchedulerPanel)}
+              style={{ padding: '5px 12px', fontSize: '0.85em', backgroundColor: '#6c757d' }}
+            >
+              {showSchedulerPanel ? '▲ Fechar' : '▼ Detalhes'}
+            </button>
+            <button
+              className="gradient-button"
+              onClick={forcarSincronizacao}
+              disabled={syncLoading}
+              style={{ padding: '5px 12px', fontSize: '0.85em', backgroundColor: syncLoading ? '#999' : '#28a745' }}
+            >
+              {syncLoading ? '⏳ Sincronizando...' : '🔄 Sincronizar Agora'}
+            </button>
+          </div>
+        </div>
+
+        {showSchedulerPanel && (
+          <div style={{ marginTop: '15px', borderTop: '1px solid #eee', paddingTop: '15px' }}>
+            <p style={{ fontSize: '0.85em', color: '#555', marginBottom: '10px' }}>
+              Verifica automaticamente as Tabelas 4 (FPAS/Terceiros), 24 (Compatibilidade), 51 (Cód. Terceiro) e 56 (CNAE) 
+              no portal eSocial a cada {schedulerStatus?.intervalo || '30 dias'}.
+            </p>
+            {schedulerLogs.length > 0 ? (
+              <div style={{ fontSize: '0.85em' }}>
+                <strong>Últimas Execuções:</strong>
+                <table style={{ width: '100%', marginTop: '8px', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid #ddd', textAlign: 'left' }}>
+                      <th style={{ padding: '4px 8px' }}>Data</th>
+                      <th style={{ padding: '4px 8px' }}>Status</th>
+                      <th style={{ padding: '4px 8px' }}>CNAE</th>
+                      <th style={{ padding: '4px 8px' }}>FPAS</th>
+                      <th style={{ padding: '4px 8px' }}>Duração</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {schedulerLogs.map((log, i) => (
+                      <tr key={i} style={{ borderBottom: '1px solid #f0f0f0' }}>
+                        <td style={{ padding: '4px 8px' }}>{log.data_execucao}</td>
+                        <td style={{ padding: '4px 8px' }}>
+                          <span style={{ 
+                            color: log.status === 'sucesso' ? '#2e7d32' : '#c62828',
+                            fontWeight: 'bold'
+                          }}>
+                            {log.status === 'sucesso' ? '✅' : '❌'} {log.status}
+                          </span>
+                        </td>
+                        <td style={{ padding: '4px 8px' }}>
+                          {log.cnae?.houve_mudanca 
+                            ? `🔄 +${log.cnae.novos || 0} / -${log.cnae.encerrados || 0} / ~${log.cnae.rat_alterados || 0}`
+                            : (log.cnae?.status === 'ok' ? '✅ Sem alterações' : log.cnae?.status || '-')}
+                        </td>
+                        <td style={{ padding: '4px 8px' }}>
+                          {log.fpas?.houve_mudanca
+                            ? `🔄 +${log.fpas.novos || 0} / -${log.fpas.encerrados || 0} / ~${log.fpas.aliq_alterados || 0}`
+                            : (log.fpas?.status === 'ok' ? '✅ Sem alterações' : log.fpas?.status || '-')}
+                        </td>
+                        <td style={{ padding: '4px 8px' }}>{log.duracao_segundos ? `${log.duracao_segundos}s` : '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p style={{ fontSize: '0.85em', color: '#999' }}>Nenhuma execução registrada ainda.</p>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Tabs */}
       <div style={{ display: 'flex', gap: '10px', marginBottom: '20px' }}>

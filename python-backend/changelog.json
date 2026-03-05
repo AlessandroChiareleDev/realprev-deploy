@@ -1,0 +1,196 @@
+{
+  "version": "5.2.0",
+  "build_date": "2026-03-03",
+  "category_meta": {
+    "government":  { "icon": "🏛️", "label": "Governo/eSocial", "color": "#dc2626" },
+    "xml":         { "icon": "📄", "label": "XML/Layout",       "color": "#2563eb" },
+    "feature":     { "icon": "✨", "label": "Funcionalidade",   "color": "#7c3aed" },
+    "bugfix":      { "icon": "🔧", "label": "Correção",         "color": "#ea580c" },
+    "security":    { "icon": "🔒", "label": "Segurança",        "color": "#059669" },
+    "performance": { "icon": "⚡", "label": "Performance",      "color": "#d97706" },
+    "rules":       { "icon": "📋", "label": "Regras",           "color": "#0891b2" }
+  },
+  "changelog": [
+    {
+      "version": "5.2.0",
+      "date": "2026-03-03",
+      "type": "minor",
+      "title": "Scheduler FPAS/CNAE + Dashboard Monitoramento",
+      "entries": [
+        {
+          "category": "government",
+          "title": "Scheduler automático FPAS/CNAE",
+          "description": "Sincronização mensal automática das Tabelas 4, 24, 51 e 56 do eSocial. Detecta novos códigos, encerrados e alíquotas alteradas para FPAS e CNAE."
+        },
+        {
+          "category": "feature",
+          "title": "Self-healing FPAS",
+          "description": "Reparo automático de registros FPAS sem tipo_contribuicao/cod_receita. Herança inteligente de registros existentes com mesmo código FPAS."
+        },
+        {
+          "category": "feature",
+          "title": "Dashboard de Monitoramento",
+          "description": "Endpoints /health e /monitor/stats com métricas reais: CPU, memória, disco, requests/min. MetricsMiddleware para contagem por endpoint."
+        },
+        {
+          "category": "feature",
+          "title": "Painel de Sincronização FPAS/CNAE",
+          "description": "Interface visual na página Tabelas com status do scheduler, botão de sincronização manual e histórico de execuções."
+        },
+        {
+          "category": "bugfix",
+          "title": "Limpeza de registros FPAS estruturais",
+          "description": "Removidos registros cod_terc=0000 (linhas-mãe da Tabela 4 sempre com alíquota zero). Eliminados 9 registros que poluíam a visualização."
+        },
+        {
+          "category": "feature",
+          "title": "Versionamento Automático via API",
+          "description": "Changelog agora é servido pelo backend (changelog.json → GET /api/version). Frontend busca automaticamente via VersionContext com cache de 5 minutos. Não é mais necessário editar version.js manualmente."
+        }
+      ]
+    },
+    {
+      "version": "5.1.0",
+      "date": "2026-03-03",
+      "type": "minor",
+      "title": "Sistema de Versionamento + Labels do Wizard",
+      "entries": [
+        {
+          "category": "feature",
+          "title": "Painel \"Novidades\" (WhatsNew)",
+          "description": "Badge de versão na sidebar com painel lateral glassmorphism. Auto-exibição na primeira visita, cache 90 dias, filtros por categoria."
+        },
+        {
+          "category": "feature",
+          "title": "Versionamento SemVer",
+          "description": "Sistema de versionamento semântico com changelog estruturado. Major para mudanças do governo, Minor para features, Patch para correções."
+        },
+        {
+          "category": "bugfix",
+          "title": "Remoção de nomes técnicos do Wizard",
+          "description": "Labels do wizard S-2500 agora usam descrições amigáveis em vez de nomes de campos técnicos do XSD (ex: \"tpContr\" → \"Tipo de Contrato\")."
+        }
+      ]
+    },
+    {
+      "version": "5.0.0",
+      "date": "2026-03-03",
+      "type": "major",
+      "title": "Persistência Completa S-2500 + Melhorias Estruturais",
+      "entries": [
+        {
+          "category": "xml",
+          "title": "Geração XML completa para Remunerações",
+          "description": "Nova tabela s2500_remuneracao para persistência de remunerações (anoMesRef, indApworkeracao, vlrRemuSC). Geração XML com elemento <remuneracao> completo."
+        },
+        {
+          "category": "bugfix",
+          "title": "Correção de 9 gaps de persistência no Wizard S-2500",
+          "description": "Corrigidos campos: observacoes, sucessaoVinc, mudCategAtiv, unicContr, infoTerm, mtvDesligTSV, ideResp (dtAdmRespDir/matRespDir), infoInterm. 15 novas colunas adicionadas."
+        },
+        {
+          "category": "xml",
+          "title": "Elementos XML adicionais no S-2500",
+          "description": "Geração de <observacoes>, <sucessaoVinc>, <mudCategAtiv>, <unicContr>, <infoTerm>, <infoInterm> no XML S-2500."
+        },
+        {
+          "category": "feature",
+          "title": "Bloqueio de regeneração XML (409 Conflict)",
+          "description": "Sistema impede regeneração desnecessária quando XML válido já existe e dados não foram alterados. Retorno HTTP 409 para S-2500 e S-2501."
+        },
+        {
+          "category": "bugfix",
+          "title": "Formatação de datas no padrão brasileiro",
+          "description": "Correção de exibição de datas para DD/MM/AAAA nos Steps 5 e 7 do Wizard S-2500."
+        },
+        {
+          "category": "feature",
+          "title": "Resolução de nomes de trabalhadores",
+          "description": "Endpoint /api/workers agora resolve nomes via s2500_ide_trab.nmTrab como fallback quando S-2200 não disponível."
+        }
+      ]
+    },
+    {
+      "version": "4.2.0",
+      "date": "2026-02-20",
+      "type": "minor",
+      "title": "Auto-Retificação e Validações S-2500",
+      "entries": [
+        {
+          "category": "rules",
+          "title": "Validação compIni vs dtAdm (erro 1762)",
+          "description": "Implementada validação automática que garante competência inicial >= data de admissão conforme regra eSocial."
+        },
+        {
+          "category": "feature",
+          "title": "Auto-Retificação S-2500",
+          "description": "Sistema detecta automaticamente quando evento S-2500 precisa ser retificado e ajusta indRetif para \"2 - Retificação\"."
+        }
+      ]
+    },
+    {
+      "version": "4.1.0",
+      "date": "2026-02-15",
+      "type": "minor",
+      "title": "Monitoramento e Relatórios",
+      "entries": [
+        {
+          "category": "feature",
+          "title": "Sistema de Monitoramento",
+          "description": "Dashboard de monitoramento com métricas em tempo real do sistema, status de eventos e alertas."
+        },
+        {
+          "category": "feature",
+          "title": "Relatórios de Correção Monetária",
+          "description": "Geração de relatórios com cálculos de correção monetária aplicados a tributos trabalhistas."
+        }
+      ]
+    },
+    {
+      "version": "4.0.0",
+      "date": "2026-02-01",
+      "type": "major",
+      "title": "Wizard S-2500 Completo",
+      "entries": [
+        {
+          "category": "government",
+          "title": "Implementação completa do evento S-2500",
+          "description": "Wizard de 8 passos para Processo Trabalhista conforme layout eSocial v1.3. Inclui todos os grupos: ideEvento, ideEmpregador, ideTrab, infoProcTrab, ideResp, infoContr."
+        },
+        {
+          "category": "xml",
+          "title": "Geração XML S-2500 conforme XSD",
+          "description": "Motor de geração XML validado contra XSD oficial do eSocial para evento S-2500."
+        },
+        {
+          "category": "feature",
+          "title": "Gerenciamento de Certificado Digital",
+          "description": "Interface para upload, validação e gerenciamento de certificados digitais A1/A3 para assinatura de eventos."
+        }
+      ]
+    },
+    {
+      "version": "3.0.0",
+      "date": "2026-01-15",
+      "type": "major",
+      "title": "S-2501 + Integração SERPRO",
+      "entries": [
+        {
+          "category": "government",
+          "title": "Formulário S-2501 completo",
+          "description": "Implementação completa do evento S-2501 - Informações de Tributos Decorrentes de Processo Trabalhista."
+        },
+        {
+          "category": "feature",
+          "title": "Integração com WebService SERPRO",
+          "description": "Envio e consulta de eventos via WebService oficial do eSocial/SERPRO com suporte a certificado digital."
+        },
+        {
+          "category": "security",
+          "title": "Sistema de autenticação JWT",
+          "description": "Login com tokens JWT, controle de sessão e RBAC (Role-Based Access Control) com perfis admin, operador e consultor."
+        }
+      ]
+    }
+  ]
+}

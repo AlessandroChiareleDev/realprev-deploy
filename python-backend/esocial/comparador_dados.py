@@ -1,18 +1,467 @@
 """
-Comparador de dados para detecção de alterações em retificações S-2501
+Comparador de dados para detecção de alterações em retificações S-2501 e S-2500
 """
 from sqlalchemy.orm import Session
 import sys
 import os
+import hashlib
+import json
+import logging
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import models
 from decimal import Decimal
 from lxml import etree
 
 
+# ============================================================================
+# COMPARADOR S-2500 — Snapshot de tabelas normalizadas vs XML gerado
+# ============================================================================
+
+def _coletar_snapshot_s2500(draft_id: int, db: Session) -> dict:
+    """
+    Coleta um snapshot completo dos dados normalizados S-2500 para comparação.
+    Retorna um dict determinístico (sem campos voláteis como IDs, timestamps, evento_id).
+    """
+    ide_evento = db.query(models.S2500IdeEvento).filter(
+        models.S2500IdeEvento.draft_id == draft_id
+    ).first()
+    
+    ide_empregador = db.query(models.S2500IdeEmpregador).filter(
+        models.S2500IdeEmpregador.draft_id == draft_id
+    ).first()
+    
+    info_processo = db.query(models.S2500InfoProcesso).filter(
+        models.S2500InfoProcesso.draft_id == draft_id
+    ).first()
+    
+    ide_trab = db.query(models.S2500IdeTrab).filter(
+        models.S2500IdeTrab.draft_id == draft_id
+    ).first()
+    
+    contratos = db.query(models.S2500InfoContr).filter(
+        models.S2500InfoContr.draft_id == draft_id
+    ).order_by(models.S2500InfoContr.id).all()
+
+    snapshot = {
+        "ideEvento": {
+            "tpAmb": getattr(ide_evento, 'tpAmb', '') or '',
+            "procEmi": getattr(ide_evento, 'procEmi', '') or '',
+            "verProc": getattr(ide_evento, 'verProc', '') or '',
+        } if ide_evento else {},
+        "ideEmpregador": {
+            "tpInsc": getattr(ide_empregador, 'tpInsc', '') or '',
+            "nrInsc": getattr(ide_empregador, 'nrInsc', '') or '',
+            "ideResp_tpInsc": getattr(ide_empregador, 'ideResp_tpInsc', '') or '',
+            "ideResp_nrInsc": getattr(ide_empregador, 'ideResp_nrInsc', '') or '',
+        } if ide_empregador else {},
+        "infoProcesso": {
+            "origem": getattr(info_processo, 'origem', '') or '',
+            "nrProcTrab": getattr(info_processo, 'nrProcTrab', '') or '',
+            "obsProcTrab": getattr(info_processo, 'obsProcTrab', '') or '',
+            "dtSent": getattr(info_processo, 'dtSent', '') or '',
+            "ufVara": getattr(info_processo, 'ufVara', '') or '',
+            "codMunic": str(getattr(info_processo, 'codMunic', '') or ''),
+            "idVara": str(getattr(info_processo, 'idVara', '') or ''),
+            "dtCCP": getattr(info_processo, 'dtCCP', '') or '',
+            "tpCCP": getattr(info_processo, 'tpCCP', '') or '',
+            "cnpjCCP": getattr(info_processo, 'cnpjCCP', '') or '',
+        } if info_processo else {},
+        "ideTrab": {
+            "cpfTrab": getattr(ide_trab, 'cpfTrab', '') or '',
+            "nmTrab": getattr(ide_trab, 'nmTrab', '') or '',
+            "dtNascto": getattr(ide_trab, 'dtNascto', '') or '',
+        } if ide_trab else {},
+        "contratos": [],
+    }
+
+    for contr in contratos:
+        contr_data = {
+            "tpContr": contr.tpContr or '',
+            "indContr": contr.indContr or '',
+            "indUnic": contr.indUnic or '',
+            "dtAdmOrig": contr.dtAdmOrig or '',
+            "indReint": contr.indReint or '',
+            "indCateg": contr.indCateg or '',
+            "indNatAtiv": contr.indNatAtiv or '',
+            "indMotDeslig": contr.indMotDeslig or '',
+            "matricula": contr.matricula or '',
+            "codCateg": contr.codCateg or '',
+            "dtInicio": contr.dtInicio or '',
+            "codCBO": contr.codCBO or '',
+            "natAtividade": contr.natAtividade or '',
+            "tpRegTrab": contr.tpRegTrab or '',
+            "tpRegPrev": contr.tpRegPrev or '',
+            "dtAdm": contr.dtAdm or '',
+            "tmpParc": contr.tmpParc or '',
+            "dur_tpContr": contr.dur_tpContr or '',
+            "dur_dtTerm": contr.dur_dtTerm or '',
+            "dur_clauAssec": contr.dur_clauAssec or '',
+            "dur_objDet": contr.dur_objDet or '',
+            "dtDeslig": contr.dtDeslig or '',
+            "mtvDeslig": contr.mtvDeslig or '',
+            "dtProjFimAPI": contr.dtProjFimAPI or '',
+            "pensAlim": contr.pensAlim or '',
+            "percAliment": contr.percAliment or '',
+            "vrAlim": contr.vrAlim or '',
+        }
+
+        # Estabelecimento
+        estab = contr.ide_estab
+        if estab:
+            contr_data["ideEstab"] = {
+                "tpInsc": estab.tpInsc or '',
+                "nrInsc": estab.nrInsc or '',
+                "compIni": estab.compIni or '',
+                "compFim": estab.compFim or '',
+                "indReperc": estab.indReperc or '',
+                "indenSD": estab.indenSD or '',
+                "indenAbono": estab.indenAbono or '',
+                "abono": estab.abono or '',
+            }
+
+        # Períodos
+        periodos = db.query(models.S2500IdePeriodo).filter(
+            models.S2500IdePeriodo.info_contr_id == contr.id
+        ).order_by(models.S2500IdePeriodo.perRef).all()
+
+        contr_data["periodos"] = []
+        for per in periodos:
+            contr_data["periodos"].append({
+                "perRef": per.perRef or '',
+                "vrBcCpMensal": per.vrBcCpMensal or '',
+                "vrInss": per.vrInss or '',
+                "vrBcCp13": per.vrBcCp13 or '',
+                "vrInss13": per.vrInss13 or '',
+                "infoAgNocivo": per.infoAgNocivo or '',
+                "vrBcFGTSProcTrab": per.vrBcFGTSProcTrab or '',
+                "vrBcFGTSSefip": per.vrBcFGTSSefip or '',
+                "vrBcFGTSDecAnt": per.vrBcFGTSDecAnt or '',
+                "vrBcCPrev": per.vrBcCPrev or '',
+            })
+
+        snapshot["contratos"].append(contr_data)
+
+    return snapshot
+
+
+def _hash_snapshot(snapshot: dict) -> str:
+    """Gera um hash SHA-256 determinístico de um snapshot."""
+    canonical = json.dumps(snapshot, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(canonical.encode('utf-8')).hexdigest()
+
+
+def comparar_dados_s2500(draft_id: int, db: Session, xml_gerado_existente: str = None) -> dict:
+    """
+    Compara dados atuais das tabelas normalizadas S-2500 com o XML já gerado.
+    
+    Estratégia: gera um snapshot dos dados atuais e compara com o snapshot
+    derivado do XML existente (ou do hash armazenado).
+    
+    Se o XML já existe e os dados não mudaram ⇒ bloqueia regeneração.
+    Se o XML não existe ⇒ permite geração (primeiro XML).
+    Se os dados mudaram ⇒ permite regeneração.
+    
+    Args:
+        draft_id: ID do draft S-2500
+        db: Sessão SQLAlchemy
+        xml_gerado_existente: Conteúdo do XML gerado anteriormente
+    
+    Returns:
+        dict: {tem_alteracoes, diferencas, resumo, detalhes}
+    """
+    # 1. Primeiro XML? → Permitir
+    if not xml_gerado_existente:
+        return {
+            'tem_alteracoes': True,
+            'diferencas': ['Primeiro XML - nenhum XML anterior gerado'],
+            'resumo': 'Primeiro XML (nenhum anterior para comparar)',
+            'detalhes': {}
+        }
+
+    # 2. Coletar snapshot atual das tabelas
+    snapshot_atual = _coletar_snapshot_s2500(draft_id, db)
+    hash_atual = _hash_snapshot(snapshot_atual)
+
+    # 3. Extrair snapshot do XML existente (re-parsear a árvore)
+    try:
+        snapshot_xml = _extrair_snapshot_do_xml_s2500(xml_gerado_existente)
+        hash_xml = _hash_snapshot(snapshot_xml)
+    except Exception as e:
+        logging.warning(f"Erro ao extrair snapshot do XML S-2500: {e}")
+        # Na dúvida, permitir regeneração
+        return {
+            'tem_alteracoes': True,
+            'diferencas': [f'Não foi possível comparar com XML anterior: {e}'],
+            'resumo': 'XML anterior incompatível — regeneração permitida',
+            'detalhes': {}
+        }
+
+    # 4. Comparar hashes
+    if hash_atual == hash_xml:
+        return {
+            'tem_alteracoes': False,
+            'diferencas': [],
+            'resumo': 'Nenhuma alteração detectada nos dados desde o último XML gerado.',
+            'detalhes': {
+                'hash_atual': hash_atual[:12],
+                'hash_anterior': hash_xml[:12],
+            }
+        }
+
+    # 5. Detalhar diferenças campo a campo
+    diferencas = _detalhar_diferencas_s2500(snapshot_xml, snapshot_atual)
+
+    return {
+        'tem_alteracoes': True,
+        'diferencas': diferencas,
+        'resumo': f'{len(diferencas)} alteração(ões) detectada(s) nos dados.',
+        'detalhes': {
+            'hash_atual': hash_atual[:12],
+            'hash_anterior': hash_xml[:12],
+            'total_diferencas': len(diferencas),
+        }
+    }
+
+
+def _extrair_snapshot_do_xml_s2500(xml_content: str) -> dict:
+    """
+    Extrai um snapshot comparável a partir do XML S-2500 gerado anteriormente.
+    Mapeia os elementos XML de volta para a mesma estrutura dict do snapshot de tabelas.
+    """
+    root = etree.fromstring(xml_content.encode('utf-8') if isinstance(xml_content, str) else xml_content)
+    ns = {'e': 'http://www.esocial.gov.br/schema/evt/evtProcTrab/v_S_01_03_00'}
+
+    def txt(parent, tag):
+        el = parent.find(f'e:{tag}', ns)
+        return (el.text or '') if el is not None else ''
+
+    evt = root.find('e:evtProcTrab', ns)
+    if evt is None:
+        raise ValueError("Elemento evtProcTrab não encontrado no XML")
+
+    ide_evt = evt.find('e:ideEvento', ns)
+    ide_emp = evt.find('e:ideEmpregador', ns)
+    info_proc = evt.find('e:infoProcesso', ns)
+    ide_trab = evt.find('e:ideTrab', ns)
+
+    snapshot = {
+        "ideEvento": {},
+        "ideEmpregador": {},
+        "infoProcesso": {},
+        "ideTrab": {},
+        "contratos": [],
+    }
+
+    if ide_evt is not None:
+        snapshot["ideEvento"] = {
+            "tpAmb": txt(ide_evt, 'tpAmb'),
+            "procEmi": txt(ide_evt, 'procEmi'),
+            "verProc": txt(ide_evt, 'verProc'),
+        }
+
+    if ide_emp is not None:
+        ide_resp = ide_emp.find('e:ideResp', ns)
+        snapshot["ideEmpregador"] = {
+            "tpInsc": txt(ide_emp, 'tpInsc'),
+            "nrInsc": txt(ide_emp, 'nrInsc'),
+            "ideResp_tpInsc": txt(ide_resp, 'tpInsc') if ide_resp is not None else '',
+            "ideResp_nrInsc": txt(ide_resp, 'nrInsc') if ide_resp is not None else '',
+        }
+
+    if info_proc is not None:
+        dados_compl = info_proc.find('e:dadosCompl', ns)
+        info_proc_jud = dados_compl.find('e:infoProcJud', ns) if dados_compl is not None else None
+        info_ccp = dados_compl.find('e:infoCCP', ns) if dados_compl is not None else None
+
+        snapshot["infoProcesso"] = {
+            "origem": txt(info_proc, 'origem'),
+            "nrProcTrab": txt(info_proc, 'nrProcTrab'),
+            "obsProcTrab": txt(info_proc, 'obsProcTrab'),
+            "dtSent": txt(info_proc_jud, 'dtSent') if info_proc_jud is not None else '',
+            "ufVara": txt(info_proc_jud, 'ufVara') if info_proc_jud is not None else '',
+            "codMunic": txt(info_proc_jud, 'codMunic') if info_proc_jud is not None else '',
+            "idVara": txt(info_proc_jud, 'idVara') if info_proc_jud is not None else '',
+            "dtCCP": txt(info_ccp, 'dtCCP') if info_ccp is not None else '',
+            "tpCCP": txt(info_ccp, 'tpCCP') if info_ccp is not None else '',
+            "cnpjCCP": txt(info_ccp, 'cnpjCCP') if info_ccp is not None else '',
+        }
+
+    if ide_trab is not None:
+        snapshot["ideTrab"] = {
+            "cpfTrab": txt(ide_trab, 'cpfTrab'),
+            "nmTrab": txt(ide_trab, 'nmTrab'),
+            "dtNascto": txt(ide_trab, 'dtNascto'),
+        }
+
+        for info_contr in ide_trab.findall('e:infoContr', ns):
+            contr_data = {
+                "tpContr": txt(info_contr, 'tpContr'),
+                "indContr": txt(info_contr, 'indContr'),
+                "indUnic": txt(info_contr, 'indUnic'),
+                "dtAdmOrig": txt(info_contr, 'dtAdmOrig'),
+                "indReint": txt(info_contr, 'indReint'),
+                "indCateg": txt(info_contr, 'indCateg'),
+                "indNatAtiv": txt(info_contr, 'indNatAtiv'),
+                "indMotDeslig": txt(info_contr, 'indMotDeslig'),
+                "matricula": txt(info_contr, 'matricula'),
+                "codCateg": txt(info_contr, 'codCateg'),
+                "dtInicio": txt(info_contr, 'dtInicio'),
+                "codCBO": '',
+                "natAtividade": '',
+                "tpRegTrab": '',
+                "tpRegPrev": '',
+                "dtAdm": '',
+                "tmpParc": '',
+                "dur_tpContr": '',
+                "dur_dtTerm": '',
+                "dur_clauAssec": '',
+                "dur_objDet": '',
+                "dtDeslig": '',
+                "mtvDeslig": '',
+                "dtProjFimAPI": '',
+                "pensAlim": '',
+                "percAliment": '',
+                "vrAlim": '',
+            }
+
+            # infoCompl
+            info_compl = info_contr.find('e:infoCompl', ns)
+            if info_compl is not None:
+                contr_data["codCBO"] = txt(info_compl, 'codCBO')
+                contr_data["natAtividade"] = txt(info_compl, 'natAtividade')
+                info_vinc = info_compl.find('e:infoVinc', ns)
+                if info_vinc is not None:
+                    contr_data["tpRegTrab"] = txt(info_vinc, 'tpRegTrab')
+                    contr_data["tpRegPrev"] = txt(info_vinc, 'tpRegPrev')
+                    contr_data["dtAdm"] = txt(info_vinc, 'dtAdm')
+                    contr_data["tmpParc"] = txt(info_vinc, 'tmpParc')
+                    duracao = info_vinc.find('e:duracao', ns)
+                    if duracao is not None:
+                        contr_data["dur_tpContr"] = txt(duracao, 'tpContr')
+                        contr_data["dur_dtTerm"] = txt(duracao, 'dtTerm')
+                        contr_data["dur_clauAssec"] = txt(duracao, 'clauAssec')
+                        contr_data["dur_objDet"] = txt(duracao, 'objDet')
+                    info_deslig = info_vinc.find('e:infoDeslig', ns)
+                    if info_deslig is not None:
+                        contr_data["dtDeslig"] = txt(info_deslig, 'dtDeslig')
+                        contr_data["mtvDeslig"] = txt(info_deslig, 'mtvDeslig')
+                        contr_data["dtProjFimAPI"] = txt(info_deslig, 'dtProjFimAPI')
+                        contr_data["pensAlim"] = txt(info_deslig, 'pensAlim')
+                        contr_data["percAliment"] = txt(info_deslig, 'percAliment')
+                        contr_data["vrAlim"] = txt(info_deslig, 'vrAlim')
+
+            # ideEstab / infoVlr
+            ide_estab = info_contr.find('e:ideEstab', ns)
+            if ide_estab is not None:
+                info_vlr = ide_estab.find('e:infoVlr', ns)
+                contr_data["ideEstab"] = {
+                    "tpInsc": txt(ide_estab, 'tpInsc'),
+                    "nrInsc": txt(ide_estab, 'nrInsc'),
+                    "compIni": txt(info_vlr, 'compIni') if info_vlr is not None else '',
+                    "compFim": txt(info_vlr, 'compFim') if info_vlr is not None else '',
+                    "indReperc": txt(info_vlr, 'indReperc') if info_vlr is not None else '',
+                    "indenSD": txt(info_vlr, 'indenSD') if info_vlr is not None else '',
+                    "indenAbono": txt(info_vlr, 'indenAbono') if info_vlr is not None else '',
+                    "abono": '',  # JSON — não é fácil comparar via XML, aceitar como está
+                }
+
+                # Períodos
+                contr_data["periodos"] = []
+                if info_vlr is not None:
+                    for ide_per in info_vlr.findall('e:idePeriodo', ns):
+                        per_data = {
+                            "perRef": txt(ide_per, 'perRef'),
+                            "vrBcCpMensal": '',
+                            "vrInss": '',
+                            "vrBcCp13": '',
+                            "vrInss13": '',
+                            "infoAgNocivo": '',
+                            "vrBcFGTSProcTrab": '',
+                            "vrBcFGTSSefip": '',
+                            "vrBcFGTSDecAnt": '',
+                            "vrBcCPrev": '',
+                        }
+                        bc = ide_per.find('e:baseCalculo', ns)
+                        if bc is not None:
+                            per_data["vrBcCpMensal"] = txt(bc, 'vrBcCpMensal')
+                            per_data["vrBcCp13"] = txt(bc, 'vrBcCp13')
+                            ag = bc.find('e:infoAgNocivo', ns)
+                            if ag is not None:
+                                per_data["infoAgNocivo"] = txt(ag, 'grauExp')
+                            mud = bc.find('e:baseMudCateg', ns)
+                            if mud is not None:
+                                per_data["vrBcCPrev"] = txt(mud, 'vrBcCPrev')
+                        fgts = ide_per.find('e:infoFGTS', ns)
+                        if fgts is not None:
+                            per_data["vrBcFGTSProcTrab"] = txt(fgts, 'vrBcFGTSProcTrab')
+                            per_data["vrBcFGTSSefip"] = txt(fgts, 'vrBcFGTSSefip')
+                            per_data["vrBcFGTSDecAnt"] = txt(fgts, 'vrBcFGTSDecAnt')
+                        contr_data["periodos"].append(per_data)
+
+            snapshot["contratos"].append(contr_data)
+
+    return snapshot
+
+
+def _detalhar_diferencas_s2500(snap_anterior: dict, snap_atual: dict) -> list:
+    """Detecta diferenças campo a campo entre dois snapshots S-2500."""
+    diferencas = []
+
+    # Comparar seções flat
+    for secao in ["ideEvento", "ideEmpregador", "infoProcesso", "ideTrab"]:
+        ant = snap_anterior.get(secao, {})
+        atu = snap_atual.get(secao, {})
+        all_keys = set(ant.keys()) | set(atu.keys())
+        for k in sorted(all_keys):
+            v_ant = ant.get(k, '')
+            v_atu = atu.get(k, '')
+            if v_ant != v_atu:
+                diferencas.append(f"{secao}.{k}: '{v_ant}' → '{v_atu}'")
+
+    # Comparar contratos
+    contrs_ant = snap_anterior.get("contratos", [])
+    contrs_atu = snap_atual.get("contratos", [])
+
+    if len(contrs_ant) != len(contrs_atu):
+        diferencas.append(f"Número de contratos: {len(contrs_ant)} → {len(contrs_atu)}")
+
+    for i, (ca, cu) in enumerate(zip(contrs_ant, contrs_atu)):
+        prefix = f"contrato[{i}]"
+        # Campos diretos
+        for k in sorted(set(ca.keys()) | set(cu.keys())):
+            if k in ("ideEstab", "periodos"):
+                continue
+            if ca.get(k, '') != cu.get(k, ''):
+                diferencas.append(f"{prefix}.{k}: '{ca.get(k, '')}' → '{cu.get(k, '')}'")
+
+        # ideEstab
+        ea = ca.get("ideEstab", {})
+        eu = cu.get("ideEstab", {})
+        for k in sorted(set(ea.keys()) | set(eu.keys())):
+            if ea.get(k, '') != eu.get(k, ''):
+                diferencas.append(f"{prefix}.ideEstab.{k}: '{ea.get(k, '')}' → '{eu.get(k, '')}'")
+
+        # Períodos
+        pa = ca.get("periodos", [])
+        pu = cu.get("periodos", [])
+        if len(pa) != len(pu):
+            diferencas.append(f"{prefix}.periodos: {len(pa)} → {len(pu)} períodos")
+        for j, (pp_a, pp_u) in enumerate(zip(pa, pu)):
+            for k in sorted(set(pp_a.keys()) | set(pp_u.keys())):
+                if pp_a.get(k, '') != pp_u.get(k, ''):
+                    diferencas.append(f"{prefix}.periodo[{j}].{k}: '{pp_a.get(k, '')}' → '{pp_u.get(k, '')}'")
+
+    return diferencas
+
+
 def comparar_dados_s2501(cpf_trab: str, processo: str, db: Session, xml_anterior_path: str = None) -> dict:
     """
-    Compara dados atuais do banco com o último envio bem-sucedido
+    Compara dados atuais do banco com o último XML gerado (independente de envio).
+    
+    Regra:
+    - Se NÃO existe XML anterior → permite geração (primeiro XML)
+    - Se existe XML anterior E dados NÃO mudaram → BLOQUEIA regeneração
+    - Se existe XML anterior E dados mudaram → permite regeneração
     
     Args:
         cpf_trab: CPF do trabalhador
@@ -30,18 +479,25 @@ def comparar_dados_s2501(cpf_trab: str, processo: str, db: Session, xml_anterior
         }
     """
     
-    # Buscar último envio com sucesso
+    # Buscar último envio com sucesso (para info de datas)
     ultimo_envio = db.query(models.ReposWebService).filter(
         models.ReposWebService.cpfTrab == cpf_trab,
         models.ReposWebService.processo == processo,
         models.ReposWebService.status == 'S'
     ).order_by(models.ReposWebService.dtenvio.desc()).first()
     
-    if not ultimo_envio:
+    # Buscar último XML gerado (qualquer status)
+    ultimo_xml_qualquer = db.query(models.ReposWebService).filter(
+        models.ReposWebService.cpfTrab == cpf_trab,
+        models.ReposWebService.processo == processo
+    ).order_by(models.ReposWebService.dtenvio.desc()).first()
+    
+    # Se não existe NENHUM XML anterior → primeiro XML, permitir
+    if not ultimo_xml_qualquer and not xml_anterior_path:
         return {
             'tem_alteracoes': True,
-            'diferencas': ['Primeiro envio - não há dados anteriores'],
-            'resumo': 'Primeiro envio (não há dados anteriores para comparar)',
+            'diferencas': ['Primeiro XML - não há dados anteriores'],
+            'resumo': 'Primeiro XML (não há dados anteriores para comparar)',
             'detalhes': {
                 'periodos_count': 0,
                 'irrf_count': 0,
@@ -79,7 +535,7 @@ def comparar_dados_s2501(cpf_trab: str, processo: str, db: Session, xml_anterior
             'detalhes': {
                 'periodos_count': periodos_atuais,
                 'irrf_count': irrf_atuais,
-                'ultimo_envio': ultimo_envio.dtenvio.strftime('%d/%m/%Y %H:%M') if ultimo_envio.dtenvio else 'N/A'
+                'ultimo_envio': ultimo_envio.dtenvio.strftime('%d/%m/%Y %H:%M') if ultimo_envio and ultimo_envio.dtenvio else 'N/A'
             }
         }
     
@@ -210,7 +666,7 @@ def comparar_dados_s2501(cpf_trab: str, processo: str, db: Session, xml_anterior
         'detalhes': {
             'periodos_count': len(contrib_atuais),
             'irrf_count': len(irrf_atuais),
-            'ultimo_envio': ultimo_envio.dtenvio.strftime('%d/%m/%Y %H:%M') if ultimo_envio.dtenvio else 'N/A',
+            'ultimo_envio': ultimo_envio.dtenvio.strftime('%d/%m/%Y %H:%M') if ultimo_envio and ultimo_envio.dtenvio else 'N/A',
             'total_diferencas': len(diferencas)
         }
     }

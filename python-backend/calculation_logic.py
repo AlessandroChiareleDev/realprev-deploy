@@ -207,12 +207,14 @@ def calculate_preview(data: 'schemas.S2501Create', params: 'schemas.CalculationP
 
         logging.info(f"")
         logging.info(f"🔍 BUSCA DE CONTRIBUIÇÕES FPAS:")
-        logging.info(f"   Critérios empregador: codfpas={cod_fpas}, coop={coop}, ccp={ccp}, agro={agro}")
+        logging.info(f"   Critérios empregador: codfpas={cod_fpas}, cod_terc={cnae_data.cod_terc}, coop={coop}, ccp={ccp}, agro={agro}")
         
-        # Buscar contribuições FPAS apenas por codfpas e coop
-        # Os campos ccp e agro na tabela FPAS indicam características da CONTRIBUIÇÃO, não do empregador
+        # Buscar contribuições FPAS por codfpas, cod_terc (do CNAE) e coop
+        # O filtro por cod_terc é essencial para evitar que registros individuais de terceiros
+        # (com percentuais menores, ex: 2.5%) sobrescrevam a contribuição patronal correta (ex: 20%)
         fpas_contribuicoes = db.query(models.Fpas).filter(
             models.Fpas.codfpas == cod_fpas,
+            models.Fpas.cod_terc == cnae_data.cod_terc,
             models.Fpas.coop == coop
         ).all()
         
@@ -800,12 +802,14 @@ def calculate_and_store(cpf: str, db: Session, has_installment: bool = False, in
             logging.info(f"  [SUB-STEP] >> Percentual final para {year}: {gilrat_percentual_final}")
         
         logging.info("[CALC-STEP] Buscando contribuições FPAS...")
-        logging.info(f"[CALC-STEP] >> Critérios empregador: codfpas={cod_fpas}, coop={coop}, ccp={ccp}, agro={agro}")
+        logging.info(f"[CALC-STEP] >> Critérios empregador: codfpas={cod_fpas}, cod_terc={cnae_data.cod_terc}, coop={coop}, ccp={ccp}, agro={agro}")
         
-        # Buscar contribuições FPAS apenas por codfpas e coop
-        # Os campos ccp e agro na tabela FPAS indicam características da CONTRIBUIÇÃO, não do empregador
+        # Buscar contribuições FPAS por codfpas, cod_terc (do CNAE) e coop
+        # O filtro por cod_terc é essencial para evitar que registros individuais de terceiros
+        # (com percentuais menores, ex: 2.5%) sobrescrevam a contribuição patronal correta (ex: 20%)
         fpas_contribuicoes = db.query(models.Fpas).filter(
             models.Fpas.codfpas == cod_fpas,
+            models.Fpas.cod_terc == cnae_data.cod_terc,
             models.Fpas.coop == coop
         ).all()
         if not fpas_contribuicoes:

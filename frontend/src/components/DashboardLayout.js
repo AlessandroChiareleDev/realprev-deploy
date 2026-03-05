@@ -3,6 +3,8 @@ import { useNavigate, useLocation, Link } from 'react-router-dom';
 import './DashboardLayout.css';
 import { decodeJwtRole, getRbacPolicy } from '../utils/rbac';
 import Logo from './Logo';
+import WhatsNew from './WhatsNew';
+import { useVersion } from '../contexts/VersionContext';
 
 // Modern SVG Icons
 const Icons = {
@@ -155,9 +157,11 @@ const Icons = {
 const DashboardLayout = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);  // Inicia com sidebar fechada para tela expandida no F5
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const [userInfo, setUserInfo] = useState({ username: null, role: null });
+  const { appVersion: APP_VERSION, hasUnseenUpdates } = useVersion();
 
   const handleLogout = () => {
     localStorage.removeItem('access_token');
@@ -356,6 +360,23 @@ const DashboardLayout = ({ children }) => {
         </nav>
 
         <div className="sidebar-footer">
+          <div className="version-badge-wrapper">
+            <div 
+              className="version-badge-container" 
+              title={`Versão ${APP_VERSION} - Clique para ver novidades`}
+              onClick={() => setWhatsNewOpen(!whatsNewOpen)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setWhatsNewOpen(!whatsNewOpen); }}
+            >
+              <div className="version-badge">
+                <span className="version-badge-tag">v{APP_VERSION}</span>
+                <span className="version-badge-label">eSocial</span>
+                {hasUnseenUpdates() && <span className="version-badge-dot" />}
+              </div>
+            </div>
+            <WhatsNew open={whatsNewOpen} onOpenChange={setWhatsNewOpen} />
+          </div>
           <div className="user-profile">
             <div className="user-avatar">
               {Icons.user}

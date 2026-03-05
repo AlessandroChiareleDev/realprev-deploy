@@ -554,7 +554,7 @@ export default function Step5ContractInfo() {
   // Verificações condicionais
   const showInfoCompl = useMemo(() => data.indContr === 'N', [data.indContr]);
   const showMatricula = useMemo(() => requiresMatricula(data.tpContr, data.indContr), [data.tpContr, data.indContr]);
-  const showDesligamento = useMemo(() => data.indMotDeslig === 'S', [data.indMotDeslig]);
+  const showDesligamento = useMemo(() => data.indMotDeslig === 'S' || ['3', '4', '7'].includes(data.tpContr), [data.indMotDeslig, data.tpContr]);
   const showUnicContr = useMemo(() => requiresUnicContr(data.tpContr), [data.tpContr]);
   const showMudCategAtiv = useMemo(() => requiresMudCategAtiv(data.indCateg, data.indNatAtiv), [data.indCateg, data.indNatAtiv]);
   const showTSVE = useMemo(() => isTSVE(data.codCateg), [data.codCateg]);
@@ -904,7 +904,8 @@ export default function Step5ContractInfo() {
 
         <div style={{ ...styles.grid, marginTop: '20px' }}>
           {/* dtInicio - Obrigatório e EXCLUSIVO se: (tpContr=6 E indContr=N) OU matrícula não preenchida */}
-          {((data.tpContr === '6' && data.indContr === 'N') || !data.matricula) && (
+          {/* Ocultar para tpContr=7 (vínculo anterior ao eSocial) */}
+          {data.tpContr !== '7' && ((data.tpContr === '6' && data.indContr === 'N') || !data.matricula) && (
           <div style={styles.formGroup}>
             <label style={styles.label}>
               Data de Início TSVE {(data.tpContr === '6' && data.indContr === 'N') && <span style={styles.required}>*</span>}
@@ -1004,7 +1005,7 @@ export default function Step5ContractInfo() {
       {showUnicContr && (
         <div style={styles.section}>
           <h3 style={styles.sectionTitle}>
-            🔗 Unicidade Contratual <span style={styles.required}>*</span>
+            🔗 Unicidade Contratual (unicContr) <span style={styles.required}>*</span>
           </h3>
           
           <div style={styles.warningBox}>
@@ -1070,7 +1071,7 @@ export default function Step5ContractInfo() {
       {showMudCategAtiv && (
         <div style={styles.section}>
           <h3 style={styles.sectionTitle}>
-            📋 Mudança de Categoria/Atividade <span style={styles.required}>*</span>
+            📋 Mudança de Categoria/Atividade (mudCategAtiv) <span style={styles.required}>*</span>
           </h3>
           
           <div style={styles.infoBox}>
@@ -1344,7 +1345,7 @@ export default function Step5ContractInfo() {
                 <tbody>
                   {remuneracoes.map((rem) => (
                     <tr key={rem.id}>
-                      <td style={styles.td}>{rem.dtRemun}</td>
+                      <td style={styles.td}>{rem.dtRemun ? rem.dtRemun.split('-').reverse().join('/') : '-'}</td>
                       <td style={styles.td}>R$ {rem.vrSalFx || '0.00'}</td>
                       <td style={styles.td}>
                         {UND_SAL_FIXO_OPTIONS.find(o => o.value === rem.undSalFixo)?.label || rem.undSalFixo}
@@ -1499,7 +1500,7 @@ export default function Step5ContractInfo() {
       {showInfoCompl && (
         <div style={styles.section}>
           <h3 style={styles.sectionTitle}>
-            📝 Observações do Vínculo
+            📝 Observações do Vínculo (observacoes)
             <span style={{ fontSize: '12px', fontWeight: 'normal', color: '#666', marginLeft: '10px' }}>
               (Opcional - até 99)
             </span>
@@ -1567,7 +1568,7 @@ export default function Step5ContractInfo() {
       {showInfoCompl && (
         <div style={styles.section}>
           <h3 style={styles.sectionTitle}>
-            🔄 Sucessão de Vínculos
+            🔄 Sucessão de Vínculos (sucessaoVinc)
             <span style={{ fontSize: '12px', fontWeight: 'normal', color: '#666', marginLeft: '10px' }}>
               (Opcional)
             </span>
@@ -1674,7 +1675,7 @@ export default function Step5ContractInfo() {
       {data.tpContr === '6' && showInfoCompl && (
         <div style={styles.section}>
           <h3 style={styles.sectionTitle}>
-            📋 Término do TSVE
+            📋 Término do TSVE (infoTerm)
             <span style={{ fontSize: '12px', fontWeight: 'normal', color: '#666', marginLeft: '10px' }}>
               (Opcional - para encerramento de Trabalhador Sem Vínculo)
             </span>
@@ -1744,7 +1745,7 @@ export default function Step5ContractInfo() {
               Contrato Intermitente Selecionado
             </p>
             <p style={{ fontSize: '13px', color: '#555', margin: '4px 0 0 0' }}>
-              Você precisará informar os dias trabalhados no Step 6 - Bases/Tributos.
+              Você precisará informar os dias trabalhados (infoInterm) no Step 6 - Bases/Tributos.
             </p>
           </div>
         </div>

@@ -353,18 +353,22 @@ export function getOptionLabel(options, value) {
 /**
  * Verifica se tipo de contrato requer matricula (OBRIGATÓRIO quando indContr=S e tpContr != 5,6)
  * XSD: matricula O se indContr=S e tpContr diferente de 5 e 6
+ * Exceção: tpContr=7 (vínculo anterior ao eSocial) sempre exige matrícula
  */
 export function requiresMatricula(tpContr, indContr = 'S') {
+  // tpContr=7: vínculo anterior ao eSocial, matrícula sempre obrigatória
+  if (tpContr === '7') return true;
   if (indContr !== 'S') return false;
   return !['5', '6'].includes(tpContr);
 }
 
 /**
- * Verifica se tipo de contrato requer ideResp (OBRIGATÓRIO quando tpContr=8)
- * XSD: ideResp O se tpContr=8 (Responsabilidade indireta)
+ * Verifica se tipo de contrato requer/permite ideResp
+ * XSD: ideResp O (obrigatório) se tpContr=8, OC (opcional) se tpContr=6
+ * Validação: tpContr deve ser [6, 8] se o grupo ideResp for informado
  */
 export function requiresIdeResp(tpContr) {
-  return tpContr === '8';
+  return ['6', '8'].includes(tpContr);
 }
 
 /**

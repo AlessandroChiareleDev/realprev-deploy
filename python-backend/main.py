@@ -6,6 +6,7 @@ import os
 import ntpath  # Para parsear caminhos Windows em containers Linux
 import pytz
 import time
+import psutil  # type: ignore[import-untyped]
 
 # Configure root logger once
 logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -47,6 +48,25 @@ def _ensure_columns():
     
     _migrations = [
         ("s2500_info_contr", "indUnic", "VARCHAR(1)"),
+        # ideEmpregador — ideResp extras
+        ("s2500_ide_empregador", "ideResp_dtAdmRespDir", "VARCHAR(10)"),
+        ("s2500_ide_empregador", "ideResp_matRespDir", "VARCHAR(30)"),
+        # infoContr — mtvDesligTSV
+        ("s2500_info_contr", "mtvDesligTSV", "VARCHAR(2)"),
+        # infoContr — sucessaoVinc (4 campos)
+        ("s2500_info_contr", "sucessaoVinc_tpInsc", "VARCHAR(1)"),
+        ("s2500_info_contr", "sucessaoVinc_nrInsc", "VARCHAR(14)"),
+        ("s2500_info_contr", "sucessaoVinc_matricAnt", "VARCHAR(30)"),
+        ("s2500_info_contr", "sucessaoVinc_dtAdm", "VARCHAR(10)"),
+        # infoContr — infoTerm
+        ("s2500_info_contr", "infoTerm_dtTerm", "VARCHAR(10)"),
+        ("s2500_info_contr", "infoTerm_mtvDesligTSV", "VARCHAR(2)"),
+        # infoContr — arrays como JSON
+        ("s2500_info_contr", "observacoes", "TEXT"),
+        ("s2500_info_contr", "mudCategAtiv", "TEXT"),
+        ("s2500_info_contr", "unicContr", "TEXT"),
+        # idePeriodo — infoInterm
+        ("s2500_ide_periodo", "infoInterm", "TEXT"),
     ]
     
     for table, column, col_type in _migrations:
@@ -62,6 +82,38 @@ def _ensure_columns():
 _ensure_columns()
 
 app = FastAPI()
+
+# --- Tracking de uptime do sistema ---
+_APP_START_TIME = time.time()
+_REQUEST_TIMES: list = []       # últimos N tempos de resposta (ms)
+_REQUEST_ERRORS: int = 0        # total de requests com erro
+_REQUEST_TOTAL: int = 0         # total de requests
+
+# Middleware para coletar métricas de requests
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request as StarletteRequest
+
+class MetricsMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: StarletteRequest, call_next):
+        global _REQUEST_ERRORS, _REQUEST_TOTAL
+        start = time.time()
+        try:
+            response = await call_next(request)
+            elapsed_ms = (time.time() - start) * 1000
+            _REQUEST_TOTAL += 1
+            _REQUEST_TIMES.append(elapsed_ms)
+            # Manter apenas os últimos 500 tempos
+            if len(_REQUEST_TIMES) > 500:
+                _REQUEST_TIMES.pop(0)
+            if response.status_code >= 400:
+                _REQUEST_ERRORS += 1
+            return response
+        except Exception as exc:
+            _REQUEST_TOTAL += 1
+            _REQUEST_ERRORS += 1
+            raise exc
+
+app.add_middleware(MetricsMiddleware)
 
 # --- Rotas Modulares ---
 from routes.consulta_extra import router as consulta_extra_router
@@ -88,6 +140,162 @@ async def system_status():
         "mode": "sqlite-only"
     }
 
+# --- Versão / Changelog (servido a partir de changelog.json) ---
+@app.get("/api/version")
+async def get_version():
+    """Retorna versão atual e changelog do sistema (fonte única de verdade)"""
+    changelog_path = os.path.join(os.path.dirname(__file__), "changelog.json")
+    try:
+        with open(changelog_path, "r", encoding="utf-8") as f:
+            import json as _json
+            data = _json.load(f)
+        return data
+    except FileNotFoundError:
+        return {"version": "0.0.0", "build_date": "unknown", "changelog": [], "category_meta": {}}
+    except Exception as e:
+        return {"error": str(e), "version": "0.0.0", "build_date": "unknown", "changelog": [], "category_meta": {}}
+
+# --- Health Check (usado pelo dashboard de monitoramento) ---
+@app.get("/health")
+async def health_check():
+    """Health check endpoint para o dashboard de monitoramento"""
+    try:
+        # Teste rápido de conexão com o banco
+        import sqlite3
+        db_path = os.path.join(os.path.dirname(__file__), "s2501.db")
+        conn = sqlite3.connect(db_path, timeout=5)
+        conn.execute("SELECT 1")
+        conn.close()
+        db_ok = True
+    except Exception:
+        db_ok = False
+
+    overall = "ok" if db_ok else "degraded"
+    return {
+        "status": overall,
+        "database": "ok" if db_ok else "error",
+        "timestamp": datetime.now().isoformat()
+    }
+
+# --- Monitoramento (métricas reais) ---
+@app.get("/monitor/stats")
+async def monitor_stats():
+    """Retorna métricas reais do sistema para o dashboard de monitoramento"""
+    import sqlite3
+
+    # 1. Uptime
+    uptime_seconds = time.time() - _APP_START_TIME
+    days = int(uptime_seconds // 86400)
+    hours = int((uptime_seconds % 86400) // 3600)
+    minutes = int((uptime_seconds % 3600) // 60)
+    if days > 0:
+        uptime_str = f"{days}d {hours}h {minutes}m"
+    else:
+        uptime_str = f"{hours}h {minutes}m"
+
+    # 2. Tempo médio de resposta (últimos requests)
+    avg_response = round(sum(_REQUEST_TIMES) / len(_REQUEST_TIMES), 1) if _REQUEST_TIMES else 0
+
+    # 3. Taxa de erro
+    error_rate = round(_REQUEST_ERRORS / _REQUEST_TOTAL, 4) if _REQUEST_TOTAL > 0 else 0
+
+    # 4. Tamanho do banco
+    db_path = os.path.join(os.path.dirname(__file__), "s2501.db")
+    try:
+        db_size_bytes = os.path.getsize(db_path)
+        db_size_mb = round(db_size_bytes / (1024 * 1024), 1)
+    except Exception:
+        db_size_mb = 0
+
+    # 5. Contagem de registros (processos, trabalhadores, cálculos)
+    try:
+        conn = sqlite3.connect(db_path)
+        cur = conn.cursor()
+        
+        # Processos S-2500 (drafts)
+        cur.execute("SELECT COUNT(*) FROM s2500_drafts")
+        total_processos = cur.fetchone()[0]
+        
+        # Trabalhadores cadastrados
+        cur.execute("SELECT COUNT(*) FROM ide_trab")
+        total_trabalhadores = cur.fetchone()[0]
+        
+        # Cálculos S-2501
+        cur.execute("SELECT COUNT(*) FROM calc_trib")
+        total_calculos = cur.fetchone()[0]
+        
+        # Retornos S-5501 processados
+        try:
+            cur.execute("SELECT COUNT(*) FROM retornos_s5501")
+            total_retornos = cur.fetchone()[0]
+        except Exception:
+            total_retornos = 0
+        
+        # Certificados
+        try:
+            cur.execute("SELECT COUNT(*) FROM certificados")
+            total_certificados = cur.fetchone()[0]
+        except Exception:
+            total_certificados = 0
+        
+        # Usuários
+        cur.execute("SELECT COUNT(*) FROM users")
+        total_usuarios = cur.fetchone()[0]
+        
+        conn.close()
+    except Exception as e:
+        logger.error(f"Erro ao consultar contagens: {e}")
+        total_processos = 0
+        total_trabalhadores = 0
+        total_calculos = 0
+        total_retornos = 0
+        total_certificados = 0
+        total_usuarios = 0
+
+    # 6. Performance (baseada no tempo médio de resposta)
+    # < 100ms = 100%, 100-200ms = 90%, 200-500ms = 70%, >500ms = 50%
+    if avg_response <= 0:
+        performance = 100
+    elif avg_response <= 100:
+        performance = 100
+    elif avg_response <= 200:
+        performance = round(100 - (avg_response - 100) * 0.1, 1)
+    elif avg_response <= 500:
+        performance = round(90 - (avg_response - 200) * 0.067, 1)
+    else:
+        performance = max(30, round(70 - (avg_response - 500) * 0.04, 1))
+
+    # 7. CPU e Memória do processo
+    try:
+        process = psutil.Process(os.getpid())
+        memory_mb = round(process.memory_info().rss / (1024 * 1024), 1)
+        cpu_percent = round(process.cpu_percent(interval=0.1), 1)
+    except Exception:
+        memory_mb = 0
+        cpu_percent = 0
+
+    return {
+        "uptime": uptime_str,
+        "uptimeSeconds": round(uptime_seconds),
+        "avgResponseTime": avg_response,
+        "errorRate": error_rate,
+        "totalRequests": _REQUEST_TOTAL,
+        "totalErrors": _REQUEST_ERRORS,
+        "dbSizeMB": db_size_mb,
+        "performance": performance,
+        "memoryMB": memory_mb,
+        "cpuPercent": cpu_percent,
+        "counts": {
+            "processos": total_processos,
+            "trabalhadores": total_trabalhadores,
+            "calculos": total_calculos,
+            "retornos": total_retornos,
+            "certificados": total_certificados,
+            "usuarios": total_usuarios
+        },
+        "lastUpdate": datetime.now().strftime("%H:%M:%S")
+    }
+
 # --- Scheduler S-5501 Automático ---
 from scheduler_s5501 import iniciar_scheduler as iniciar_scheduler_s5501
 from scheduler_s5501 import parar_scheduler as parar_scheduler_s5501
@@ -107,6 +315,15 @@ from scheduler_tabelas import (
     forcar_atualizacao as forcar_atualizacao_tabelas,
 )
 
+# --- Scheduler de Tabelas FPAS/CNAE (Tabelas 4, 24, 51, 56) ---
+from scheduler_tabelas_fpas_cnae import (
+    iniciar_scheduler_fpas_cnae,
+    parar_scheduler_fpas_cnae,
+    status_scheduler_fpas_cnae,
+    obter_logs_fpas_cnae,
+    forcar_atualizacao_fpas_cnae,
+)
+
 @app.on_event("startup")
 async def startup_event():
     """Iniciar schedulers ao subir o backend (SQLite-only)"""
@@ -119,6 +336,9 @@ async def startup_event():
     # Iniciar scheduler de tabelas eSocial (CBO mensal)
     iniciar_scheduler_tabelas()
     
+    # Iniciar scheduler FPAS/CNAE (Tabelas 4, 24, 51, 56 - mensal)
+    iniciar_scheduler_fpas_cnae()
+    
     logger.info("✅ Sistema pronto! Modo: SQLite-only")
 
 @app.on_event("shutdown")
@@ -127,6 +347,7 @@ async def shutdown_event():
     parar_scheduler_s5501()
     parar_scheduler_s2500()
     parar_scheduler_tabelas()
+    parar_scheduler_fpas_cnae()
 
 # --- Database Session Dependency ---
 def get_db():
@@ -1917,13 +2138,14 @@ def generate_s2501_xml_endpoint(
             
             comparacao = comparar_dados_s2501(cpf_trab, processo, db, xml_anterior_path)
             
-            # BLOQUEAR geração se não houver alterações
+            # BLOQUEAR geração se não houver alterações (XML válido já existe)
             if not comparacao.get('tem_alteracoes', True):
                 raise HTTPException(
-                    status_code=400,
+                    status_code=409,
                     detail={
-                        "erro": "Nenhuma alteração detectada nos dados",
-                        "mensagem": "⚠️ Não é possível gerar retificação sem alterações nos dados.",
+                        "erro": "XML válido já existe e nenhuma alteração foi detectada",
+                        "mensagem": "⚠️ Já existe um XML gerado para este registro e nenhum campo foi alterado. "
+                                    "Para regenerar, altere pelo menos um campo nos dados do evento.",
                         "resumo": comparacao.get('resumo', ''),
                         "detalhes": comparacao.get('detalhes', {}),
                         "ultimo_xml": ultimo_xml.dtenvio.strftime('%d/%m/%Y %H:%M') if ultimo_xml.dtenvio else 'N/A'
@@ -2406,11 +2628,28 @@ def preview_xml_file(
 @app.get("/api/workers")
 def get_workers(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     """
-    Lista todos os trabalhadores disponíveis para geração de XML
+    Lista todos os trabalhadores disponíveis para geração de XML.
+    Busca nome em observacao (IdeTrab) → nmTrab (S2500IdeTrab) como fallback.
     """
     try:
         workers = db.query(models.IdeTrab).all()
-        return [{"cpfTrab": w.cpfTrab, "observacao": w.observacao} for w in workers]
+        
+        # Coletar CPFs sem nome para buscar fallback no S-2500
+        cpfs_sem_nome = [w.cpfTrab for w in workers if not w.observacao]
+        nome_fallback = {}
+        if cpfs_sem_nome:
+            s2500_trabs = db.query(models.S2500IdeTrab).filter(
+                models.S2500IdeTrab.cpfTrab.in_(cpfs_sem_nome)
+            ).all()
+            for t in s2500_trabs:
+                if t.nmTrab and t.cpfTrab not in nome_fallback:
+                    nome_fallback[t.cpfTrab] = t.nmTrab
+        
+        result = []
+        for w in workers:
+            nome = w.observacao or nome_fallback.get(w.cpfTrab, '')
+            result.append({"cpfTrab": w.cpfTrab, "observacao": nome})
+        return result
     except Exception as e:
         logging.error(f"Erro ao buscar trabalhadores: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Erro ao buscar trabalhadores: {str(e)}")
@@ -2953,7 +3192,9 @@ def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
     if ide_emp_row and (ide_emp_row.ideResp_tpInsc or ide_emp_row.ideResp_nrInsc):
         ide_empregador["ideResp"] = {
             "tpInsc": ide_emp_row.ideResp_tpInsc or "",
-            "nrInsc": ide_emp_row.ideResp_nrInsc or ""
+            "nrInsc": ide_emp_row.ideResp_nrInsc or "",
+            "dtAdmRespDir": ide_emp_row.ideResp_dtAdmRespDir or "",
+            "matRespDir": ide_emp_row.ideResp_matRespDir or ""
         }
 
     # 3. infoProcesso + dadosCompl
@@ -3028,7 +3269,8 @@ def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
                 } if (per.vrBcFGTSProcTrab or per.vrBcFGTSSefip or per.vrBcFGTSDecAnt) else None,
                 "baseMudCateg": {
                     "vrBcCPrev": per.vrBcCPrev or ""
-                } if per.vrBcCPrev else {}
+                } if per.vrBcCPrev else {},
+                "infoInterm": json_lib.loads(per.infoInterm) if per.infoInterm else []
             }
             periodos_list.append(periodo_dict)
 
@@ -3047,6 +3289,21 @@ def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
             }
         }
 
+        # 5c. remuneracao (da tabela s2500_remuneracao)
+        remun_rows = db.query(models.S2500Remuneracao).filter(
+            models.S2500Remuneracao.info_contr_id == contr.id
+        ).order_by(models.S2500Remuneracao.dtRemun).all()
+        remun_list = []
+        for remun in remun_rows:
+            remun_dict = {
+                "id": remun.id,
+                "dtRemun": remun.dtRemun or "",
+                "vrSalFx": remun.vrSalFx or "",
+                "undSalFixo": remun.undSalFixo or "5",
+                "dscSalVar": remun.dscSalVar or ""
+            }
+            remun_list.append(remun_dict)
+
         # Reconstruir infoContr completo
         info_contr = {
             "tpContr": contr.tpContr or "",
@@ -3063,7 +3320,7 @@ def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
             "infoCompl": {
                 "codCBO": contr.codCBO or "",
                 "natAtividade": contr.natAtividade or "",
-                "remuneracao": [],
+                "remuneracao": remun_list,
                 "infoVinc": {
                     "tpRegTrab": contr.tpRegTrab or "",
                     "tpRegPrev": contr.tpRegPrev or "",
@@ -3075,22 +3332,30 @@ def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
                         "clauAssec": contr.dur_clauAssec or "",
                         "objDet": contr.dur_objDet or ""
                     },
-                    "observacoes": [],
-                    "sucessaoVinc": None,
+                    "observacoes": json_lib.loads(contr.observacoes) if contr.observacoes else [],
+                    "sucessaoVinc": {
+                        "tpInsc": contr.sucessaoVinc_tpInsc or "",
+                        "nrInsc": contr.sucessaoVinc_nrInsc or "",
+                        "matricAnt": contr.sucessaoVinc_matricAnt or "",
+                        "dtAdm": contr.sucessaoVinc_dtAdm or ""
+                    } if (contr.sucessaoVinc_tpInsc or contr.sucessaoVinc_nrInsc) else None,
                     "infoDeslig": {
                         "dtDeslig": contr.dtDeslig or "",
                         "mtvDeslig": contr.mtvDeslig or "",
-                        "mtvDesligTSV": "",
+                        "mtvDesligTSV": contr.mtvDesligTSV or "",
                         "dtProjFimAPI": contr.dtProjFimAPI or "",
                         "pensAlim": contr.pensAlim or "",
                         "percAliment": contr.percAliment or "",
                         "vrAlim": contr.vrAlim or ""
                     },
-                    "infoTerm": None
+                    "infoTerm": {
+                        "dtTerm": contr.infoTerm_dtTerm or "",
+                        "mtvDesligTSV": contr.infoTerm_mtvDesligTSV or ""
+                    } if contr.infoTerm_dtTerm else None
                 }
             },
-            "mudCategAtiv": [],
-            "unicContr": [],
+            "mudCategAtiv": json_lib.loads(contr.mudCategAtiv) if contr.mudCategAtiv else [],
+            "unicContr": json_lib.loads(contr.unicContr) if contr.unicContr else [],
             "ideEstab": ide_estab
         }
     else:
@@ -3367,6 +3632,9 @@ def _sync_s2500_draft_to_tables(db: Session, draft_id: int, form_data: dict):
         models.S2500InfoContr.draft_id == draft_id
     ).all()]
     if info_contr_ids:
+        db.query(models.S2500Remuneracao).filter(
+            models.S2500Remuneracao.info_contr_id.in_(info_contr_ids)
+        ).delete(synchronize_session=False)
         db.query(models.S2500IdeEstab).filter(
             models.S2500IdeEstab.info_contr_id.in_(info_contr_ids)
         ).delete(synchronize_session=False)
@@ -3399,6 +3667,8 @@ def _sync_s2500_draft_to_tables(db: Session, draft_id: int, form_data: dict):
         nrInsc=ide_empregador.get("nrInsc"),
         ideResp_tpInsc=ide_resp.get("tpInsc") if ide_resp else None,
         ideResp_nrInsc=ide_resp.get("nrInsc") if ide_resp else None,
+        ideResp_dtAdmRespDir=ide_resp.get("dtAdmRespDir") if ide_resp else None,
+        ideResp_matRespDir=ide_resp.get("matRespDir") if ide_resp else None,
     )
     db.add(db_ide_empregador)
 
@@ -3445,6 +3715,9 @@ def _sync_s2500_draft_to_tables(db: Session, draft_id: int, form_data: dict):
         info_vinc = info_compl.get("infoVinc", {}) or {}
         duracao = info_vinc.get("duracao", {}) or {}
         info_deslig = info_vinc.get("infoDeslig", {}) or {}
+        suces = info_vinc.get("sucessaoVinc") or {}
+        info_term = info_compl.get("infoTerm") or {}
+        import json as _json_contr
 
         db_contr = models.S2500InfoContr(
             draft_id=draft_id,
@@ -3472,13 +3745,42 @@ def _sync_s2500_draft_to_tables(db: Session, draft_id: int, form_data: dict):
             dur_objDet=duracao.get("objDet") or None,
             dtDeslig=info_deslig.get("dtDeslig") or None,
             mtvDeslig=info_deslig.get("mtvDeslig") or None,
+            mtvDesligTSV=info_deslig.get("mtvDesligTSV") or None,
             dtProjFimAPI=info_deslig.get("dtProjFimAPI") or None,
             pensAlim=info_deslig.get("pensAlim") or None,
             percAliment=info_deslig.get("percAliment") or None,
             vrAlim=info_deslig.get("vrAlim") or None,
+            # sucessaoVinc
+            sucessaoVinc_tpInsc=suces.get("tpInsc") or None,
+            sucessaoVinc_nrInsc=suces.get("nrInsc") or None,
+            sucessaoVinc_matricAnt=suces.get("matricAnt") or None,
+            sucessaoVinc_dtAdm=suces.get("dtAdm") or None,
+            # infoTerm
+            infoTerm_dtTerm=info_term.get("dtTerm") or None,
+            infoTerm_mtvDesligTSV=info_term.get("mtvDesligTSV") or None,
+            # Arrays como JSON
+            observacoes=_json_contr.dumps(info_vinc.get("observacoes") or []) if info_vinc.get("observacoes") else None,
+            mudCategAtiv=_json_contr.dumps(contr.get("mudCategAtiv") or []) if contr.get("mudCategAtiv") else None,
+            unicContr=_json_contr.dumps(contr.get("unicContr") or []) if contr.get("unicContr") else None,
         )
         db.add(db_contr)
         db.flush()  # Gera db_contr.id
+
+        # 6b. remuneracao (0-99) — dentro de infoCompl
+        remun_list = info_compl.get("remuneracao", []) or []
+        for remun in remun_list:
+            if not remun or not remun.get("dtRemun"):
+                continue
+            db_remun = models.S2500Remuneracao(
+                info_contr_id=db_contr.id,
+                dtRemun=remun.get("dtRemun") or "",
+                vrSalFx=remun.get("vrSalFx") or "0",
+                undSalFixo=remun.get("undSalFixo") or "5",
+                dscSalVar=remun.get("dscSalVar") or None,
+            )
+            db.add(db_remun)
+        if remun_list:
+            logging.info(f"S-2500 sync: {len(remun_list)} remuneracao(s) salvas para contrato {db_contr.id}")
 
         # 7. ideEstab + infoVlr
         ide_estab = contr.get("ideEstab", {}) or {}
@@ -3535,6 +3837,7 @@ def _sync_s2500_draft_to_tables(db: Session, draft_id: int, form_data: dict):
                 vrBcFGTSSefip=info_fgts.get("vrBcFGTSSefip") if info_fgts else None,
                 vrBcFGTSDecAnt=info_fgts.get("vrBcFGTSDecAnt") if info_fgts else None,
                 vrBcCPrev=base_mud.get("vrBcCPrev") if base_mud else None,
+                infoInterm=_json_contr.dumps(per.get("infoInterm") or []) if per.get("infoInterm") else None,
             )
             db.add(db_periodo)
 
@@ -3825,6 +4128,31 @@ def generate_s2500_xml(
         if not draft:
             raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
         
+        # =============================================================
+        # BLOQUEIO: Se já existe XML válido e nenhum dado mudou → não regenerar
+        # =============================================================
+        if draft.xml_gerado and draft.xml_gerado.strip():
+            from esocial.comparador_dados import comparar_dados_s2500
+            comparacao_s2500 = comparar_dados_s2500(int(draft_id), db, draft.xml_gerado)
+            if not comparacao_s2500.get('tem_alteracoes', True):
+                logging.info(
+                    f"S2500 BLOQUEIO: XML idêntico, sem alterações (draft_id={draft_id}, hash={comparacao_s2500.get('detalhes',{}).get('hash_atual','?')})"
+                )
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "erro": "XML válido já existe e nenhuma alteração foi detectada",
+                        "mensagem": "⚠️ Já existe um XML gerado para este registro e nenhum campo foi alterado. "
+                                    "Para regenerar, altere pelo menos um campo nos dados do evento.",
+                        "resumo": comparacao_s2500.get('resumo', ''),
+                        "detalhes": comparacao_s2500.get('detalhes', {}),
+                    }
+                )
+            else:
+                logging.info(
+                    f"S2500 REGENERAÇÃO PERMITIDA: {len(comparacao_s2500.get('diferencas',[]))} alteração(ões) detectada(s) (draft_id={draft_id})"
+                )
+        
         # Extrair ideTransmissor do request se fornecido
         ide_transmissor = None
         if request and isinstance(request, dict):
@@ -3871,6 +4199,137 @@ def generate_s2500_xml(
                 detail=f"Campos obrigatórios faltando no Processo Trabalhista: {', '.join(campos_faltantes)}. "
                        f"Edite o evento no Wizard (Step 3) e preencha os campos."
             )
+        
+        # =============================================================
+        # VALIDAÇÃO: compIni vs dtAdm conforme regra XSD (erro 1762)
+        # a) tpContr [1,3,7,8,9]: compIni >= mês/ano da dtAdm
+        # b) tpContr [2,4,5]: compIni == mês/ano da dtAdm
+        # c) tpContr [6]: compIni >= mês/ano da dtInicio (TSVE)
+        # =============================================================
+        contratos_val = db.query(models.S2500InfoContr).filter(
+            models.S2500InfoContr.draft_id == int(draft_id)
+        ).all()
+        
+        avisos_comp_ini = []
+        for contr_val in contratos_val:
+            estab_val = contr_val.ide_estab
+            if not estab_val or not estab_val.compIni:
+                continue
+            
+            tp_contr = contr_val.tpContr or ""
+            comp_ini_str = estab_val.compIni  # YYYY-MM
+            
+            # Determinar data de referência conforme tpContr
+            dt_ref = None
+            dt_ref_label = ""
+            
+            if tp_contr in ["1", "3", "7", "8", "9"]:
+                # Usar dtAdm (data de admissão do vínculo)
+                if contr_val.dtAdm:
+                    dt_ref = contr_val.dtAdm
+                    dt_ref_label = f"data de admissão ({contr_val.dtAdm})"
+                elif contr_val.dtAdmOrig:
+                    dt_ref = contr_val.dtAdmOrig
+                    dt_ref_label = f"data de admissão original ({contr_val.dtAdmOrig})"
+            elif tp_contr in ["2", "4", "5"]:
+                if contr_val.dtAdm:
+                    dt_ref = contr_val.dtAdm
+                    dt_ref_label = f"data de admissão ({contr_val.dtAdm})"
+                elif contr_val.dtAdmOrig:
+                    dt_ref = contr_val.dtAdmOrig
+                    dt_ref_label = f"data de admissão original ({contr_val.dtAdmOrig})"
+            elif tp_contr == "6":
+                if contr_val.dtInicio:
+                    dt_ref = contr_val.dtInicio
+                    dt_ref_label = f"data de início do TSVE ({contr_val.dtInicio})"
+            
+            if dt_ref:
+                try:
+                    # Parse compIni (YYYY-MM)
+                    comp_parts = comp_ini_str.split("-")
+                    comp_ano = int(comp_parts[0])
+                    comp_mes = int(comp_parts[1])
+                    
+                    # Parse dtAdm/dtInicio (pode ser YYYY-MM-DD ou DD/MM/YYYY)
+                    dt_clean = dt_ref.replace("/", "-")
+                    dt_parts = dt_clean.split("-")
+                    if len(dt_parts) == 3:
+                        if len(dt_parts[0]) == 4:  # YYYY-MM-DD
+                            ref_ano = int(dt_parts[0])
+                            ref_mes = int(dt_parts[1])
+                        else:  # DD-MM-YYYY ou DD/MM/YYYY
+                            ref_ano = int(dt_parts[2])
+                            ref_mes = int(dt_parts[1])
+                        
+                        if tp_contr in ["1", "3", "7", "8", "9"]:
+                            # compIni deve ser >= mês/ano da admissão
+                            if (comp_ano < ref_ano) or (comp_ano == ref_ano and comp_mes < ref_mes):
+                                avisos_comp_ini.append(
+                                    f"Contrato tpContr={tp_contr}: compIni ({comp_ini_str}) é anterior ao mês/ano da "
+                                    f"{dt_ref_label}. O eSocial exige que compIni seja igual ou posterior (erro 1762)."
+                                )
+                        elif tp_contr in ["2", "4", "5"]:
+                            # compIni deve ser IGUAL ao mês/ano da admissão
+                            if comp_ano != ref_ano or comp_mes != ref_mes:
+                                avisos_comp_ini.append(
+                                    f"Contrato tpContr={tp_contr}: compIni ({comp_ini_str}) deve ser igual ao mês/ano da "
+                                    f"{dt_ref_label} (erro 1762)."
+                                )
+                        elif tp_contr == "6":
+                            # compIni deve ser >= mês/ano da dtInicio
+                            if (comp_ano < ref_ano) or (comp_ano == ref_ano and comp_mes < ref_mes):
+                                avisos_comp_ini.append(
+                                    f"Contrato tpContr={tp_contr}: compIni ({comp_ini_str}) é anterior ao mês/ano da "
+                                    f"{dt_ref_label}. O eSocial exige que compIni seja igual ou posterior (erro 1762)."
+                                )
+                except (ValueError, IndexError) as e:
+                    logging.warning(f"Erro ao validar compIni vs dtAdm: {e}")
+        
+        if avisos_comp_ini:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "erro": "Validação compIni vs Data de Admissão (regra 1762 eSocial)",
+                    "mensagem": "⚠️ A competência inicial (compIni) não é compatível com a data de admissão conforme regras do eSocial.",
+                    "avisos": avisos_comp_ini,
+                    "dica": "Para tpContr [1,3,7,8,9]: compIni deve ser ≥ mês/ano da admissão. "
+                            "Para tpContr [2,4,5]: compIni deve ser = mês/ano da admissão. "
+                            "Para tpContr [6]: compIni deve ser ≥ mês/ano do início do TSVE. "
+                            "NOTA: A data de admissão considerada pelo eSocial é a registrada nos eventos S-2200/S-2300 já enviados. "
+                            "Se a admissão real é anterior, verifique se o S-2200 foi enviado com a data correta."
+                }
+            )
+        
+        # =============================================================
+        # AUTO-RETIFICAÇÃO: Se já houve envio com sucesso, setar indRetif=2
+        # Mesma lógica do S-2501 (main.py endpoint gerar_xml)
+        # =============================================================
+        ide_evento_db = db.query(models.S2500IdeEvento).filter(
+            models.S2500IdeEvento.draft_id == int(draft_id)
+        ).first()
+        
+        if draft.status in ("processed", "sent") and draft.nr_recibo:
+            # Já teve envio com sucesso - forçar retificação
+            nr_recibo_anterior = draft.nr_recibo
+            if ide_evento_db:
+                old_ind = ide_evento_db.indRetif
+                ide_evento_db.indRetif = "2"
+                ide_evento_db.nrRecibo = nr_recibo_anterior
+                db.flush()
+                logging.info(
+                    f"S2500 AUTO-RETIFICAÇÃO: indRetif {old_ind}→2, nrRecibo={nr_recibo_anterior[:10]}... (draft_id={draft_id})"
+                )
+        elif draft.nr_rec_arq_base:
+            # Fallback: usar nr_rec_arq_base se disponível
+            nr_recibo_anterior = draft.nr_rec_arq_base
+            if ide_evento_db:
+                old_ind = ide_evento_db.indRetif
+                ide_evento_db.indRetif = "2"
+                ide_evento_db.nrRecibo = nr_recibo_anterior
+                db.flush()
+                logging.info(
+                    f"S2500 AUTO-RETIFICAÇÃO (via nr_rec_arq_base): indRetif {old_ind}→2, nrRecibo={nr_recibo_anterior[:10]}... (draft_id={draft_id})"
+                )
         
         logging.info(f"Gerando XML S-2500 a partir das tabelas normalizadas (draft_id={draft_id})...")
         
@@ -7096,6 +7555,51 @@ async def forcar_atualizacao_tabelas_endpoint():
         }
     except Exception as e:
         logger.error(f"Erro ao forçar atualização de tabelas: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ============================================================================
+# SCHEDULER FPAS/CNAE - TABELAS 4, 24, 51, 56 (ATUALIZAÇÃO MENSAL)
+# ============================================================================
+
+@app.get("/api/esocial/fpas-cnae/scheduler/status")
+async def obter_status_scheduler_fpas_cnae():
+    """
+    Retorna o status do scheduler de atualização FPAS/CNAE.
+    Verifica mensalmente as Tabelas 4, 24, 51 e 56 do eSocial.
+    """
+    return status_scheduler_fpas_cnae()
+
+
+@app.get("/api/esocial/fpas-cnae/scheduler/logs")
+async def obter_logs_scheduler_fpas_cnae_endpoint():
+    """
+    Retorna o histórico de verificações FPAS/CNAE.
+    Inclui detalhes de códigos adicionados, encerrados e alterados.
+    """
+    logs = obter_logs_fpas_cnae()
+    return {
+        'sucesso': True,
+        'execucoes': logs,
+        'total_execucoes': len(logs),
+    }
+
+
+@app.post("/api/esocial/fpas-cnae/atualizar")
+async def forcar_atualizacao_fpas_cnae_endpoint():
+    """
+    Força uma verificação/atualização imediata das tabelas FPAS e CNAE.
+    Baixa as Tabelas 4, 24, 51 e 56 do eSocial e compara com o banco.
+    Atualiza automaticamente se houver diferenças.
+    """
+    try:
+        resultado = forcar_atualizacao_fpas_cnae()
+        return {
+            'sucesso': True,
+            'resultado': resultado,
+        }
+    except Exception as e:
+        logger.error(f"Erro ao forçar atualização FPAS/CNAE: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 

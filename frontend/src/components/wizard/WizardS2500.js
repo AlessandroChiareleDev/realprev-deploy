@@ -397,10 +397,14 @@ function WizardContent({ company, employee, existingDraft }) {
       )}
 
       {/* Step Content */}
-      <fieldset disabled={!isEditing && currentStep <= 4}>
-        <legend>{currentStepInfo.id}. {currentStepInfo.title}</legend>
-        {renderStep()}
-      </fieldset>
+      {currentStep !== 6 ? (
+        <fieldset disabled={!isEditing && currentStep <= 4}>
+          <legend>{currentStepInfo.id}. {currentStepInfo.title}</legend>
+          {renderStep()}
+        </fieldset>
+      ) : (
+        renderStep()
+      )}
 
       {/* Navigation - mesmo padrão do S-2501 */}
       <div className="button-group tab-navigation">

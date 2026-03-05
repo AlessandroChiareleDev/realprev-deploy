@@ -24,6 +24,7 @@ import CertificadoManager from './components/CertificadoManager';
 import Ajustes from './components/Ajustes';
 import CorrecaoMonetariaReport from './pages/Relatorios/CorrecaoMonetariaReport';
 import MonitoringDashboard from './pages/Monitoring/MonitoringDashboard';
+import { VersionProvider } from './contexts/VersionContext';
 
 // ReposWebService usado apenas como aba integrada nos formulários S-2500 e S-2501
 
@@ -93,6 +94,7 @@ const PolicyRoute = ({ permissionKey, children }) => {
 
 function App() {
   return (
+    <VersionProvider>
     <Router>
       <div className="App">
         <Routes>
@@ -318,6 +320,7 @@ function App() {
         </Routes>
       </div>
     </Router>
+    </VersionProvider>
   );
 }
 

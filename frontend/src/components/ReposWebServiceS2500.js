@@ -778,7 +778,10 @@ const ReposWebServiceS2500 = () => {
         
         // Catálogo de códigos de erro conhecidos do eSocial
         const catalogoErros = {
+            '2': { desc: 'Campo não pode ser preenchido', solucao: 'Um campo do XML está preenchido com valor inválido ou não deveria estar presente. Verifique os campos condicionais do evento.' },
+            '17': { desc: 'Atributo ou elemento não declarado no schema', solucao: 'O XML contém um campo com nome incorreto que não existe no XSD. Regenere o XML.' },
             '130': { desc: 'Empregador não cadastrado para o período', solucao: 'É necessário enviar o evento S-1000 (Informações do Empregador) antes de enviar S-2500. Verifique se a procuração eletrônica no e-CAC cobre "Eventos de Tabela" (grupo 1) para este CNPJ, e envie o S-1000 primeiro.' },
+            '170': { desc: 'Contrato já existe na base nacional', solucao: 'O contrato informado já existe no eSocial. Verifique se indContr deveria ser "S" (contrato existente) ao invés de "N".' },
             '201': { desc: 'Registro já existe na base', solucao: 'Verifique se o evento já foi enviado anteriormente. Use retificação se necessário.' },
             '202': { desc: 'Dados obrigatórios não preenchidos', solucao: 'Revise o XML e preencha todos os campos obrigatórios marcados.' },
             '301': { desc: 'CPF inválido ou não encontrado', solucao: 'Verifique se o CPF está correto e se o trabalhador está cadastrado no eSocial.' },
@@ -787,11 +790,17 @@ const ReposWebServiceS2500 = () => {
             '402': { desc: 'Schema do evento inválido', solucao: 'O XML contém campos vazios ou com formato inválido. Verifique se os períodos com base de cálculo vazia foram removidos e gere o XML novamente.' },
             '411': { desc: 'Assinante inválido / Procuração não autorizada', solucao: 'O certificado digital usado não possui procuração eletrônica no e-CAC para enviar este tipo de evento neste CNPJ. Acesse o e-CAC e configure a procuração para cobrir os grupos de eventos necessários (Tabela, Não Periódicos).' },
             '501': { desc: 'Categoria do trabalhador incompatível', solucao: 'Verifique se o código de categoria está correto para o tipo de contrato.' },
+            '553': { desc: 'Grupo não deveria existir neste contexto', solucao: 'Um grupo XML (ex: infoCompl) está presente mas não deveria. Verifique as condições de grupo do XSD (indContr, tpContr).' },
             '555': { desc: 'ID do evento do lote não confere', solucao: 'O Id do evento no lote deve ser idêntico ao Id do evtProcTrab. Regenere o XML.' },
             '601': { desc: 'Período de apuração inconsistente', solucao: 'Os períodos informados devem ser válidos e consecutivos.' },
             '609': { desc: 'Código inválido no Id do evento ou grupo', solucao: 'O Id do evento deve seguir formato: ID{tpInsc}{nrInsc(14)}{YYYYMMDDHHMMSS}{seq(5)}. Grupo deve ser 2 para S-2500.' },
+            '632': { desc: 'Grupo duplicado com mesma chave de identificação', solucao: 'O XML contém elementos com a mesma chave (ex: infoCRContrib com mesmo tpCR). Remova as duplicatas.' },
             '701': { desc: 'Certificado digital inválido ou expirado', solucao: 'Renove ou importe um certificado digital válido.' },
             '801': { desc: 'Ambiente incorreto', solucao: 'Verifique se está enviando para o ambiente correto (produção/homologação).' },
+            '1774': { desc: 'Campo obrigatório não informado', solucao: 'Um campo obrigatório do XSD está ausente. Verifique matrícula, dtInicio, codCateg conforme as regras do tpContr/indContr.' },
+            '1964': { desc: 'Pré-requisito de evento não atendido', solucao: 'O tpContr informado requer um evento anterior (ex: tpContr=3 requer S-2299 com mesmo processo). Verifique a sequência de eventos.' },
+            '5501': { desc: 'Retorno S-5501 (Tributos) baixado com sucesso', solucao: 'O evento totalizador S-5501 foi processado e baixado automaticamente. Nenhuma ação necessária.' },
+            '999': { desc: 'Processado com sucesso', solucao: 'O evento foi processado com sucesso pelo eSocial. Nenhuma ação necessária.' },
         };
 
         // Extrair código
@@ -981,21 +990,44 @@ const ReposWebServiceS2500 = () => {
             console.error('Response detail:', err.response?.data?.detail);
             console.error('Error message:', err.message);
             
-            // Formatar mensagem de erro corretamente
-            let errorMessage = 'Erro desconhecido';
-            if (err.response?.data?.detail) {
-                if (typeof err.response.data.detail === 'object') {
-                    errorMessage = JSON.stringify(err.response.data.detail, null, 2);
-                } else {
-                    errorMessage = err.response.data.detail;
+            // Tratar bloqueio por XML idêntico (409 - sem alterações)
+            if ((err.response?.status === 409 || err.response?.status === 400) && err.response?.data?.detail?.erro) {
+                const detail = err.response.data.detail;
+                let mensagemErro = `⚠️ ${detail.mensagem || detail.erro}\n\n`;
+                if (detail.resumo) {
+                    mensagemErro += `${detail.resumo}\n`;
                 }
-            } else if (err.response?.data?.message) {
-                errorMessage = err.response.data.message;
-            } else if (err.message) {
-                errorMessage = err.message;
+                if (detail.avisos && detail.avisos.length > 0) {
+                    mensagemErro += `\n📋 Detalhes:\n`;
+                    detail.avisos.forEach(a => { mensagemErro += `• ${a}\n`; });
+                }
+                if (detail.diferencas && detail.diferencas.length > 0) {
+                    mensagemErro += `\n📝 Alterações detectadas (${detail.diferencas.length}):\n`;
+                    detail.diferencas.slice(0, 8).forEach(d => { mensagemErro += `• ${d}\n`; });
+                }
+                if (detail.dica) {
+                    mensagemErro += `\n💡 ${detail.dica}`;
+                } else {
+                    mensagemErro += `\n💡 Para regenerar, altere pelo menos um campo nos dados do evento.`;
+                }
+                alert(mensagemErro);
+            } else {
+                // Formatar mensagem de erro genérica
+                let errorMessage = 'Erro desconhecido';
+                if (err.response?.data?.detail) {
+                    if (typeof err.response.data.detail === 'object') {
+                        errorMessage = JSON.stringify(err.response.data.detail, null, 2);
+                    } else {
+                        errorMessage = err.response.data.detail;
+                    }
+                } else if (err.response?.data?.message) {
+                    errorMessage = err.response.data.message;
+                } else if (err.message) {
+                    errorMessage = err.message;
+                }
+                
+                alert('❌ Erro ao gerar XML:\n\n' + errorMessage);
             }
-            
-            alert('❌ Erro ao gerar XML:\n\n' + errorMessage);
         } finally {
             setGenerateLoading(false);
         }
@@ -1331,11 +1363,11 @@ const ReposWebServiceS2500 = () => {
                         fontSize: '13px'
                     }}>
                         <tr>
-                            <th style={{ fontSize: '12px', padding: '10px 8px', width: '60px' }}>ID</th>
-                            <th style={{ fontSize: '12px', padding: '10px 8px', width: '130px' }}>CNPJ / CPF</th>
-                            <th style={{ fontSize: '12px', padding: '10px 8px', width: '120px' }}>CPF</th>
-                            <th style={{ fontSize: '12px', padding: '10px 8px', width: '160px' }}>Processo</th>
-                            <th style={{ fontSize: '12px', padding: '10px 8px', width: '120px' }}>Recibo</th>
+                            <th style={{ fontSize: '12px', padding: '10px 8px', width: '40px' }}>ID</th>
+                            <th style={{ fontSize: '12px', padding: '10px 8px', width: '110px' }}>CNPJ / CPF</th>
+                            <th style={{ fontSize: '12px', padding: '10px 8px', width: '110px' }}>CPF</th>
+                            <th style={{ fontSize: '12px', padding: '10px 8px', width: '140px' }}>Processo</th>
+                            <th style={{ fontSize: '12px', padding: '10px 8px', width: '100px' }}>Recibo</th>
                             <th style={{ fontSize: '12px', padding: '10px 8px', width: '110px' }}>Dt Envio</th>
                             <th style={{ fontSize: '12px', padding: '10px 8px', width: '110px' }}>Dt Recep</th>
                             <th style={{ textAlign: 'center', fontSize: '12px', padding: '10px 8px', width: '50px' }}>Status</th>

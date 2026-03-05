@@ -79,8 +79,9 @@ export default function Step2EmployerInfo() {
   const [companies, setCompanies] = useState([]);
   const [selectedCompany, setSelectedCompany] = useState(null);
   
-  // ideResp é obrigatório quando tpContr=8
+  // ideResp é obrigatório quando tpContr=8, opcional quando tpContr=6
   const showResponsavel = useMemo(() => requiresIdeResp(tpContr), [tpContr]);
+  const isIdeRespObrigatorio = useMemo(() => tpContr === '8', [tpContr]);
   
   const token = localStorage.getItem('access_token');
   const headers = { Authorization: `Bearer ${token}` };
@@ -137,7 +138,7 @@ export default function Step2EmployerInfo() {
     });
   };
 
-  // Limpar ideResp se tpContr mudar e não for mais 8
+  // Limpar ideResp se tpContr mudar e não for mais 6 ou 8
   useEffect(() => {
     if (!showResponsavel && data.ideResp) {
       const { ideResp, ...rest } = data;
@@ -303,36 +304,38 @@ export default function Step2EmployerInfo() {
         </div>
       </div>
 
-      {/* Responsável Indireto - OBRIGATÓRIO quando tpContr=8 */}
+      {/* Responsável Indireto - OBRIGATÓRIO quando tpContr=8, OPCIONAL quando tpContr=6 */}
       {showResponsavel && (
         <div style={styles.section}>
           <h3 style={styles.sectionTitle}>
-            🔗 Responsável Indireto <span style={styles.required}>*</span>
+            🔗 Responsável Indireto {isIdeRespObrigatorio && <span style={styles.required}>*</span>}
             <span style={{ fontSize: '12px', fontWeight: 'normal', color: '#666', marginLeft: '10px' }}>
-              (Obrigatório para tpContr = 8)
+              ({isIdeRespObrigatorio ? 'Obrigatório para tpContr = 8' : 'Opcional para tpContr = 6'})
             </span>
           </h3>
           
           <div style={{
-            backgroundColor: '#fff3e0',
+            backgroundColor: isIdeRespObrigatorio ? '#fff3e0' : '#e3f2fd',
             borderRadius: '8px',
             padding: '16px',
             marginBottom: '20px',
-            border: '1px solid #ffcc80'
+            border: `1px solid ${isIdeRespObrigatorio ? '#ffcc80' : '#90caf9'}`
           }}>
-            <span style={{ fontSize: '14px', color: '#e65100' }}>
-              ⚠️ Como o tipo de contrato é "Responsabilidade Indireta", você deve informar os dados do responsável direto pelas verbas.
+            <span style={{ fontSize: '14px', color: isIdeRespObrigatorio ? '#e65100' : '#1565c0' }}>
+              {isIdeRespObrigatorio 
+                ? '⚠️ Como o tipo de contrato é "Responsabilidade Indireta", você deve informar os dados do responsável direto pelas verbas.'
+                : 'ℹ️ Para TSVE, você pode informar opcionalmente os dados do responsável direto pelas verbas.'}
             </span>
           </div>
 
           <div style={styles.grid}>
             <div style={styles.formGroup}>
-              <label style={styles.label}>Tipo de Inscrição do Responsável <span style={styles.required}>*</span></label>
+              <label style={styles.label}>Tipo de Inscrição do Responsável {isIdeRespObrigatorio && <span style={styles.required}>*</span>}</label>
               <select
                 style={styles.select}
                 value={data.ideResp?.tpInsc || ''}
                 onChange={(e) => handleResponsavelChange('tpInsc', e.target.value)}
-                required
+                required={isIdeRespObrigatorio}
               >
                 <option value="">Selecione...</option>
                 <option value="1">1 - CNPJ</option>
@@ -341,7 +344,7 @@ export default function Step2EmployerInfo() {
             </div>
 
             <div style={styles.formGroup}>
-              <label style={styles.label}>Número de Inscrição <span style={styles.required}>*</span></label>
+              <label style={styles.label}>Número de Inscrição {isIdeRespObrigatorio && <span style={styles.required}>*</span>}</label>
               <input
                 type="text"
                 style={styles.input}
@@ -349,17 +352,17 @@ export default function Step2EmployerInfo() {
                 onChange={(e) => handleResponsavelChange('nrInsc', e.target.value.replace(/\D/g, ''))}
                 placeholder="Número do documento"
                 maxLength={14}
-                required
+                required={isIdeRespObrigatorio}
               />
             </div>
 
             <div style={styles.formGroup}>
-              <label style={styles.label}>Data de Admissão no Responsável Direto <span style={styles.required}>*</span></label>
+              <label style={styles.label}>Data de Admissão no Responsável Direto {isIdeRespObrigatorio && <span style={styles.required}>*</span>}</label>
               <DateInput
                 style={styles.input}
                 value={data.ideResp?.dtAdmRespDir || ''}
                 onChange={(val) => handleResponsavelChange('dtAdmRespDir', val)}
-                required
+                required={isIdeRespObrigatorio}
               />
               <span style={styles.hint}>Data de admissão do trabalhador no responsável direto</span>
             </div>

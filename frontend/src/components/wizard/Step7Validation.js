@@ -130,6 +130,20 @@ export default function Step7Validation() {
     return formatCPF(cnpj);
   };
 
+  const formatDateBR = (dateStr) => {
+    if (!dateStr) return '-';
+    const parts = dateStr.split('-');
+    if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    return dateStr;
+  };
+
+  const formatCompBR = (compStr) => {
+    if (!compStr) return '-';
+    const parts = compStr.split('-');
+    if (parts.length === 2) return `${parts[1]}/${parts[0]}`;
+    return compStr;
+  };
+
   const formatMoney = (value) => {
     if (!value) return 'R$ 0,00';
     const num = parseFloat(value);
@@ -487,7 +501,7 @@ export default function Step7Validation() {
           </div>
           <div style={styles.cardRow}>
             <span style={styles.cardLabel}>Nascimento</span>
-            <span style={styles.cardValue}>{formData.ideTrab?.dtNascto || '-'}</span>
+            <span style={styles.cardValue}>{formatDateBR(formData.ideTrab?.dtNascto)}</span>
           </div>
         </div>
 
@@ -507,7 +521,7 @@ export default function Step7Validation() {
               <div style={styles.cardRow}>
                 <span style={styles.cardLabel}>Data Sentença</span>
                 <span style={styles.cardValue}>
-                  {formData.infoProcesso?.dadosCompl?.infoProcJud?.dtSent || '-'}
+                  {formatDateBR(formData.infoProcesso?.dadosCompl?.infoProcJud?.dtSent)}
                 </span>
               </div>
               <div style={styles.cardRow}>
@@ -573,13 +587,13 @@ export default function Step7Validation() {
           <div style={styles.cardRow}>
             <span style={styles.cardLabel}>Comp. Inicial</span>
             <span style={styles.cardValue}>
-              {formData.infoContr?.ideEstab?.infoVlr?.compIni || '-'}
+              {formatCompBR(formData.infoContr?.ideEstab?.infoVlr?.compIni)}
             </span>
           </div>
           <div style={styles.cardRow}>
             <span style={styles.cardLabel}>Comp. Final</span>
             <span style={styles.cardValue}>
-              {formData.infoContr?.ideEstab?.infoVlr?.compFim || '-'}
+              {formatCompBR(formData.infoContr?.ideEstab?.infoVlr?.compFim)}
             </span>
           </div>
         </div>

@@ -1296,6 +1296,8 @@ class S2500IdeEmpregador(database.Base):
     # ideResp (condicional)
     ideResp_tpInsc = Column(String(1), nullable=True)
     ideResp_nrInsc = Column(String(14), nullable=True)
+    ideResp_dtAdmRespDir = Column(String(10), nullable=True)  # Data admissão responsável direto
+    ideResp_matRespDir = Column(String(30), nullable=True)    # Matrícula no responsável direto
 
     draft = relationship("S2500Draft", backref="ide_empregador_s2500")
 
@@ -1371,15 +1373,46 @@ class S2500InfoContr(database.Base):
     # infoDeslig
     dtDeslig = Column(String(10), nullable=True)
     mtvDeslig = Column(String(2), nullable=True)
+    mtvDesligTSV = Column(String(2), nullable=True)  # Tabela 25 - motivo desligamento TSVE
     dtProjFimAPI = Column(String(10), nullable=True)
     pensAlim = Column(String(1), nullable=True)
     percAliment = Column(String(10), nullable=True)
     vrAlim = Column(String(20), nullable=True)
+    # sucessaoVinc (4 campos)
+    sucessaoVinc_tpInsc = Column(String(1), nullable=True)
+    sucessaoVinc_nrInsc = Column(String(14), nullable=True)
+    sucessaoVinc_matricAnt = Column(String(30), nullable=True)
+    sucessaoVinc_dtAdm = Column(String(10), nullable=True)
+    # infoTerm (encerramento TSVE)
+    infoTerm_dtTerm = Column(String(10), nullable=True)
+    infoTerm_mtvDesligTSV = Column(String(2), nullable=True)
+    # Arrays armazenados como JSON (mesmo padrão de abono em IdeEstab)
+    observacoes = Column(Text, nullable=True)    # JSON array de {observacao}
+    mudCategAtiv = Column(Text, nullable=True)   # JSON array de {codCateg, natAtividade, dtMudCategAtiv}
+    unicContr = Column(Text, nullable=True)      # JSON array de {matUnic, codCateg, dtInicio}
 
     # Relacionamentos
     trabalhador = relationship("S2500IdeTrab", back_populates="contratos")
     ide_estab = relationship("S2500IdeEstab", back_populates="contrato", uselist=False, cascade="all, delete-orphan")
     periodos = relationship("S2500IdePeriodo", back_populates="contrato", cascade="all, delete-orphan")
+    remuneracoes = relationship("S2500Remuneracao", back_populates="contrato", cascade="all, delete-orphan")
+
+
+class S2500Remuneracao(database.Base):
+    """S-2500 > infoContr > infoCompl > remuneracao (0-99)
+    Informações de remuneração e periodicidade de pagamento.
+    OBRIGATÓRIO quando tpContr≠6 E tpRegTrab=1 (CLT) OU codCateg in [721,722,771].
+    """
+    __tablename__ = "s2500_remuneracao"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    info_contr_id = Column(Integer, ForeignKey("s2500_info_contr.id", ondelete="CASCADE"), nullable=False, index=True)
+    dtRemun = Column(String(10), nullable=False)        # YYYY-MM-DD - Data de vigência
+    vrSalFx = Column(String(20), nullable=False)        # Decimal - Salário fixo (0 se undSalFixo=7)
+    undSalFixo = Column(String(1), nullable=False)      # 1-7 - Unidade de salário
+    dscSalVar = Column(String(999), nullable=True)      # Descrição salário variável (obrig. se undSalFixo=6 ou 7)
+
+    contrato = relationship("S2500InfoContr", back_populates="remuneracoes")
 
 
 class S2500IdeEstab(database.Base):
@@ -1421,5 +1454,7 @@ class S2500IdePeriodo(database.Base):
     vrBcFGTSDecAnt = Column(String(20), nullable=True)   # BC FGTS dec anterior
     # baseMudCateg (se mudou categoria)
     vrBcCPrev = Column(String(20), nullable=True)
+    # infoInterm - dias trabalhados para intermitentes (codCateg=111)
+    infoInterm = Column(Text, nullable=True)  # JSON array de {dia, hrsTrab}
 
     contrato = relationship("S2500InfoContr", back_populates="periodos")

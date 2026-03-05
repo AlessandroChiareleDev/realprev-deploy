@@ -34,23 +34,39 @@ export default function MonitoringDashboard() {
   const [loading, setLoading] = useState(true);
   const [autoRefresh] = useState(true);
   
-  // Mock data - substituir por dados reais da API /monitor/stats
-  const [stats] = useState({
-    uptime: '24h 15m',
-    avgResponseTime: 142,
-    errorRate: 0.02,
-    dbSize: 15.7,
-    calculationsToday: 234,
+  // Dados reais vindos da API /monitor/stats
+  const [stats, setStats] = useState({
+    uptime: '...',
+    avgResponseTime: 0,
+    errorRate: 0,
+    dbSize: 0,
+    performance: 0,
+    memoryMB: 0,
+    cpuPercent: 0,
+    totalRequests: 0,
+    totalErrors: 0,
+    counts: {
+      processos: 0,
+      trabalhadores: 0,
+      calculos: 0,
+      retornos: 0,
+      certificados: 0,
+      usuarios: 0
+    },
     lastUpdate: new Date().toLocaleTimeString('pt-BR')
   });
 
   useEffect(() => {
-    checkHealth();
+    fetchAll();
     if (autoRefresh) {
-      const interval = setInterval(checkHealth, 30000); // 30s
+      const interval = setInterval(fetchAll, 30000); // 30s
       return () => clearInterval(interval);
     }
   }, [autoRefresh]);
+
+  const fetchAll = async () => {
+    await Promise.all([checkHealth(), fetchStats()]);
+  };
 
   const checkHealth = async () => {
     try {
@@ -60,6 +76,28 @@ export default function MonitoringDashboard() {
     } catch (error) {
       setHealthStatus({ status: 'error', message: 'API offline' });
       setLoading(false);
+    }
+  };
+
+  const fetchStats = async () => {
+    try {
+      const response = await axios.get('http://localhost:8001/monitor/stats');
+      const data = response.data;
+      setStats({
+        uptime: data.uptime || '0h 0m',
+        avgResponseTime: data.avgResponseTime || 0,
+        errorRate: data.errorRate || 0,
+        dbSize: data.dbSizeMB || 0,
+        performance: data.performance || 0,
+        memoryMB: data.memoryMB || 0,
+        cpuPercent: data.cpuPercent || 0,
+        totalRequests: data.totalRequests || 0,
+        totalErrors: data.totalErrors || 0,
+        counts: data.counts || {},
+        lastUpdate: data.lastUpdate || new Date().toLocaleTimeString('pt-BR')
+      });
+    } catch (error) {
+      console.error('Erro ao buscar stats:', error);
     }
   };
 
@@ -85,7 +123,7 @@ export default function MonitoringDashboard() {
       icon: <Speed sx={{ fontSize: 40 }} />,
       gradient: 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)',
       color: '#f093fb',
-      progress: stats.avgResponseTime / 2 // Normalizado para 200ms máximo
+      progress: Math.min(stats.avgResponseTime / 2, 100) // Normalizado para 200ms máximo
     },
     {
       title: 'Taxa de Erro',
@@ -93,7 +131,7 @@ export default function MonitoringDashboard() {
       icon: <Error sx={{ fontSize: 40 }} />,
       gradient: 'linear-gradient(135deg, #fa709a 0%, #fee140 100%)',
       color: '#fa709a',
-      progress: stats.errorRate * 100
+      progress: Math.min(stats.errorRate * 100, 100)
     },
     {
       title: 'Tamanho do Banco',
@@ -103,19 +141,19 @@ export default function MonitoringDashboard() {
       color: '#30cfd0'
     },
     {
-      title: 'Cálculos Hoje',
-      value: stats.calculationsToday,
+      title: 'Processos S-2500',
+      value: stats.counts.processos ?? 0,
       icon: <Calculate sx={{ fontSize: 40 }} />,
       gradient: 'linear-gradient(135deg, #a8edea 0%, #fed6e3 100%)',
       color: '#a8edea'
     },
     {
       title: 'Performance Geral',
-      value: '94%',
+      value: `${stats.performance}%`,
       icon: <TrendingUp sx={{ fontSize: 40 }} />,
       gradient: 'linear-gradient(135deg, #ff9a9e 0%, #fecfef 100%)',
       color: '#ff9a9e',
-      progress: 94
+      progress: stats.performance
     }
   ];
 
@@ -274,23 +312,41 @@ export default function MonitoringDashboard() {
               <Divider sx={{ mb: 3 }} />
 
               <Grid container spacing={2}>
-                <Grid item xs={12}>
-                  <Alert severity="success" sx={{ borderRadius: 2 }}>
-                    <strong>Sistema estável</strong> - Todos os serviços operando normalmente
-                  </Alert>
-                </Grid>
+                {healthStatus?.status === 'ok' ? (
+                  <Grid item xs={12}>
+                    <Alert severity="success" sx={{ borderRadius: 2 }}>
+                      <strong>Sistema estável</strong> - Todos os serviços operando normalmente
+                    </Alert>
+                  </Grid>
+                ) : (
+                  <Grid item xs={12}>
+                    <Alert severity="error" sx={{ borderRadius: 2 }}>
+                      <strong>Sistema com problemas</strong> - Verifique a conexão com o backend
+                    </Alert>
+                  </Grid>
+                )}
                 
                 <Grid item xs={12}>
-                  <Alert severity="info" sx={{ borderRadius: 2 }}>
-                    <strong>Performance</strong> - Tempo de resposta médio em 142ms (ótimo)
+                  <Alert severity={stats.avgResponseTime <= 200 ? "info" : "warning"} sx={{ borderRadius: 2 }}>
+                    <strong>Performance</strong> - Tempo de resposta médio em {stats.avgResponseTime}ms {stats.avgResponseTime <= 200 ? '(ótimo)' : stats.avgResponseTime <= 500 ? '(aceitável)' : '(lento)'}
                   </Alert>
                 </Grid>
 
-                <Grid item xs={12}>
-                  <Alert severity="warning" sx={{ borderRadius: 2 }}>
-                    <strong>Atenção</strong> - Banco de dados atingiu 15.7MB. Considere arquivamento de dados antigos.
-                  </Alert>
-                </Grid>
+                {stats.dbSize > 50 && (
+                  <Grid item xs={12}>
+                    <Alert severity="warning" sx={{ borderRadius: 2 }}>
+                      <strong>Atenção</strong> - Banco de dados atingiu {stats.dbSize}MB. Considere arquivamento de dados antigos.
+                    </Alert>
+                  </Grid>
+                )}
+
+                {stats.totalRequests > 0 && (
+                  <Grid item xs={12}>
+                    <Alert severity="info" sx={{ borderRadius: 2 }}>
+                      <strong>Atividade</strong> - {stats.totalRequests} requisições processadas ({stats.totalErrors} erros)
+                    </Alert>
+                  </Grid>
+                )}
               </Grid>
             </CardContent>
           </Card>
@@ -322,7 +378,7 @@ export default function MonitoringDashboard() {
                 <Grid item xs={12} md={6}>
                   <Paper sx={{ p: 2, bgcolor: '#f5f5f5', borderRadius: 2 }}>
                     <Typography variant="caption" color="textSecondary">
-                      <strong>Backend API:</strong> FastAPI 0.109.0
+                      <strong>Backend API:</strong> FastAPI (porta 8001)
                     </Typography>
                   </Paper>
                 </Grid>
@@ -330,7 +386,7 @@ export default function MonitoringDashboard() {
                 <Grid item xs={12} md={6}>
                   <Paper sx={{ p: 2, bgcolor: '#f5f5f5', borderRadius: 2 }}>
                     <Typography variant="caption" color="textSecondary">
-                      <strong>Banco de Dados:</strong> SQLite (s2501.db)
+                      <strong>Banco de Dados:</strong> SQLite ({stats.dbSize}MB)
                     </Typography>
                   </Paper>
                 </Grid>
@@ -338,7 +394,7 @@ export default function MonitoringDashboard() {
                 <Grid item xs={12} md={6}>
                   <Paper sx={{ p: 2, bgcolor: '#f5f5f5', borderRadius: 2 }}>
                     <Typography variant="caption" color="textSecondary">
-                      <strong>Histórico SELIC:</strong> 194 meses (Jan/2008 - Fev/2026)
+                      <strong>Memória do Processo:</strong> {stats.memoryMB}MB | CPU: {stats.cpuPercent}%
                     </Typography>
                   </Paper>
                 </Grid>
@@ -352,10 +408,36 @@ export default function MonitoringDashboard() {
                 </Grid>
               </Grid>
 
+              <Divider sx={{ my: 3 }} />
+
+              <Typography variant="subtitle2" sx={{ mb: 2, fontWeight: 'bold', color: '#555' }}>
+                📊 Contadores do Sistema
+              </Typography>
+              <Grid container spacing={2}>
+                {[
+                  { label: 'Processos S-2500', value: stats.counts.processos },
+                  { label: 'Trabalhadores', value: stats.counts.trabalhadores },
+                  { label: 'Cálculos S-2501', value: stats.counts.calculos },
+                  { label: 'Retornos S-5501', value: stats.counts.retornos },
+                  { label: 'Certificados', value: stats.counts.certificados },
+                  { label: 'Usuários', value: stats.counts.usuarios },
+                ].map((item, idx) => (
+                  <Grid item xs={6} md={4} key={idx}>
+                    <Paper sx={{ p: 1.5, bgcolor: '#f0f4ff', borderRadius: 2, textAlign: 'center' }}>
+                      <Typography variant="h5" sx={{ fontWeight: 'bold', color: '#667eea' }}>
+                        {item.value ?? 0}
+                      </Typography>
+                      <Typography variant="caption" color="textSecondary">
+                        {item.label}
+                      </Typography>
+                    </Paper>
+                  </Grid>
+                ))}
+              </Grid>
+
               <Box sx={{ mt: 3, p: 2, bgcolor: '#e3f2fd', borderRadius: 2 }}>
                 <Typography variant="caption" color="textSecondary">
-                  💡 <strong>Dica:</strong> Este dashboard atualiza automaticamente a cada 30 segundos.
-                  Para implementar métricas reais, crie o endpoint <code>/monitor/stats</code> no backend.
+                  💡 <strong>Atualização automática:</strong> Este dashboard atualiza a cada 30 segundos.
                 </Typography>
               </Box>
             </CardContent>

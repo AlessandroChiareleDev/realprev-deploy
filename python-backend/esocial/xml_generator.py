@@ -628,7 +628,16 @@ def generate_s2501_xml(
                         )
     
     elif periodos:
-        # === SEM PARCELAMENTO - Usar CalcTrib e ResultCalc ===
+        # === SEM PARCELAMENTO ===
+        # Determinar fonte de dados: cálculo automático (ResultCalc) tem prioridade sobre
+        # lançamento manual (InfoCRContrib). São mutuamente exclusivos por CPF no frontend.
+        usa_result_calc = db.query(models.ResultCalc).filter(
+            models.ResultCalc.cpf == cpf_trab,
+            models.ResultCalc.proceso == processo
+        ).first() is not None
+        
+        logging.info(f"[S2501 XML] Fonte infoCRContrib: {'ResultCalc (cálculo automático)' if usa_result_calc else 'InfoCRContrib (lançamento manual)'}")
+        
         for periodo in periodos:
             # Criar elemento calcTrib com atributos
             calc_trib_elem = etree.SubElement(
@@ -639,62 +648,60 @@ def generate_s2501_xml(
                 vrBcCpMensal=format_decimal(periodo.vrBcCpMensal or 0)
             )
             
-            # Buscar códigos de receita de contribuição deste período (lançamento manual)
-            cr_contrib = db.query(models.InfoCRContrib).filter(
-                models.InfoCRContrib.calc_trib_id == periodo.id
-            ).all()
-            
-            # Adicionar infoCRContrib como filhos de calcTrib (lançamento manual)
-            for cr in cr_contrib:
-                etree.SubElement(
-                    calc_trib_elem,
-                    "infoCRContrib",
-                    tpCR=format_tpcr_s2501(cr.tpCR),
-                    vrCR=format_decimal(cr.vrCR)
-                )
-            
-            # Buscar contribuições calculadas automaticamente (result_calc)
-            periodo_str = periodo.perRef  # Ex: "05/2025"
-            if periodo_str and '/' in periodo_str:
-                mes, ano = periodo_str.split('/')
-                periodo_date = f"{ano}-{mes.zfill(2)}-01"
-                
-                result_calc = db.query(models.ResultCalc).filter(
-                    models.ResultCalc.cpf == cpf_trab,
-                    models.ResultCalc.proceso == processo,
-                    models.ResultCalc.periodo == periodo_date
-                ).first()
-                
-                if result_calc:
-                    # Lista de contribuições: (valor, codigo_receita)
-                    contribuicoes = [
-                        (result_calc.insstotal, result_calc.codreceitainss),
-                        (result_calc.gilrat, result_calc.codreceitagilrat),
-                        (result_calc.contribpatronal, result_calc.contribpatrondecreceita),
-                        (result_calc.saleduc, result_calc.saleducreceita),
-                        (result_calc.incra, result_calc.incrareceita),
-                        (result_calc.senai, result_calc.senaireceita),
-                        (result_calc.sesi, result_calc.sesireceita),
-                        (result_calc.sebrae, result_calc.sebraireceita),
-                        (result_calc.senac, result_calc.senacreceita),
-                        (result_calc.sesc, result_calc.sescreceita),
-                        (result_calc.dpc, result_calc.dpcreceita),
-                        (result_calc.fundaerov, result_calc.fundaerocreceita),
-                        (result_calc.sest, result_calc.sestreceita),
-                        (result_calc.senat, result_calc.senatreceita),
-                        (result_calc.senar, result_calc.senarreceita),
-                        (result_calc.sescoop, result_calc.sescoopreceita),
-                    ]
+            if usa_result_calc:
+                # CÁLCULO AUTOMÁTICO: usar tabela ResultCalc (filtrada por CPF + processo)
+                periodo_str = periodo.perRef  # Ex: "05/2025"
+                if periodo_str and '/' in periodo_str:
+                    mes, ano = periodo_str.split('/')
+                    periodo_date = f"{ano}-{mes.zfill(2)}-01"
                     
-                    # Adicionar apenas contribuições com valor > 0
-                    for valor, codigo in contribuicoes:
-                        if valor and float(valor) > 0 and codigo:
-                            etree.SubElement(
-                                calc_trib_elem,
-                                "infoCRContrib",
-                                tpCR=str(codigo),
-                                vrCR=format_decimal(valor)
-                            )
+                    result_calc = db.query(models.ResultCalc).filter(
+                        models.ResultCalc.cpf == cpf_trab,
+                        models.ResultCalc.proceso == processo,
+                        models.ResultCalc.periodo == periodo_date
+                    ).first()
+                    
+                    if result_calc:
+                        contribuicoes = [
+                            (result_calc.insstotal, result_calc.codreceitainss),
+                            (result_calc.gilrat, result_calc.codreceitagilrat),
+                            (result_calc.contribpatronal, result_calc.contribpatrondecreceita),
+                            (result_calc.saleduc, result_calc.saleducreceita),
+                            (result_calc.incra, result_calc.incrareceita),
+                            (result_calc.senai, result_calc.senaireceita),
+                            (result_calc.sesi, result_calc.sesireceita),
+                            (result_calc.sebrae, result_calc.sebraireceita),
+                            (result_calc.senac, result_calc.senacreceita),
+                            (result_calc.sesc, result_calc.sescreceita),
+                            (result_calc.dpc, result_calc.dpcreceita),
+                            (result_calc.fundaerov, result_calc.fundaerocreceita),
+                            (result_calc.sest, result_calc.sestreceita),
+                            (result_calc.senat, result_calc.senatreceita),
+                            (result_calc.senar, result_calc.senarreceita),
+                            (result_calc.sescoop, result_calc.sescoopreceita),
+                        ]
+                        
+                        for valor, codigo in contribuicoes:
+                            if valor and float(valor) > 0 and codigo:
+                                etree.SubElement(
+                                    calc_trib_elem,
+                                    "infoCRContrib",
+                                    tpCR=str(codigo),
+                                    vrCR=format_decimal(valor)
+                                )
+            else:
+                # LANÇAMENTO MANUAL: usar tabela InfoCRContrib (via CalcTrib do trabalhador)
+                cr_contrib = db.query(models.InfoCRContrib).filter(
+                    models.InfoCRContrib.calc_trib_id == periodo.id
+                ).all()
+                
+                for cr in cr_contrib:
+                    etree.SubElement(
+                        calc_trib_elem,
+                        "infoCRContrib",
+                        tpCR=format_tpcr_s2501(cr.tpCR),
+                        vrCR=format_decimal(cr.vrCR)
+                    )
     
     # infoCRIRRF - Estrutura com suporte a parcelamento
     # Se houver parcelamento, usar dados das tabelas de parcelamento
@@ -747,9 +754,9 @@ def generate_s2501_xml(
                 if parcela_ir.vrPrevOficial13 is not None and float(parcela_ir.vrPrevOficial13) > 0:
                     info_ir_elem.set("vrPrevOficial13", format_decimal(parcela_ir.vrPrevOficial13))
                 if parcela_ir.vlrRendIsenNTrib is not None and float(parcela_ir.vlrRendIsenNTrib) > 0:
-                    info_ir_elem.set("vlrRendIsenNTrib", format_decimal(parcela_ir.vlrRendIsenNTrib))
+                    info_ir_elem.set("vrRendIsenNTrib", format_decimal(parcela_ir.vlrRendIsenNTrib))
                 if parcela_ir.descRedimentolsenNTrib:
-                    info_ir_elem.set("descRedimentolsenNTrib", str(parcela_ir.descRedimentolsenNTrib))
+                    info_ir_elem.set("descIsenNTrib", str(parcela_ir.descRedimentolsenNTrib))
             
             # Na 1ª parcela, incluir também infoRRA, dedDepen, penAlim, etc. dos dados originais
             if is_primeira_parcela:
@@ -784,7 +791,7 @@ def generate_s2501_xml(
                 vrCR=format_decimal(vrCR_dividido)
             )
             
-            # infoIR - dividir valores pelo número de parcelas
+            # infoIR - dividir valores pelo número de parcelas, omitir campos zerados
             if cr_irrf.infoIR:
                 info_ir = cr_irrf.infoIR
                 info_ir_elem = etree.SubElement(info_cr_irrf_elem, "infoIR")
@@ -795,33 +802,33 @@ def generate_s2501_xml(
                         return None
                     return float(valor) / fator_divisao
                 
-                # Adicionar todos os campos do infoIR (divididos pelo número de parcelas)
-                if info_ir.vrJurosMora is not None:
+                # Adicionar campos do infoIR apenas se valor > 0 (evita rejeição eSocial)
+                if info_ir.vrJurosMora is not None and float(info_ir.vrJurosMora) > 0:
                     info_ir_elem.set("vrJurosMora", format_decimal(dividir_valor(info_ir.vrJurosMora)))
-                if info_ir.vrJurosMora13 is not None:
+                if info_ir.vrJurosMora13 is not None and float(info_ir.vrJurosMora13) > 0:
                     info_ir_elem.set("vrJurosMora13", format_decimal(dividir_valor(info_ir.vrJurosMora13)))
-                if info_ir.vrPrevOficial is not None:
+                if info_ir.vrPrevOficial is not None and float(info_ir.vrPrevOficial) > 0:
                     info_ir_elem.set("vrPrevOficial", format_decimal(dividir_valor(info_ir.vrPrevOficial)))
-                if info_ir.vrPrevOficial13 is not None:
+                if info_ir.vrPrevOficial13 is not None and float(info_ir.vrPrevOficial13) > 0:
                     info_ir_elem.set("vrPrevOficial13", format_decimal(dividir_valor(info_ir.vrPrevOficial13)))
-                if info_ir.vrRendTrib is not None:
+                if info_ir.vrRendTrib is not None and float(info_ir.vrRendTrib) > 0:
                     info_ir_elem.set("vrRendTrib", format_decimal(dividir_valor(info_ir.vrRendTrib)))
-                if info_ir.vrRendTrib13 is not None:
+                if info_ir.vrRendTrib13 is not None and float(info_ir.vrRendTrib13) > 0:
                     info_ir_elem.set("vrRendTrib13", format_decimal(dividir_valor(info_ir.vrRendTrib13)))
-                if info_ir.vrRendMoleGrave is not None:
+                if info_ir.vrRendMoleGrave is not None and float(info_ir.vrRendMoleGrave) > 0:
                     info_ir_elem.set("vrRendMoleGrave", format_decimal(dividir_valor(info_ir.vrRendMoleGrave)))
-                if info_ir.vrRendMoleGrave13 is not None:
+                if info_ir.vrRendMoleGrave13 is not None and float(info_ir.vrRendMoleGrave13) > 0:
                     info_ir_elem.set("vrRendMoleGrave13", format_decimal(dividir_valor(info_ir.vrRendMoleGrave13)))
-                if info_ir.vrRendIsen65 is not None:
+                if info_ir.vrRendIsen65 is not None and float(info_ir.vrRendIsen65) > 0:
                     info_ir_elem.set("vrRendIsen65", format_decimal(dividir_valor(info_ir.vrRendIsen65)))
-                if info_ir.vrRendIsen65Dec is not None:
+                if info_ir.vrRendIsen65Dec is not None and float(info_ir.vrRendIsen65Dec) > 0:
                     info_ir_elem.set("vrRendIsen65Dec", format_decimal(dividir_valor(info_ir.vrRendIsen65Dec)))
                 
                 # Outros Rendimentos Isentos e Descrição (também divididos)
                 if info_ir.vlrRendIsenNTrib is not None and float(info_ir.vlrRendIsenNTrib) > 0:
-                    info_ir_elem.set("vlrRendIsenNTrib", format_decimal(dividir_valor(info_ir.vlrRendIsenNTrib)))
+                    info_ir_elem.set("vrRendIsenNTrib", format_decimal(dividir_valor(info_ir.vlrRendIsenNTrib)))
                 if info_ir.descRedimentolsenNTrib:
-                    info_ir_elem.set("descRedimentolsenNTrib", str(info_ir.descRedimentolsenNTrib))
+                    info_ir_elem.set("descIsenNTrib", str(info_ir.descRedimentolsenNTrib))
                 
                 # rendIsen0561 (se houver valores) - também divididos pelo fator
                 if info_ir.rendIsen0561:
@@ -1456,30 +1463,43 @@ def generate_s2500_xml_from_tables(draft_id: int, db: Session, ide_transmissor: 
             etree.SubElement(info_contr_elem, "indNatAtiv").text = contr.indNatAtiv
         if contr.indMotDeslig:
             etree.SubElement(info_contr_elem, "indMotDeslig").text = contr.indMotDeslig
-        if contr.indUnic:
-            etree.SubElement(info_contr_elem, "indUnic").text = contr.indUnic
-        # matricula: XSD = O se indContr=S, N (não informar) se indContr=N
-        if contr.matricula and contr.indContr == "S":
+        # matricula: XSD diz incluir tanto para indContr=S quanto indContr=N
+        # "Se indContr=N, deve ser criada uma matrícula para o trabalhador"
+        # "Se indContr=S, deve corresponder à matrícula existente no RET"
+        # Não informar somente no caso de TSVE cadastrado em versão anterior a S-1.0
+        if contr.matricula:
             etree.SubElement(info_contr_elem, "matricula").text = contr.matricula
-        # codCateg: XSD = O se indContr=N, N se indContr=S com matricula
+        # codCateg: XSD = obrigatório e EXCLUSIVO se indContr=N OU matricula não preenchido
         if contr.codCateg and (contr.indContr == "N" or not contr.matricula):
             etree.SubElement(info_contr_elem, "codCateg").text = str(contr.codCateg)
+        # dtInicio: XSD = obrigatório e EXCLUSIVO se (tpContr=6 E indContr=N) OU matricula não preenchido
+        if contr.dtInicio and ((contr.tpContr == "6" and contr.indContr == "N") or not contr.matricula):
+            etree.SubElement(info_contr_elem, "dtInicio").text = format_data(contr.dtInicio)
 
-        # dtInicio é CONDICIONAL: só incluir se indReint='S' ou tpContr='9'
-        if contr.dtInicio:
-            if contr.indReint == "S" or contr.tpContr == "9":
-                etree.SubElement(info_contr_elem, "dtInicio").text = format_data(contr.dtInicio)
-
-        # infoCompl (condicional - se há CBO ou natAtividade)
-        if contr.codCBO or contr.natAtividade:
+        # infoCompl — CONDICAO_GRUPO: O (se indContr=N); N (nos demais casos)
+        # XSD: NÃO incluir infoCompl quando indContr=S
+        has_remuneracoes = hasattr(contr, 'remuneracoes') and contr.remuneracoes
+        has_info_vinc = contr.tpRegTrab or contr.tpRegPrev or contr.dtAdm
+        if contr.indContr == "N" and (contr.codCBO or contr.natAtividade or has_remuneracoes or has_info_vinc):
             info_compl = etree.SubElement(info_contr_elem, "infoCompl")
             if contr.codCBO:
                 etree.SubElement(info_compl, "codCBO").text = contr.codCBO
             if contr.natAtividade:
                 etree.SubElement(info_compl, "natAtividade").text = contr.natAtividade
 
+            # remuneracao (0-99) — XSD: entre natAtividade e infoVinc
+            # OBRIGATÓRIO se tpContr≠6 E tpRegTrab=1 (CLT) OU codCateg in [721,722,771]
+            if has_remuneracoes:
+                for remun in contr.remuneracoes:
+                    remun_elem = etree.SubElement(info_compl, "remuneracao")
+                    etree.SubElement(remun_elem, "dtRemun").text = format_data(remun.dtRemun)
+                    etree.SubElement(remun_elem, "vrSalFx").text = format_decimal_optional(remun.vrSalFx) or "0.00"
+                    etree.SubElement(remun_elem, "undSalFixo").text = remun.undSalFixo or "5"
+                    if remun.dscSalVar and remun.undSalFixo in ("6", "7"):
+                        etree.SubElement(remun_elem, "dscSalVar").text = remun.dscSalVar
+
             # infoVinc (condicional - dentro de infoCompl)
-            if contr.tpRegTrab or contr.tpRegPrev or contr.dtAdm:
+            if has_info_vinc:
                 info_vinc = etree.SubElement(info_compl, "infoVinc")
                 if contr.tpRegTrab:
                     etree.SubElement(info_vinc, "tpRegTrab").text = contr.tpRegTrab
@@ -1501,6 +1521,29 @@ def generate_s2500_xml_from_tables(draft_id: int, db: Session, ide_transmissor: 
                     if contr.dur_objDet:
                         etree.SubElement(duracao, "objDet").text = contr.dur_objDet
 
+                # observacoes (0-99) — XSD: entre duracao e sucessaoVinc
+                if contr.observacoes:
+                    import json as _json_obs
+                    obs_list = _json_obs.loads(contr.observacoes) if isinstance(contr.observacoes, str) else contr.observacoes
+                    for obs in obs_list:
+                        obs_text = obs.get("observacao", "") if isinstance(obs, dict) else str(obs)
+                        if obs_text:
+                            obs_elem = etree.SubElement(info_vinc, "observacoes")
+                            etree.SubElement(obs_elem, "observacao").text = obs_text[:999]
+
+                # sucessaoVinc (opcional)
+                if contr.sucessaoVinc_tpInsc or contr.sucessaoVinc_nrInsc:
+                    suces_elem = etree.SubElement(info_vinc, "sucessaoVinc")
+                    if contr.sucessaoVinc_tpInsc:
+                        etree.SubElement(suces_elem, "tpInsc").text = contr.sucessaoVinc_tpInsc
+                    if contr.sucessaoVinc_nrInsc:
+                        etree.SubElement(suces_elem, "nrInsc").text = ''.join(filter(str.isdigit, contr.sucessaoVinc_nrInsc))
+                    if contr.sucessaoVinc_matricAnt:
+                        etree.SubElement(suces_elem, "matricAnt").text = contr.sucessaoVinc_matricAnt
+                    # XSD usa dtTransf, frontend armazena como dtAdm
+                    if contr.sucessaoVinc_dtAdm:
+                        etree.SubElement(suces_elem, "dtTransf").text = format_data(contr.sucessaoVinc_dtAdm)
+
                 # infoDeslig (condicional)
                 if contr.dtDeslig:
                     info_deslig = etree.SubElement(info_vinc, "infoDeslig")
@@ -1515,6 +1558,43 @@ def generate_s2500_xml_from_tables(draft_id: int, db: Session, ide_transmissor: 
                         etree.SubElement(info_deslig, "percAliment").text = format_decimal_optional(contr.percAliment) or contr.percAliment
                     if contr.vrAlim:
                         etree.SubElement(info_deslig, "vrAlim").text = format_decimal_optional(contr.vrAlim) or contr.vrAlim
+
+            # infoTerm (XSD: se tpContr=6, dentro de infoCompl, irmão de infoVinc)
+            if contr.infoTerm_dtTerm and contr.tpContr == "6":
+                info_term_elem = etree.SubElement(info_compl, "infoTerm")
+                etree.SubElement(info_term_elem, "dtTerm").text = format_data(contr.infoTerm_dtTerm)
+                if contr.infoTerm_mtvDesligTSV:
+                    etree.SubElement(info_term_elem, "mtvDesligTSV").text = contr.infoTerm_mtvDesligTSV
+
+        # mudCategAtiv (0-99) — XSD: dentro de infoContr, entre infoCompl e unicContr
+        if contr.mudCategAtiv:
+            import json as _json_mud
+            mud_list = _json_mud.loads(contr.mudCategAtiv) if isinstance(contr.mudCategAtiv, str) else contr.mudCategAtiv
+            for mud in mud_list:
+                if not mud:
+                    continue
+                mud_elem = etree.SubElement(info_contr_elem, "mudCategAtiv")
+                if mud.get("codCateg"):
+                    etree.SubElement(mud_elem, "codCateg").text = str(mud["codCateg"])
+                if mud.get("natAtividade"):
+                    etree.SubElement(mud_elem, "natAtividade").text = str(mud["natAtividade"])
+                if mud.get("dtMudCategAtiv"):
+                    etree.SubElement(mud_elem, "dtMudCategAtiv").text = format_data(mud["dtMudCategAtiv"])
+
+        # unicContr (0-99) — XSD: dentro de infoContr, entre mudCategAtiv e ideEstab
+        if contr.unicContr:
+            import json as _json_unic
+            unic_list = _json_unic.loads(contr.unicContr) if isinstance(contr.unicContr, str) else contr.unicContr
+            for unic in unic_list:
+                if not unic:
+                    continue
+                unic_elem = etree.SubElement(info_contr_elem, "unicContr")
+                if unic.get("matUnic"):
+                    etree.SubElement(unic_elem, "matUnic").text = unic["matUnic"]
+                if unic.get("codCateg"):
+                    etree.SubElement(unic_elem, "codCateg").text = str(unic["codCateg"])
+                if unic.get("dtInicio"):
+                    etree.SubElement(unic_elem, "dtInicio").text = format_data(unic["dtInicio"])
 
         # ideEstab (via relationship ou query)
         estab = contr.ide_estab  # relationship uselist=False
@@ -1627,6 +1707,17 @@ def generate_s2500_xml_from_tables(draft_id: int, db: Session, ide_transmissor: 
                         etree.SubElement(info_fgts, "vrBcFGTSSefip").text = fgts_sefip
                     if fgts_dec:
                         etree.SubElement(info_fgts, "vrBcFGTSDecAnt").text = fgts_dec
+
+                # infoInterm (0-31) — dias trabalhados para intermitentes (codCateg=111)
+                if per.infoInterm:
+                    import json as _json_interm
+                    interm_list = _json_interm.loads(per.infoInterm) if isinstance(per.infoInterm, str) else per.infoInterm
+                    for interm in interm_list:
+                        if not interm:
+                            continue
+                        interm_elem = etree.SubElement(ide_periodo, "infoInterm")
+                        if interm.get("dia"):
+                            etree.SubElement(interm_elem, "dia").text = str(interm["dia"])
 
     # ── Gerar string XML ──
     xml_string = etree.tostring(
