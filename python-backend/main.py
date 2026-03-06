@@ -3875,7 +3875,7 @@ def criar_s2500_processo(
         novo = models.S2500Draft(
             company_id=str(data.get("company_id", "")),
             employee_id=str(data.get("employee_id", "")),
-            form_data=None,  # Não usa mais JSON blob — dados vão nas tabelas normalizadas
+            form_data="{}",  # Não usa mais JSON blob — dados vão nas tabelas normalizadas (SQLite NOT NULL constraint)
             status="rascunho",
             username=current_user.username,
             created_at=datetime.utcnow(),
