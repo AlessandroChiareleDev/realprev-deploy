@@ -2,13 +2,12 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 
 /**
- * Hook customizado para gerenciar auto-save de drafts do S-2500
+ * DEPRECATED — Este hook salvava o formData inteiro como JSON blob via POST /api/s2500/draft.
+ * Substituído por useStepSave.js que salva dados diretamente nas tabelas normalizadas.
  * 
- * @param {Object} formData - Dados do formulário
- * @param {Number} companyId - ID da empresa
- * @param {Number} employeeId - ID do funcionário
- * @param {Number} autoSaveInterval - Intervalo de auto-save em ms (padrão: 30000 = 30s)
- * @returns {Object} - { isSaving, lastSaved, saveDraft, savedDraftId }
+ * Mantido como referência. NÃO é importado por nenhum componente de produção.
+ * 
+ * @deprecated Use useStepSave em vez deste hook.
  */
 export const useAutoSave = (formData, companyId, employeeId, autoSaveInterval = 30000) => {
     const [isSaving, setIsSaving] = useState(false);

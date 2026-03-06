@@ -1740,12 +1740,14 @@ def generate_s2500_xml_from_tables(draft_id: int, db: Session, ide_transmissor: 
 
 def generate_s2500_xml_from_draft(draft_data: dict, ide_transmissor: dict = None) -> tuple:
     """
-    Gera XML S-2500 (Processo Trabalhista) a partir dos dados do rascunho.
+    DEPRECATED — Gerava XML S-2500 a partir do JSON blob (form_data).
+    Use generate_s2500_xml_from_tables() que lê dados das tabelas normalizadas.
+    
+    Mantido como referência — NÃO é chamado por nenhum endpoint.
     
     Args:
         draft_data: Dicionário com formData do rascunho
         ide_transmissor: Dicionário com tpInsc e nrInsc do transmissor (opcional)
-                        Se não fornecido, usa dados do ideEmpregador
         
     Returns:
         Tupla (xml_string, dados_dict)

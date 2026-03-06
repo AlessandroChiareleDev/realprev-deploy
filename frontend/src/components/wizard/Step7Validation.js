@@ -8,7 +8,7 @@ const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
  * MEGA GLOW UP - Design moderno com resumo completo
  */
 export default function Step7Validation() {
-  const { formData, companyId, employeeId, setDraftId } = useWizard();
+  const { formData, companyId, employeeId, draftId, setDraftId } = useWizard();
   const [validationResult, setValidationResult] = useState({ errors: [], warnings: [], isValid: false });
   const [isSaving, setIsSaving] = useState(false);
   const [saveResult, setSaveResult] = useState(null);
@@ -60,7 +60,7 @@ export default function Step7Validation() {
   }, [validateForm]);
 
   // ============================================================================
-  // SALVAR DRAFT
+  // SALVAR VIA TABELAS NORMALIZADAS (sem JSON blob)
   // ============================================================================
   const handleSave = async () => {
     setIsSaving(true);
@@ -68,32 +68,48 @@ export default function Step7Validation() {
 
     try {
       const token = localStorage.getItem('access_token');
-      
-      const payload = {
-        company_id: companyId ? parseInt(companyId) : null,
-        employee_id: employeeId ? parseInt(employeeId) : null,
-        formData: formData,
-        status: 'draft',
-        createdAt: new Date().toISOString()
+      const headers = {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
       };
 
-      // Sempre usar POST - o backend trata criação/atualização
-      const response = await fetch(`${API_URL}/api/s2500/draft`, {
+      // Garantir que o processo existe
+      let pid = draftId;
+      if (!pid) {
+        // Criar processo vazio
+        const createResponse = await fetch(`${API_URL}/api/s2500/processos`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            company_id: companyId ? parseInt(companyId) : null,
+            employee_id: employeeId ? parseInt(employeeId) : null
+          })
+        });
+        if (!createResponse.ok) {
+          const err = await createResponse.json();
+          throw new Error(err.detail || 'Falha ao criar processo');
+        }
+        const createData = await createResponse.json();
+        pid = createData.id || createData.processo_id;
+        if (pid) setDraftId(pid);
+      }
+
+      // Salvar TODOS os steps via endpoint save-all (tabelas normalizadas)
+      const response = await fetch(`${API_URL}/api/s2500/${pid}/save-all`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify(payload)
+        headers,
+        body: JSON.stringify({
+          formData,
+          status: 'rascunho'
+        })
       });
 
       if (response.ok) {
         const data = await response.json();
-        const newId = data.id || data._id;
-        if (newId) setDraftId(newId);
+        const savedId = data.draft_id || String(pid);
         setSaveResult({ 
           success: true, 
-          message: `✅ Salvo com sucesso! ID: ${newId?.slice(-8) || 'OK'}` 
+          message: `✅ Salvo com sucesso! ID: ${String(savedId).slice(-8) || 'OK'}` 
         });
       } else {
         const error = await response.json();

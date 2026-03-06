@@ -3082,7 +3082,6 @@ def get_company_by_id(
 def _draft_to_dict(d):
     """Converte S2500Draft ORM para dict — SEM formData (table-centric)"""
     import json as json_lib
-    form_data = json_lib.loads(d.form_data) if d.form_data else {}
 
     # Buscar dados de S2500InfoProcesso (via backref)
     info_proc = d.info_processo_s2500[0] if d.info_processo_s2500 else None
@@ -3090,17 +3089,20 @@ def _draft_to_dict(d):
     # Buscar dados de assinatura (ideResp) do S2500IdeEmpregador
     ide_emp = d.ide_empregador_s2500[0] if d.ide_empregador_s2500 else None
 
+    # Buscar nmTrab e cnpj das tabelas normalizadas (sem blob)
+    ide_trab = d.ide_trab_s2500[0] if d.ide_trab_s2500 else None
+
     return {
         "id": str(d.id),
         "company_id": d.company_id,
         "employee_id": d.employee_id,
         "cpfTrab": d.cpf_trab,
-        "nmTrab": d.nm_trab or form_data.get("ideTrab", {}).get("nmTrab"),
+        "nmTrab": d.nm_trab or (ide_trab.nmTrab if ide_trab else None),
         "nrProcTrab": d.nr_proc_trab,
-        "cnpj": d.nr_insc or form_data.get("ideEmpregador", {}).get("nrInsc"),
+        "cnpj": d.nr_insc or (ide_emp.nrInsc if ide_emp else None),
         "origem": info_proc.origem if info_proc else None,
         "dtSentenca": info_proc.dtSent if info_proc else None,
-        "xmlContent": d.xml_gerado or form_data.get("xmlGerado"),
+        "xmlContent": d.xml_gerado,
         "status": d.status,
         "createdAt": d.created_at.isoformat() if d.created_at else None,
         "updatedAt": d.updated_at.isoformat() if d.updated_at else None,
@@ -3137,13 +3139,17 @@ def _draft_to_dict(d):
     }
 
 def _get_form_data(draft):
-    """Carrega formData JSON de um S2500Draft ORM object (LEGADO — usar _reconstruct_form_data_from_tables)"""
+    """DEPRECATED — Carregava formData JSON de um S2500Draft ORM object.
+    Não mais utilizado. Dados vêm das tabelas normalizadas via _reconstruct_form_data_from_tables()."""
     import json as json_lib
+    logging.warning("⚠️ _get_form_data() chamado — DEPRECATED! Não deve mais ser usado.")
     return json_lib.loads(draft.form_data) if draft.form_data else {}
 
 def _save_form_data(draft, form_data):
-    """Salva formData JSON num S2500Draft ORM object"""
+    """DEPRECATED — Salvava formData JSON num S2500Draft ORM object.
+    Não mais utilizado. Dados são salvos via endpoints granulares (/api/s2500/{id}/save-all)."""
     import json as json_lib
+    logging.warning("⚠️ _save_form_data() chamado — DEPRECATED! Não deve mais ser usado.")
     draft.form_data = json_lib.dumps(form_data, ensure_ascii=False)
 
 
@@ -3153,11 +3159,11 @@ def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
     Inverso de _sync_s2500_draft_to_tables().
     
     Retorna o mesmo dict que o frontend espera (compatível com INITIAL_FORM_DATA do WizardContext).
-    Se as tabelas estão vazias, retorna fallback do JSON blob.
+    Não usa fallback para JSON blob — dados vêm exclusivamente das tabelas normalizadas.
     """
     import json as json_lib
 
-    # Buscar o draft para fallback
+    # Buscar o draft
     draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == draft_id).first()
     if not draft:
         return {}
@@ -3167,10 +3173,10 @@ def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
         models.S2500IdeEvento.draft_id == draft_id
     ).first()
 
-    # Se não tem dados normalizados, fallback para JSON blob
+    # Se não tem dados normalizados, retornar estrutura vazia (NÃO usa blob)
     if not ide_evento_row:
-        logging.info(f"[Reconstruct] Draft {draft_id}: sem dados normalizados, fallback para JSON blob")
-        return json_lib.loads(draft.form_data) if draft.form_data else {}
+        logging.info(f"[Reconstruct] Draft {draft_id}: sem dados normalizados — retornando estrutura vazia")
+        return {}
 
     ide_evento = {
         "indRetif": ide_evento_row.indRetif or "1",
@@ -3388,10 +3394,9 @@ def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
         "periodos": periodos_list if info_contr_rows else []
     }
 
-    # 7. Preservar xmlGerado e validacao do JSON blob (não estão nas tabelas normalizadas)
-    json_blob = json_lib.loads(draft.form_data) if draft.form_data else {}
-    xml_gerado = json_blob.get("xmlGerado") or draft.xml_gerado
-    validacao = json_blob.get("validacao", {"errors": [], "warnings": [], "isValid": False})
+    # 7. xmlGerado e validacao — direto das colunas do draft (sem JSON blob)
+    xml_gerado = draft.xml_gerado
+    validacao = {"errors": [], "warnings": [], "isValid": False}
 
     form_data = {
         "ideEvento": ide_evento,
@@ -3449,11 +3454,14 @@ def save_s2500_draft(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Salva um rascunho de S-2500 no SQLite
-    OBRIGATÓRIO: company_id e employee_id para garantir unicidade por empresa/funcionário
+    DEPRECATED — Endpoint legado que salva JSON blob no form_data.
+    Use POST /api/s2500/processos + POST /api/s2500/{id}/save-all para salvar via tabelas normalizadas.
     
-    TAMBÉM ATUALIZA O CACHE s2500_worker_cache para compartilhar dados com S-2501
+    Mantido temporariamente para compatibilidade, mas emite warning no log.
     """
+    logging.warning("⚠️ POST /api/s2500/draft CHAMADO — endpoint DEPRECATED! "
+                    f"Caller: user={current_user.username}. "
+                    "Use POST /api/s2500/processos + POST /api/s2500/{{id}}/save-all.")
     try:
         import json as json_lib
         from datetime import datetime, timedelta
@@ -3621,8 +3629,10 @@ def _extract_grau_exp(info_ag_nocivo):
 
 def _sync_s2500_draft_to_tables(db: Session, draft_id: int, form_data: dict):
     """
-    Sincroniza os dados do form_data JSON do S-2500 para tabelas normalizadas.
-    Limpa dados anteriores do draft e recria (upsert simples).
+    Sincroniza os dados do formData dict para tabelas normalizadas S-2500.
+    Estratégia DELETE ALL + INSERT (aceitável para save-all bulk).
+    Chamado por: POST /save-all e POST /draft (deprecated).
+    Os endpoints granulares (/ide-evento, /ide-empregador, etc.) já fazem upsert individual.
     """
     from sqlalchemy import delete
 
@@ -3844,6 +3854,617 @@ def _sync_s2500_draft_to_tables(db: Session, draft_id: int, form_data: dict):
     db.commit()
     logging.info(f"S-2500 tabelas normalizadas sincronizadas para draft {draft_id}: "
                  f"{len(periodos)} períodos")
+
+
+# ==================== ENDPOINTS GRANULARES S-2500 (SEM DRAFT / TABLE-CENTRIC) ====================
+# Fase 1: Endpoints granulares que salvam direto nas tabelas normalizadas
+# Cada step do wizard tem seu endpoint — não precisa mais do JSON blob intermediário.
+# O endpoint legado POST /api/s2500/draft continua funcionando em paralelo.
+
+@app.post("/api/s2500/processos")
+def criar_s2500_processo(
+    data: dict,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Cria um processo S-2500 vazio (sem dados) e retorna o ID.
+    O frontend deve chamar isso ao abrir o wizard pela primeira vez.
+    """
+    try:
+        novo = models.S2500Draft(
+            company_id=str(data.get("company_id", "")),
+            employee_id=str(data.get("employee_id", "")),
+            form_data=None,  # Não usa mais JSON blob — dados vão nas tabelas normalizadas
+            status="rascunho",
+            username=current_user.username,
+            created_at=datetime.utcnow(),
+            updated_at=datetime.utcnow()
+        )
+        db.add(novo)
+        db.commit()
+        db.refresh(novo)
+        logging.info(f"[S2500-GRANULAR] Processo criado: id={novo.id}")
+        return {"success": True, "id": novo.id, "processo_id": novo.id}
+    except Exception as e:
+        logging.error(f"Erro ao criar processo S-2500: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/s2500/{processo_id}/ide-evento")
+def save_s2500_ide_evento(
+    processo_id: int,
+    data: dict,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Step 1 — Salva ideEvento direto na tabela normalizada.
+    Upsert: se já existe para este processo_id, atualiza. Senão, cria.
+    """
+    try:
+        # Validar que o processo existe
+        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == processo_id).first()
+        if not draft:
+            raise HTTPException(status_code=404, detail="Processo não encontrado")
+
+        existing = db.query(models.S2500IdeEvento).filter(
+            models.S2500IdeEvento.draft_id == processo_id
+        ).first()
+
+        if existing:
+            existing.indRetif = data.get("indRetif")
+            existing.nrRecibo = data.get("nrRecibo") or None
+            existing.tpAmb = data.get("tpAmb")
+            existing.procEmi = data.get("procEmi")
+            existing.verProc = data.get("verProc")
+        else:
+            new_row = models.S2500IdeEvento(
+                draft_id=processo_id,
+                indRetif=data.get("indRetif"),
+                nrRecibo=data.get("nrRecibo") or None,
+                tpAmb=data.get("tpAmb"),
+                procEmi=data.get("procEmi"),
+                verProc=data.get("verProc"),
+            )
+            db.add(new_row)
+
+        draft.updated_at = datetime.utcnow()
+        db.commit()
+        logging.info(f"[S2500-GRANULAR] ideEvento salvo para processo {processo_id}")
+        return {"success": True, "processo_id": processo_id, "step": "ideEvento"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao salvar ideEvento: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/s2500/{processo_id}/ide-empregador")
+def save_s2500_ide_empregador(
+    processo_id: int,
+    data: dict,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Step 2 — Salva ideEmpregador direto na tabela normalizada.
+    """
+    try:
+        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == processo_id).first()
+        if not draft:
+            raise HTTPException(status_code=404, detail="Processo não encontrado")
+
+        ide_resp = data.get("ideResp") or {}
+
+        existing = db.query(models.S2500IdeEmpregador).filter(
+            models.S2500IdeEmpregador.draft_id == processo_id
+        ).first()
+
+        if existing:
+            existing.tpInsc = data.get("tpInsc")
+            existing.nrInsc = data.get("nrInsc")
+            existing.ideResp_tpInsc = ide_resp.get("tpInsc") if ide_resp else None
+            existing.ideResp_nrInsc = ide_resp.get("nrInsc") if ide_resp else None
+            existing.ideResp_dtAdmRespDir = ide_resp.get("dtAdmRespDir") if ide_resp else None
+            existing.ideResp_matRespDir = ide_resp.get("matRespDir") if ide_resp else None
+        else:
+            new_row = models.S2500IdeEmpregador(
+                draft_id=processo_id,
+                tpInsc=data.get("tpInsc"),
+                nrInsc=data.get("nrInsc"),
+                ideResp_tpInsc=ide_resp.get("tpInsc") if ide_resp else None,
+                ideResp_nrInsc=ide_resp.get("nrInsc") if ide_resp else None,
+                ideResp_dtAdmRespDir=ide_resp.get("dtAdmRespDir") if ide_resp else None,
+                ideResp_matRespDir=ide_resp.get("matRespDir") if ide_resp else None,
+            )
+            db.add(new_row)
+
+        # Atualizar campo indexado na tabela mestre
+        nr_insc = (data.get("nrInsc") or "").replace(".", "").replace("/", "").replace("-", "")
+        if nr_insc:
+            draft.nr_insc = nr_insc
+        draft.updated_at = datetime.utcnow()
+        db.commit()
+        logging.info(f"[S2500-GRANULAR] ideEmpregador salvo para processo {processo_id}")
+        return {"success": True, "processo_id": processo_id, "step": "ideEmpregador"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao salvar ideEmpregador: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/s2500/{processo_id}/info-processo")
+def save_s2500_info_processo(
+    processo_id: int,
+    data: dict,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Step 3 — Salva infoProcesso + dadosCompl direto na tabela normalizada.
+    """
+    try:
+        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == processo_id).first()
+        if not draft:
+            raise HTTPException(status_code=404, detail="Processo não encontrado")
+
+        dados_compl = data.get("dadosCompl", {}) or {}
+        info_proc_jud = dados_compl.get("infoProcJud", {}) or {}
+        info_ccp = dados_compl.get("infoCCP", {}) or {}
+
+        existing = db.query(models.S2500InfoProcesso).filter(
+            models.S2500InfoProcesso.draft_id == processo_id
+        ).first()
+
+        fields = {
+            "origem": data.get("origem"),
+            "nrProcTrab": data.get("nrProcTrab"),
+            "obsProcTrab": data.get("obsProcTrab") or None,
+            "dtSent": info_proc_jud.get("dtSent") if info_proc_jud else None,
+            "ufVara": info_proc_jud.get("ufVara") if info_proc_jud else None,
+            "codMunic": info_proc_jud.get("codMunic") if info_proc_jud else None,
+            "idVara": info_proc_jud.get("idVara") if info_proc_jud else None,
+            "dtCCP": info_ccp.get("dtCCP") if info_ccp else None,
+            "tpCCP": info_ccp.get("tpCCP") if info_ccp else None,
+            "cnpjCCP": info_ccp.get("cnpjCCP") if info_ccp else None,
+        }
+
+        if existing:
+            for key, value in fields.items():
+                setattr(existing, key, value)
+        else:
+            new_row = models.S2500InfoProcesso(draft_id=processo_id, **fields)
+            db.add(new_row)
+
+        # Atualizar campo indexado na tabela mestre
+        if data.get("nrProcTrab"):
+            draft.nr_proc_trab = data.get("nrProcTrab")
+        draft.updated_at = datetime.utcnow()
+        db.commit()
+        logging.info(f"[S2500-GRANULAR] infoProcesso salvo para processo {processo_id}")
+        return {"success": True, "processo_id": processo_id, "step": "infoProcesso"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao salvar infoProcesso: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/s2500/{processo_id}/ide-trab")
+def save_s2500_ide_trab(
+    processo_id: int,
+    data: dict,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Step 4 — Salva ideTrab direto na tabela normalizada.
+    Também atualiza o cache s2500_worker_cache para compartilhar com S-2501.
+    """
+    try:
+        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == processo_id).first()
+        if not draft:
+            raise HTTPException(status_code=404, detail="Processo não encontrado")
+
+        cpf_clean = (data.get("cpfTrab") or "").replace(".", "").replace("-", "")
+
+        existing = db.query(models.S2500IdeTrab).filter(
+            models.S2500IdeTrab.draft_id == processo_id
+        ).first()
+
+        if existing:
+            existing.cpfTrab = cpf_clean
+            existing.nmTrab = data.get("nmTrab")
+            existing.dtNascto = data.get("dtNascto")
+        else:
+            new_row = models.S2500IdeTrab(
+                draft_id=processo_id,
+                cpfTrab=cpf_clean,
+                nmTrab=data.get("nmTrab"),
+                dtNascto=data.get("dtNascto"),
+            )
+            db.add(new_row)
+
+        # Atualizar campos indexados na tabela mestre
+        if cpf_clean:
+            draft.cpf_trab = cpf_clean
+        if data.get("nmTrab"):
+            draft.nm_trab = data.get("nmTrab")
+        draft.updated_at = datetime.utcnow()
+        db.commit()
+
+        # Atualizar cache worker S-2500 → S-2501
+        if cpf_clean and draft.company_id:
+            try:
+                cache_entry = db.query(models.S2500WorkerCache).filter(
+                    models.S2500WorkerCache.cpf == cpf_clean,
+                    models.S2500WorkerCache.company_id == str(draft.company_id)
+                ).first()
+                if cache_entry:
+                    cache_entry.nm_trab = data.get("nmTrab", "")
+                    cache_entry.dt_nascto = data.get("dtNascto", "")
+                    cache_entry.source = "S-2500"
+                    cache_entry.draft_id = str(processo_id)
+                    cache_entry.cached_at = datetime.utcnow()
+                    cache_entry.cached_by = current_user.username
+                else:
+                    cache_entry = models.S2500WorkerCache(
+                        cpf=cpf_clean,
+                        company_id=str(draft.company_id),
+                        nm_trab=data.get("nmTrab", ""),
+                        dt_nascto=data.get("dtNascto", ""),
+                        source="S-2500",
+                        draft_id=str(processo_id),
+                        cached_at=datetime.utcnow(),
+                        expires_at=datetime.utcnow() + timedelta(days=90),
+                        cached_by=current_user.username
+                    )
+                    db.add(cache_entry)
+                db.commit()
+            except Exception as cache_err:
+                logging.warning(f"Erro ao atualizar worker cache: {cache_err}")
+
+        logging.info(f"[S2500-GRANULAR] ideTrab salvo para processo {processo_id}")
+        return {"success": True, "processo_id": processo_id, "step": "ideTrab"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao salvar ideTrab: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/s2500/{processo_id}/info-contr")
+def save_s2500_info_contr(
+    processo_id: int,
+    data: dict,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Step 5 — Salva infoContr + ideEstab + remuneracao direto nas tabelas normalizadas.
+    Este é o step mais complexo: trata subtabelas (ideEstab, remuneração).
+    Dados de periodos NÃO são salvos aqui (step 6 separado).
+    """
+    try:
+        import json as _json_contr
+
+        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == processo_id).first()
+        if not draft:
+            raise HTTPException(status_code=404, detail="Processo não encontrado")
+
+        # Buscar ideTrab (necessário para FK)
+        ide_trab = db.query(models.S2500IdeTrab).filter(
+            models.S2500IdeTrab.draft_id == processo_id
+        ).first()
+        if not ide_trab:
+            raise HTTPException(status_code=400, detail="Salve o trabalhador (Step 4) antes do contrato")
+
+        # Limpar contrato antigo e subtabelas (ideEstab, remuneração vinculados via info_contr_id)
+        old_contrs = db.query(models.S2500InfoContr).filter(
+            models.S2500InfoContr.draft_id == processo_id
+        ).all()
+        old_contr_ids = [c.id for c in old_contrs]
+        if old_contr_ids:
+            db.query(models.S2500Remuneracao).filter(
+                models.S2500Remuneracao.info_contr_id.in_(old_contr_ids)
+            ).delete(synchronize_session=False)
+            db.query(models.S2500IdeEstab).filter(
+                models.S2500IdeEstab.info_contr_id.in_(old_contr_ids)
+            ).delete(synchronize_session=False)
+            # Períodos NÃO são deletados aqui — step 6 gerencia os periodos
+        db.query(models.S2500InfoContr).filter(
+            models.S2500InfoContr.draft_id == processo_id
+        ).delete(synchronize_session=False)
+        db.flush()
+
+        # Tratar infoContr como lista (wizard atual envia dict único)
+        contratos_list = [data] if isinstance(data, dict) else (data or [])
+
+        for contr in contratos_list:
+            if not contr:
+                continue
+            info_compl = contr.get("infoCompl", {}) or {}
+            info_vinc = info_compl.get("infoVinc", {}) or {}
+            duracao = info_vinc.get("duracao", {}) or {}
+            info_deslig = info_vinc.get("infoDeslig", {}) or {}
+            suces = info_vinc.get("sucessaoVinc") or {}
+            info_term = info_compl.get("infoTerm") or {}
+
+            db_contr = models.S2500InfoContr(
+                draft_id=processo_id,
+                ide_trab_id=ide_trab.id,
+                tpContr=contr.get("tpContr"),
+                indContr=contr.get("indContr"),
+                indUnic=contr.get("indUnic") or None,
+                dtAdmOrig=contr.get("dtAdmOrig") or None,
+                indReint=contr.get("indReint") or None,
+                indCateg=contr.get("indCateg") or None,
+                indNatAtiv=contr.get("indNatAtiv") or None,
+                indMotDeslig=contr.get("indMotDeslig") or None,
+                matricula=contr.get("matricula") or None,
+                codCateg=contr.get("codCateg") or None,
+                dtInicio=contr.get("dtInicio") or None,
+                codCBO=info_compl.get("codCBO") or None,
+                natAtividade=info_compl.get("natAtividade") or None,
+                tpRegTrab=info_vinc.get("tpRegTrab") or None,
+                tpRegPrev=info_vinc.get("tpRegPrev") or None,
+                dtAdm=info_vinc.get("dtAdm") or None,
+                tmpParc=info_vinc.get("tmpParc") or None,
+                dur_tpContr=duracao.get("tpContr") or None,
+                dur_dtTerm=duracao.get("dtTerm") or None,
+                dur_clauAssec=duracao.get("clauAssec") or None,
+                dur_objDet=duracao.get("objDet") or None,
+                dtDeslig=info_deslig.get("dtDeslig") or None,
+                mtvDeslig=info_deslig.get("mtvDeslig") or None,
+                mtvDesligTSV=info_deslig.get("mtvDesligTSV") or None,
+                dtProjFimAPI=info_deslig.get("dtProjFimAPI") or None,
+                pensAlim=info_deslig.get("pensAlim") or None,
+                percAliment=info_deslig.get("percAliment") or None,
+                vrAlim=info_deslig.get("vrAlim") or None,
+                sucessaoVinc_tpInsc=suces.get("tpInsc") or None,
+                sucessaoVinc_nrInsc=suces.get("nrInsc") or None,
+                sucessaoVinc_matricAnt=suces.get("matricAnt") or None,
+                sucessaoVinc_dtAdm=suces.get("dtAdm") or None,
+                infoTerm_dtTerm=info_term.get("dtTerm") or None,
+                infoTerm_mtvDesligTSV=info_term.get("mtvDesligTSV") or None,
+                observacoes=_json_contr.dumps(info_vinc.get("observacoes") or []) if info_vinc.get("observacoes") else None,
+                mudCategAtiv=_json_contr.dumps(contr.get("mudCategAtiv") or []) if contr.get("mudCategAtiv") else None,
+                unicContr=_json_contr.dumps(contr.get("unicContr") or []) if contr.get("unicContr") else None,
+            )
+            db.add(db_contr)
+            db.flush()
+
+            # Remunerações (0-99)
+            remun_list = info_compl.get("remuneracao", []) or []
+            for remun in remun_list:
+                if not remun or not remun.get("dtRemun"):
+                    continue
+                db_remun = models.S2500Remuneracao(
+                    info_contr_id=db_contr.id,
+                    dtRemun=remun.get("dtRemun") or "",
+                    vrSalFx=remun.get("vrSalFx") or "0",
+                    undSalFixo=remun.get("undSalFixo") or "5",
+                    dscSalVar=remun.get("dscSalVar") or None,
+                )
+                db.add(db_remun)
+
+            # ideEstab + infoVlr (sem periodos — step 6)
+            ide_estab = contr.get("ideEstab", {}) or {}
+            info_vlr = ide_estab.get("infoVlr", {}) or {}
+            if ide_estab:
+                # BUG4 FIX: Se nrInsc do ideEstab vazio, usar nrInsc do ideEmpregador
+                ide_emp_row = db.query(models.S2500IdeEmpregador).filter(
+                    models.S2500IdeEmpregador.draft_id == processo_id
+                ).first()
+                estab_nr_insc = (ide_estab.get("nrInsc") or "").replace(".", "").replace("/", "").replace("-", "")
+                if not estab_nr_insc and ide_emp_row:
+                    estab_nr_insc = (ide_emp_row.nrInsc or "").replace(".", "").replace("/", "").replace("-", "")
+                estab_tp_insc = ide_estab.get("tpInsc") or (ide_emp_row.tpInsc if ide_emp_row else "1")
+                if estab_tp_insc == "2":
+                    estab_tp_insc = "3"
+                    if len(estab_nr_insc) == 11:
+                        estab_nr_insc = estab_nr_insc[:9] + "00000"
+
+                abono_data = info_vlr.get("abono", [])
+                import json as _json_estab
+                db_estab = models.S2500IdeEstab(
+                    info_contr_id=db_contr.id,
+                    tpInsc=estab_tp_insc,
+                    nrInsc=estab_nr_insc,
+                    compIni=info_vlr.get("compIni"),
+                    compFim=info_vlr.get("compFim"),
+                    indReperc=info_vlr.get("indReperc"),
+                    indenSD=info_vlr.get("indenSD"),
+                    indenAbono=info_vlr.get("indenAbono"),
+                    abono=_json_estab.dumps(abono_data) if abono_data else None,
+                )
+                db.add(db_estab)
+
+        # Atualizar cache worker com dados do contrato
+        if draft.cpf_trab and draft.company_id and contratos_list:
+            try:
+                contr0 = contratos_list[0] or {}
+                cache_entry = db.query(models.S2500WorkerCache).filter(
+                    models.S2500WorkerCache.cpf == draft.cpf_trab,
+                    models.S2500WorkerCache.company_id == str(draft.company_id)
+                ).first()
+                if cache_entry:
+                    cache_entry.cod_categ = contr0.get("codCateg", "")
+                    cache_entry.tp_contr = contr0.get("tpContr", "")
+                    cache_entry.ind_contr = contr0.get("indContr", "")
+                    cache_entry.matricula = contr0.get("matricula", "")
+                    cache_entry.dt_inicio = contr0.get("dtInicio", "")
+                    cache_entry.cached_at = datetime.utcnow()
+                    cache_entry.cached_by = current_user.username
+                    db.commit()
+            except Exception as cache_err:
+                logging.warning(f"Erro ao atualizar worker cache (infoContr): {cache_err}")
+
+        draft.updated_at = datetime.utcnow()
+        db.commit()
+        logging.info(f"[S2500-GRANULAR] infoContr salvo para processo {processo_id} ({len(contratos_list)} contratos)")
+        return {"success": True, "processo_id": processo_id, "step": "infoContr", "contratos": len(contratos_list)}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao salvar infoContr: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/s2500/{processo_id}/periodos")
+def save_s2500_periodos(
+    processo_id: int,
+    data: dict,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Step 6 — Salva idePeriodo (bases de cálculo) direto na tabela normalizada.
+    Recebe { periodos: [...] } com array de períodos.
+    Delete + insert (períodos são sempre substituídos integralmente).
+    """
+    try:
+        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == processo_id).first()
+        if not draft:
+            raise HTTPException(status_code=404, detail="Processo não encontrado")
+
+        # Buscar contrato (necessário para FK info_contr_id)
+        contr = db.query(models.S2500InfoContr).filter(
+            models.S2500InfoContr.draft_id == processo_id
+        ).first()
+        if not contr:
+            raise HTTPException(status_code=400, detail="Salve o contrato (Step 5) antes dos períodos")
+
+        # Limpar períodos existentes
+        db.query(models.S2500IdePeriodo).filter(
+            models.S2500IdePeriodo.draft_id == processo_id
+        ).delete()
+        db.flush()
+
+        periodos = data.get("periodos", []) or data.get("idePeriodo", []) or []
+        if isinstance(data, list):
+            periodos = data
+
+        for per in periodos:
+            if not per:
+                continue
+            base_calc = per.get("baseCalculo", {}) or {}
+            info_fgts = per.get("infoFGTS", {}) or {}
+            base_mud = per.get("baseMudCateg", {}) or {}
+            import json as _json_per
+
+            db_periodo = models.S2500IdePeriodo(
+                draft_id=processo_id,
+                info_contr_id=contr.id,
+                perRef=per.get("perRef"),
+                vrBcCpMensal=base_calc.get("vrBcCpMensal") or None,
+                vrInss=base_calc.get("vrInss") or None,
+                vrBcCp13=base_calc.get("vrBcCp13") or None,
+                vrInss13=base_calc.get("vrInss13") or None,
+                infoAgNocivo=_extract_grau_exp(base_calc.get("infoAgNocivo")),
+                vrBcFGTSProcTrab=info_fgts.get("vrBcFGTSProcTrab") if info_fgts else None,
+                vrBcFGTSSefip=info_fgts.get("vrBcFGTSSefip") if info_fgts else None,
+                vrBcFGTSDecAnt=info_fgts.get("vrBcFGTSDecAnt") if info_fgts else None,
+                vrBcCPrev=base_mud.get("vrBcCPrev") if base_mud else None,
+                infoInterm=_json_per.dumps(per.get("infoInterm") or []) if per.get("infoInterm") else None,
+            )
+            db.add(db_periodo)
+
+        draft.periodos = len(periodos)
+        draft.updated_at = datetime.utcnow()
+        db.commit()
+        logging.info(f"[S2500-GRANULAR] {len(periodos)} períodos salvos para processo {processo_id}")
+        return {"success": True, "processo_id": processo_id, "step": "periodos", "count": len(periodos)}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao salvar períodos: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/s2500/processo/{processo_id}")
+def get_s2500_processo(
+    processo_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Carrega um processo S-2500 completo reconstruído das tabelas normalizadas.
+    Substitui o GET /api/s2500/draft/{draft_id} para o novo fluxo.
+    """
+    try:
+        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == processo_id).first()
+        if not draft:
+            raise HTTPException(status_code=404, detail="Processo não encontrado")
+
+        result = _draft_to_dict(draft)
+        result["formData"] = _reconstruct_form_data_from_tables(db, draft.id)
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao carregar processo: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/s2500/{processo_id}/save-all")
+def save_s2500_all_steps(
+    processo_id: int,
+    data: dict,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    Salva TODOS os steps de uma vez nas tabelas normalizadas (sem JSON blob).
+    Útil para compatibilidade com o wizard atual durante a migração.
+    Recebe o mesmo formData que o endpoint legado, mas grava direto nas tabelas.
+    """
+    try:
+        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == processo_id).first()
+        if not draft:
+            raise HTTPException(status_code=404, detail="Processo não encontrado")
+
+        form_data = data.get("formData", data)
+
+        # Usar a função de sync existente (que já grava nas tabelas normalizadas)
+        _sync_s2500_draft_to_tables(db, processo_id, form_data)
+
+        # Atualizar campos indexados na tabela mestre
+        ide_trab = form_data.get("ideTrab", {})
+        cpf_trab = (ide_trab.get("cpfTrab") or "").replace(".", "").replace("-", "")
+        nr_proc_trab = form_data.get("infoProcesso", {}).get("nrProcTrab", "")
+        nr_insc = form_data.get("ideEmpregador", {}).get("nrInsc", "")
+
+        if cpf_trab:
+            draft.cpf_trab = cpf_trab
+        if ide_trab.get("nmTrab"):
+            draft.nm_trab = ide_trab.get("nmTrab")
+        if nr_proc_trab:
+            draft.nr_proc_trab = nr_proc_trab
+        if nr_insc:
+            draft.nr_insc = nr_insc.replace(".", "").replace("/", "").replace("-", "")
+
+        # Determinar status
+        has_xml = bool(form_data.get("xmlGerado"))
+        draft.status = "generated" if has_xml else data.get("status", "rascunho")
+        draft.periodos = len(form_data.get("infoBaseTrib", {}).get("periodos", form_data.get("infoContr", {}).get("ideEstab", {}).get("infoVlr", {}).get("idePeriodo", [])))
+        draft.updated_at = datetime.utcnow()
+
+        # NÃO gravar form_data JSON (esse é o ponto — sem blob)
+        db.commit()
+
+        logging.info(f"[S2500-GRANULAR] save-all para processo {processo_id}")
+        return {"success": True, "id": str(processo_id), "processo_id": processo_id, "draft_id": str(processo_id)}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Erro ao salvar todos os steps: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==================== FIM ENDPOINTS GRANULARES S-2500 ====================
 
 
 @app.get("/api/s2500/draft/{draft_id}")
@@ -4412,14 +5033,9 @@ def sign_s2500_xml(
         xml_gerado = draft.xml_gerado
         
         if not xml_gerado:
-            # Fallback: tentar ler do form_data para compatibilidade
-            form_data = _get_form_data(draft)
-            xml_gerado = form_data.get("xmlGerado")
-        
-        if not xml_gerado:
             raise HTTPException(
                 status_code=400, 
-                detail="XML não foi gerado para este rascunho. Vá até o Step 8 e gere o XML primeiro."
+                detail="XML não foi gerado para este rascunho. Gere o XML primeiro no Repositório."
             )
         
         # CORREÇÃO: Se xmlGerado é um dict (bug do spread operator em strings)
@@ -4720,11 +5336,9 @@ def send_s2500_esocial(
             tp_insc_empregador = ide_empregador_db.tpInsc or "1"
             nr_insc_empregador = ''.join(filter(str.isdigit, ide_empregador_db.nrInsc or ""))
         else:
-            # Fallback: tentar formData para compatibilidade
-            form_data = _get_form_data(draft)
-            ide_empregador = form_data.get("ideEmpregador", {})
-            tp_insc_empregador = ide_empregador.get("tpInsc", "1")
-            nr_insc_empregador = ''.join(filter(str.isdigit, ide_empregador.get("nrInsc", "")))
+            # Sem dados normalizados — não usa blob, tenta tabela S-2501 como último recurso
+            tp_insc_empregador = ""
+            nr_insc_empregador = ""
         
         # Se ainda não tem, buscar do banco SQLite (tabela S-2501)
         if not nr_insc_empregador:
@@ -5193,10 +5807,7 @@ async def baixar_retorno_s5501_s2500(
         # 6. Caminho do XML original (coluna dedicada, com fallback)
         xml_gerado = draft.xml_gerado
         if not xml_gerado:
-            form_data = _get_form_data(draft)
-            xml_gerado = form_data.get("xmlGerado")
-        if not xml_gerado:
-            raise HTTPException(status_code=400, detail="Draft não possui XML gerado")
+            raise HTTPException(status_code=400, detail="Draft não possui XML gerado. Gere o XML primeiro no Repositório.")
         
         # Criar arquivo temporário
         import tempfile
@@ -5214,10 +5825,9 @@ async def baixar_retorno_s5501_s2500(
                 tp_insc = ide_empregador_ret.tpInsc or "1"
                 nr_insc = ide_empregador_ret.nrInsc or ""
             else:
-                # Fallback: form_data
-                form_data_fb = _get_form_data(draft)
-                tp_insc = form_data_fb.get("ideEmpregador", {}).get("tpInsc", "1")
-                nr_insc = form_data_fb.get("ideEmpregador", {}).get("nrInsc", "")
+                # Sem dados normalizados — tentar tabela S-2501 como fallback
+                tp_insc = ""
+                nr_insc = ""
             
             if not nr_insc:
                 empregador = db.query(models.IdeEmpregador).first()

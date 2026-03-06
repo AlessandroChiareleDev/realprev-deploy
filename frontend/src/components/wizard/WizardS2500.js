@@ -10,7 +10,7 @@ import Step5ContractInfo from './Step5ContractInfo';
 import Step6BaseTributos from './Step6BaseTributos';
 import Step7Validation from './Step7Validation';
 import Step8Repository from './Step8Repository';
-import { useAutoSave } from '../../hooks/useAutoSave';
+import { useStepSave } from '../../hooks/useStepSave';
 import eSocialLogo from '../../image2.png';
 import Dialog from '@mui/material/Dialog';
 import DialogTitle from '@mui/material/DialogTitle';
@@ -41,8 +41,8 @@ function WizardContent({ company, employee, existingDraft }) {
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchFilter, setSearchFilter] = useState('');
 
-  // Hook de save (FASE 2: apenas manual, sem auto-save - interval=0)
-  const { isSaving, lastSaved, saveDraft, saveError, savedDraftId } = useAutoSave(formData, companyId, employeeId, 0);
+  // Hook de save — grava direto nas tabelas normalizadas (sem JSON blob)
+  const { isSaving, savedDraftId, saveAll, setProcessoId } = useStepSave(formData, companyId, employeeId);
 
   // Sync savedDraftId → context draftId
   useEffect(() => {
@@ -56,15 +56,16 @@ function WizardContent({ company, employee, existingDraft }) {
     return { Authorization: `Bearer ${token}` };
   }, []);
 
-  // 💾 Save manual via toolbar
+  // 💾 Save manual via toolbar — grava tudo nas tabelas normalizadas
   const handleSave = async () => {
-    const result = await saveDraft(false);
+    const result = await saveAll();
     if (result.success) {
       setIsEditing(false); // ✏️ Travar edição após salvar
+      if (result.draftId && result.draftId !== draftId) {
+        setDraftId(result.draftId);
+      }
       setMessage('✅ Dados salvos com sucesso!');
       setTimeout(() => setMessage(''), 3000);
-    } else if (result.reason === 'insufficient_data') {
-      setMessage('⚠️ Preencha ao menos alguns campos antes de salvar.');
     } else if (result.error) {
       setMessage(`❌ Erro ao salvar: ${result.error}`);
     }
@@ -107,6 +108,7 @@ function WizardContent({ company, employee, existingDraft }) {
       if (response.data && response.data.formData) {
         setFormDataFull(response.data.formData);
         setDraftId(response.data.id);
+        setProcessoId(response.data.id); // Sincronizar processoId para saves futuros
         setIsEditing(false); // ✏️ Travar edição após carregar draft
         setMessage(`✅ Dados carregados — CPF ${formatCPF(draft.cpfTrab)}, ${draft.nmTrab || 'N/A'} (Draft #${draft.id})`);
       } else {
@@ -154,6 +156,7 @@ function WizardContent({ company, employee, existingDraft }) {
         setMessage('✅ Registro excluído com sucesso! Formulário será limpo...');
         setTimeout(() => {
           resetWizard();
+          setProcessoId(null); // Limpar processoId para novo processo
           setIsEditing(true); // ✏️ Destravar edição após excluir (novo formulário)
           // Repopular dados da empresa/funcionário
           if (company) {
@@ -182,6 +185,7 @@ function WizardContent({ company, employee, existingDraft }) {
     if (!window.confirm('Deseja limpar o formulário para um novo lançamento?\n\nOs dados salvos no sistema permanecem intactos.')) return;
     
     resetWizard();
+    setProcessoId(null); // Limpar processoId para novo processo
     setIsEditing(true); // ✏️ Destravar edição para novo lançamento
     // Repopular dados da empresa/funcionário (mesma empresa, mesmo funcionário)
     if (company) {
@@ -203,6 +207,7 @@ function WizardContent({ company, employee, existingDraft }) {
   useEffect(() => {
     if (existingDraft && existingDraft.formData) {
       setFormDataFull(existingDraft.formData);
+      setProcessoId(existingDraft.id); // Sincronizar processoId para saves futuros
       setIsEditing(false); // ✏️ Travar edição ao carregar draft existente via URL
       return; // Não sobrescrever com dados da empresa/funcionário se já tem rascunho
     }
