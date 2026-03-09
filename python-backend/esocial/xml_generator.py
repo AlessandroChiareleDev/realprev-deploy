@@ -1449,20 +1449,21 @@ def generate_s2500_xml_from_tables(processo_id: int, db: Session, ide_transmisso
     for contr in contratos:
         info_contr_elem = etree.SubElement(ide_trab_elem, "infoContr")
         etree.SubElement(info_contr_elem, "tpContr").text = contr.tpContr or "1"
-        etree.SubElement(info_contr_elem, "indContr").text = contr.indContr or "S"
+        # FIX-A: indContr default inteligente — tpContr=8 (resp. indireta) deve ser "N", demais "S"
+        ind_contr_default = "N" if contr.tpContr == "8" else "S"
+        eff_indContr = contr.indContr or ind_contr_default
+        etree.SubElement(info_contr_elem, "indContr").text = eff_indContr
 
         # dtAdmOrig: XSD = O se tpContr=[2,4], N nos demais
         if contr.dtAdmOrig and contr.tpContr in ["2", "4"]:
             etree.SubElement(info_contr_elem, "dtAdmOrig").text = format_data(contr.dtAdmOrig)
-        # indReint: XSD = O se tpContr≠6 E indContr=S, N nos demais
-        if contr.indReint and contr.tpContr != "6" and contr.indContr == "S":
-            etree.SubElement(info_contr_elem, "indReint").text = contr.indReint
-        if contr.indCateg:
-            etree.SubElement(info_contr_elem, "indCateg").text = contr.indCateg
-        if contr.indNatAtiv:
-            etree.SubElement(info_contr_elem, "indNatAtiv").text = contr.indNatAtiv
-        if contr.indMotDeslig:
-            etree.SubElement(info_contr_elem, "indMotDeslig").text = contr.indMotDeslig
+        # FIX-B: indReint — XSD obrigatório se tpContr≠6 E indContr=S
+        if contr.tpContr != "6" and eff_indContr == "S":
+            etree.SubElement(info_contr_elem, "indReint").text = contr.indReint or "N"
+        # FIX-C: indCateg, indNatAtiv, indMotDeslig — XSD obrigatórios (sem minOccurs=0)
+        etree.SubElement(info_contr_elem, "indCateg").text = contr.indCateg or "N"
+        etree.SubElement(info_contr_elem, "indNatAtiv").text = contr.indNatAtiv or "N"
+        etree.SubElement(info_contr_elem, "indMotDeslig").text = contr.indMotDeslig or "N"
         # matricula: XSD diz incluir tanto para indContr=S quanto indContr=N
         # "Se indContr=N, deve ser criada uma matrícula para o trabalhador"
         # "Se indContr=S, deve corresponder à matrícula existente no RET"
@@ -1470,17 +1471,17 @@ def generate_s2500_xml_from_tables(processo_id: int, db: Session, ide_transmisso
         if contr.matricula:
             etree.SubElement(info_contr_elem, "matricula").text = contr.matricula
         # codCateg: XSD = obrigatório e EXCLUSIVO se indContr=N OU matricula não preenchido
-        if contr.codCateg and (contr.indContr == "N" or not contr.matricula):
+        if contr.codCateg and (eff_indContr == "N" or not contr.matricula):
             etree.SubElement(info_contr_elem, "codCateg").text = str(contr.codCateg)
         # dtInicio: XSD = obrigatório e EXCLUSIVO se (tpContr=6 E indContr=N) OU matricula não preenchido
-        if contr.dtInicio and ((contr.tpContr == "6" and contr.indContr == "N") or not contr.matricula):
+        if contr.dtInicio and ((contr.tpContr == "6" and eff_indContr == "N") or not contr.matricula):
             etree.SubElement(info_contr_elem, "dtInicio").text = format_data(contr.dtInicio)
 
         # infoCompl — CONDICAO_GRUPO: O (se indContr=N); N (nos demais casos)
         # XSD: NÃO incluir infoCompl quando indContr=S
         has_remuneracoes = hasattr(contr, 'remuneracoes') and contr.remuneracoes
         has_info_vinc = contr.tpRegTrab or contr.tpRegPrev or contr.dtAdm
-        if contr.indContr == "N" and (contr.codCBO or contr.natAtividade or has_remuneracoes or has_info_vinc):
+        if eff_indContr == "N" and (contr.codCBO or contr.natAtividade or has_remuneracoes or has_info_vinc):
             info_compl = etree.SubElement(info_contr_elem, "infoCompl")
             if contr.codCBO:
                 etree.SubElement(info_compl, "codCBO").text = contr.codCBO
@@ -1498,8 +1499,8 @@ def generate_s2500_xml_from_tables(processo_id: int, db: Session, ide_transmisso
                     if remun.dscSalVar and remun.undSalFixo in ("6", "7"):
                         etree.SubElement(remun_elem, "dscSalVar").text = remun.dscSalVar
 
-            # infoVinc (condicional - dentro de infoCompl)
-            if has_info_vinc:
+            # FIX-D: infoVinc — XSD obrigatório se tpContr≠6, PROIBIDO se tpContr=6
+            if has_info_vinc and contr.tpContr != "6":
                 info_vinc = etree.SubElement(info_compl, "infoVinc")
                 if contr.tpRegTrab:
                     etree.SubElement(info_vinc, "tpRegTrab").text = contr.tpRegTrab
