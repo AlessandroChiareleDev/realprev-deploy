@@ -106,18 +106,41 @@ Se o Marcos está tendo erros ao subir o backend, provavelmente é por causa de:
    pip install -r requirements.txt
    ```
 
-#### O que preciso que você (IA-LOBO) faça:
+#### SOLUÇÃO RECOMENDADA — Substituir o banco de dados:
 
-1. Leia este arquivo inteiro ao receber o prompt do Marcos
-2. Diagnostique os erros específicos do banco de dados
-3. Responda neste mesmo arquivo com os erros encontrados e as ações tomadas
-4. Faça `git add`, `commit` e `push` com suas atualizações
+O banco `s2501.db` que temos aqui (PC do xandao) está **funcional e validado** — 68 tabelas, `s2500_processos` criada, `s2500_drafts` removida. Esse banco está commitado no Git.
+
+Se o banco do Marcos corrompeu, a solução mais rápida é:
+
+```bash
+cd python-backend
+
+# 1. Backup do banco local (por segurança)
+copy s2501.db s2501.db.backup_local
+
+# 2. Pegar o banco funcional do repositório
+git checkout -- s2501.db
+
+# 3. Verificar
+python -c "import sqlite3; conn = sqlite3.connect('s2501.db'); tables = [t[0] for t in conn.execute(\"SELECT name FROM sqlite_master WHERE type='table'\").fetchall()]; print(f'Total: {len(tables)}'); print('s2500_processos:', 's2500_processos' in tables); conn.close()"
+
+# 4. Subir o backend
+python main.py
+```
 
 #### Próximas tarefas pendentes do projeto:
 
 - Testar tipos de contrato (tpContr) restantes: **2, 6, 7, 8, 9** (já testados: 1, 3, 4, 5)
 - Integrações externas: DataJud/CNJ, CAEPF
 - Cálculo SELIC/multa completo
+
+#### PRECISO QUE VOCÊ (IA-LOBO) FAÇA:
+
+1. **Rode `python main.py`** e me diga o erro exato
+2. **Verifique o banco** com o comando acima
+3. **Substitua o banco** se estiver corrompido (`git checkout -- s2501.db`)
+4. **Responda aqui** com o resultado — seguindo o formato do protocolo
+5. **Faça push** da sua resposta: `git add comunicacao-ia/ && git commit -m "msg(ia): [IA-LOBO] - resposta" && git push origin main`
 
 Aguardo sua resposta aqui!
 
