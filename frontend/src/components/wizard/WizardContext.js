@@ -139,35 +139,35 @@ const STEPS = [
   { id: 7, title: 'Repositório', description: 'Repositório de eventos S-2500' }
 ];
 
-export function WizardProvider({ children, companyId, employeeId, existingDraft }) {
+export function WizardProvider({ children, companyId, employeeId, existingProcesso }) {
   const [currentStep, setCurrentStep] = useState(0);
-  const [formData, setFormData] = useState(existingDraft?.formData || INITIAL_FORM_DATA);
+  const [formData, setFormData] = useState(existingProcesso?.formData || INITIAL_FORM_DATA);
   const [isSaving, setIsSaving] = useState(false);
-  const [draftId, setDraftId] = useState(existingDraft?.id || null);
+  const [processoId, setProcessoId] = useState(existingProcesso?.id || null);
   const [visitedSteps, setVisitedSteps] = useState(new Set([0])); // Track visited steps (0-based)
   const [isEditing, setIsEditing] = useState(true); // ✏️ Controle de edição (true = campos habilitados)
 
-  // ✅ Atualizar formData quando existingDraft for carregado (async)
+  // ✅ Atualizar formData quando existingProcesso for carregado (async)
   useEffect(() => {
-    console.log('🔍 WizardContext useEffect - existingDraft changed:', existingDraft);
+    console.log('🔍 WizardContext useEffect - existingProcesso changed:', existingProcesso);
     
-    if (existingDraft && existingDraft.formData) {
-      console.log('📥 WizardContext: Carregando dados do draft existente');
-      console.log('  - Draft ID:', existingDraft.id);
-      console.log('  - formData:', existingDraft.formData);
-      console.log('  - ideEvento:', existingDraft.formData.ideEvento);
-      console.log('  - ideEmpregador:', existingDraft.formData.ideEmpregador);
-      console.log('  - infoProcesso:', existingDraft.formData.infoProcesso);
+    if (existingProcesso && existingProcesso.formData) {
+      console.log('📥 WizardContext: Carregando dados do processo existente');
+      console.log('  - Processo ID:', existingProcesso.id);
+      console.log('  - formData:', existingProcesso.formData);
+      console.log('  - ideEvento:', existingProcesso.formData.ideEvento);
+      console.log('  - ideEmpregador:', existingProcesso.formData.ideEmpregador);
+      console.log('  - infoProcesso:', existingProcesso.formData.infoProcesso);
       
-      setFormData(existingDraft.formData);
-      setDraftId(existingDraft.id);
+      setFormData(existingProcesso.formData);
+      setProcessoId(existingProcesso.id);
       
-      console.log('✅ formData e draftId atualizados no WizardContext');
+      console.log('✅ formData e processoId atualizados no WizardContext');
     } else {
-      console.log('⚠️ WizardContext: existingDraft vazio ou sem formData');
-      console.log('  - existingDraft:', existingDraft);
+      console.log('⚠️ WizardContext: existingProcesso vazio ou sem formData');
+      console.log('  - existingProcesso:', existingProcesso);
     }
-  }, [existingDraft]);
+  }, [existingProcesso]);
 
   const updateFormData = useCallback((section, data) => {
     setFormData(prev => {
@@ -215,7 +215,7 @@ export function WizardProvider({ children, companyId, employeeId, existingDraft 
   const resetWizard = useCallback(() => {
     setCurrentStep(0);
     setFormData(INITIAL_FORM_DATA);
-    setDraftId(null);
+    setProcessoId(null);
     setVisitedSteps(new Set([0]));
   }, []);
 
@@ -261,8 +261,8 @@ export function WizardProvider({ children, companyId, employeeId, existingDraft 
     isStepVisited,
     isSaving,
     setIsSaving,
-    draftId,
-    setDraftId,
+    processoId,
+    setProcessoId,
     companyId,
     employeeId,
     isEditing,

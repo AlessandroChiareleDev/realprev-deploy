@@ -3530,9 +3530,43 @@ function MainForm({
             logger.log('Resposta do servidor:', response);
             
             if (response.status === 200 && response.data) {
-                setMessage('Dados salvos com sucesso!');
-                logger.log('Dados salvos com sucesso!');
+                setMessage('Dados salvos com sucesso! A correção monetária será calculada em instantes.');
+                logger.log('Dados salvos com sucesso! Correção monetária em background.');
                 logger.log('Dados retornados pelo backend:', JSON.stringify(response.data, null, 2));
+                
+                // Polling para verificar se a correção monetária em background finalizou
+                const evtContProcId = response.data?.evtContProc?.id;
+                if (evtContProcId) {
+                    let tentativas = 0;
+                    const maxTentativas = 30; // 30 tentativas x 2s = 60s máximo
+                    const pollingInterval = setInterval(async () => {
+                        tentativas++;
+                        try {
+                            const statusRes = await axios.get(
+                                `http://localhost:8001/api/correcoes/status/${evtContProcId}`,
+                                { headers: getAuthHeaders() }
+                            );
+                            if (statusRes.data?.status === 'concluido') {
+                                clearInterval(pollingInterval);
+                                const resumo = statusRes.data.resumo;
+                                setMessage(
+                                    `Dados salvos com sucesso! Correção monetária concluída: ` +
+                                    `${resumo.total_tributos} tributo(s), ` +
+                                    `Total atualizado: R$ ${resumo.total_atualizado.toFixed(2).replace('.', ',')}`
+                                );
+                                console.log('✅ Correção monetária em background concluída:', resumo);
+                            } else if (tentativas >= maxTentativas) {
+                                clearInterval(pollingInterval);
+                                console.log('⏱️ Polling de correção encerrado por timeout (60s)');
+                            }
+                        } catch (pollError) {
+                            // Erro no polling não deve atrapalhar - silencioso
+                            if (tentativas >= maxTentativas) {
+                                clearInterval(pollingInterval);
+                            }
+                        }
+                    }, 2000);
+                }
                 
                 try {
                     // Use the data returned from the save operation as the new source of truth

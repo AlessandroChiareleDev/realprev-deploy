@@ -178,7 +178,7 @@ export const useStepSave = (formData, companyId, employeeId) => {
       return {
         success: true,
         processoId: pid,
-        draftId: response.data.draft_id || String(pid)
+        savedId: response.data.draft_id || String(pid)
       };
     } catch (error) {
       console.error('[StepSave] Erro ao salvar todos os steps:', error);
@@ -191,7 +191,7 @@ export const useStepSave = (formData, companyId, employeeId) => {
   }, [formData, processoId, createProcesso, getHeaders]);
 
   /**
-   * Define um processoId existente (quando carrega um draft/processo já existente).
+   * Define um processoId existente (quando carrega um processo já existente).
    * Passar null/undefined para limpar (reset/delete).
    */
   const setExistingProcessoId = useCallback((id) => {
@@ -212,6 +212,6 @@ export const useStepSave = (formData, companyId, employeeId) => {
     saveStep,
     saveAll,
     saveIdeEvento,
-    savedDraftId: processoId ? String(processoId) : null
+    savedProcessoId: processoId ? String(processoId) : null
   };
 };

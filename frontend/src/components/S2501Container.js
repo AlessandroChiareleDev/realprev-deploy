@@ -16,7 +16,7 @@ import './S2501Container.css';
  * 6. Controlar aba inicial via parâmetro URL (?tab=empregador|webservice)
  */
 const S2501Container = () => {
-    const { companyId, employeeId, draftId: fromS2500DraftId } = useParams();
+    const { companyId, employeeId, draftId: fromS2500ProcessoId } = useParams();
     const [searchParams] = useSearchParams();
     const navigate = useNavigate();
     
@@ -34,17 +34,17 @@ const S2501Container = () => {
     // Se vem do S-2500, respeitar o ?tab= da URL (pode ser 'webservice' no retorno de correção)
     // Se não especificado, default é 'empregador' para primeiro preenchimento
     const initialTab = searchParams.get('tab') || 'empregador';
-    console.log('📑 S2501Container - Vem do S-2500?', !!fromS2500DraftId);
+    console.log('📑 S2501Container - Vem do S-2500?', !!fromS2500ProcessoId);
     console.log('📑 S2501Container - Aba inicial:', initialTab);
 
     /**
      * Busca dados do S-2500 quando vindo via integração
      */
     useEffect(() => {
-        if (fromS2500DraftId) {
-            fetchS2500Data(fromS2500DraftId);
+        if (fromS2500ProcessoId) {
+            fetchS2500Data(fromS2500ProcessoId);
         }
-    }, [fromS2500DraftId]);
+    }, [fromS2500ProcessoId]);
 
     /**
      * Formata CNAE: 0000000 (7 dígitos sem formatação especial)
@@ -157,16 +157,16 @@ const S2501Container = () => {
     };
 
     /**
-     * Busca dados do draft S-2500
+     * Busca dados do processo S-2500
      */
-    const fetchS2500Data = async (draftId) => {
+    const fetchS2500Data = async (processoId) => {
         setLoading(true);
         setError(null);
 
         try {
             const token = localStorage.getItem('access_token');
             const response = await axios.get(
-                `http://localhost:8001/api/s2500/draft/${draftId}`,
+                `http://localhost:8001/api/s2500/draft/${processoId}`,
                 {
                     headers: { Authorization: `Bearer ${token}` }
                 }
@@ -232,13 +232,13 @@ const S2501Container = () => {
      * Base CP 13º                         →  calculoTributos[].vrBcCp13
      * INSS 13º                            →  calculoTributos[].vrinss13
      */
-    const mapS2500ToS2501 = (s2500Draft, companyData = null) => {
+    const mapS2500ToS2501 = (s2500Processo, companyData = null) => {
         console.log('🔧 Iniciando mapeamento S2500 → S2501');
-        console.log('🔧 s2500Draft recebido:', s2500Draft);
+        console.log('🔧 s2500Processo recebido:', s2500Processo);
         console.log('🔧 companyData recebido:', companyData);
         
-        // O draft retorna: { id, formData: {...}, status, ... }
-        const formData = s2500Draft.formData || s2500Draft;
+        // O processo retorna: { id, formData: {...}, status, ... }
+        const formData = s2500Processo.formData || s2500Processo;
         
         console.log('🔧 formData extraído:', formData);
         
@@ -500,11 +500,11 @@ const S2501Container = () => {
                     console.log('🎯 Initial Tab:', initialTab);
                     return prefillData;
                 })()}
-                fromS2500DraftId={fromS2500DraftId}
+                fromS2500ProcessoId={fromS2500ProcessoId}
                 s2500ProcessNumber={s2500Data?.formData?.infoProcesso?.nrProcTrab}
                 companyId={companyId}
                 employeeId={employeeId}
-                readOnlyFields={fromS2500DraftId ? ['tplnsc', 'nrinsc', 'cpfTrab', 'nrProcTrab', 'nmTrab', 'dtNascto'] : []}
+                readOnlyFields={fromS2500ProcessoId ? ['tplnsc', 'nrinsc', 'cpfTrab', 'nrProcTrab', 'nmTrab', 'dtNascto'] : []}
                 initialTab={initialTab}
             />
         </div>

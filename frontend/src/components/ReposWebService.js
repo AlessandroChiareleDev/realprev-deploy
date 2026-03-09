@@ -633,7 +633,7 @@ const ReposWebService = () => {
             logger.log('  CPF (limpo):', cpfLimpo);
             logger.log('  Processo:', xmlFormData.processo);
             
-            // Buscar drafts S-2500 deste CPF
+            // Buscar processos S-2500 deste CPF
             const s2500Response = await axios.get(`http://localhost:8001/api/s2500/drafts?cpf=${cpfLimpo}`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
@@ -700,16 +700,16 @@ const ReposWebService = () => {
             logger.log('  Tamanho:', processoLimpo.length);
             logger.log('');
             
-            // Log COMPLETO do primeiro draft para debug
+            // Log COMPLETO do primeiro processo para debug
             if (s2500Response.data.drafts.length > 0) {
                 logger.log('');
-                logger.log('🔍 ESTRUTURA COMPLETA DO PRIMEIRO DRAFT:');
+                logger.log('🔍 ESTRUTURA COMPLETA DO PRIMEIRO PROCESSO:');
                 logger.log(JSON.stringify(s2500Response.data.drafts[0], null, 2));
                 logger.log('');
             }
             
-            // Log detalhado dos drafts encontrados
-            logger.log('🔍 Analisando drafts S-2500:');
+            // Log detalhado dos processos encontrados
+            logger.log('🔍 Analisando processos S-2500:');
             s2500Response.data.drafts.forEach((d, index) => {
                 // Buscar em 3 lugares possíveis (ordem de prioridade)
                 const nrProcTrabOriginal = d.nrProcTrab || 
@@ -718,7 +718,7 @@ const ReposWebService = () => {
                                           d.formData?.evtContProc?.nrProcTrab;
                 const nrProcTrabLimpo = (nrProcTrabOriginal || '').replace(/\D/g, '');
                 
-                logger.log(`  [${index}] Draft ${d.id}:`);
+                logger.log(`  [${index}] Processo ${d.id}:`);
                 logger.log('    Original:', nrProcTrabOriginal);
                 logger.log('    Limpo:', nrProcTrabLimpo);
                 logger.log('    Match?', nrProcTrabLimpo === processoLimpo);
@@ -727,12 +727,12 @@ const ReposWebService = () => {
             logger.log('');
             
             // Filtrar S-2500 deste Processo específico (comparar SEM formatação)
-            const s2500Records = s2500Response.data.drafts.filter(draft => {
+            const s2500Records = s2500Response.data.drafts.filter(proc => {
                 // Buscar em 3 lugares possíveis (mesma ordem)
-                const nrProcTrab = draft.nrProcTrab || 
-                                  draft.formData?.infoProcesso?.nrProcTrab || 
-                                  draft.formData?.ideProc?.nrProcTrab || 
-                                  draft.formData?.evtContProc?.nrProcTrab;
+                const nrProcTrab = proc.nrProcTrab || 
+                                  proc.formData?.infoProcesso?.nrProcTrab || 
+                                  proc.formData?.ideProc?.nrProcTrab || 
+                                  proc.formData?.evtContProc?.nrProcTrab;
                 const nrProcTrabLimpo = (nrProcTrab || '').replace(/\D/g, '');
                 return nrProcTrabLimpo === processoLimpo;
             });
@@ -819,7 +819,7 @@ const ReposWebService = () => {
             logger.log('  latestS2500.status === ""?', latestS2500.status === '');
             logger.log('');
             
-            // Obter status do registro (campo status do draft)
+            // Obter status do registro (campo status do processo)
             // Backend usa: sent, rejected, error, processed, signed, generated, draft
             const status = (latestS2500.status || '').toLowerCase();
             
@@ -833,7 +833,7 @@ const ReposWebService = () => {
             
             // ❌ STATUS QUE BLOQUEIAM GERAÇÃO DO S-2501:
             // NÃO É "PS" (Processado com Sucesso) E NÃO É "RS" (Retificado com Sucesso)
-            // Mapeamento de status draft → eSocial:
+            // Mapeamento de status processo → eSocial:
             // processed = PS (Processado com Sucesso)
             // Outros status bloqueiam: sent, rejected, error, draft, generated, signed
             
@@ -851,7 +851,7 @@ const ReposWebService = () => {
                 logger.log('❌❌❌ STATUS DIFERENTE DE PS/RS! REDIRECIONANDO... ❌❌❌');
                 logger.log('');
                 
-                const draftId = latestS2500.id || latestS2500._id;
+                const processoId = latestS2500.id || latestS2500._id;
                 
                 // Verificar se já preencheu o formulário S-2501 antes
                 // Se sessionStorage tem flag, redireciona para aba WebService
@@ -861,7 +861,7 @@ const ReposWebService = () => {
                 // Construir URL de redirecionamento para ambos os cenários
                 const companyId = latestS2500.companyId || latestS2500.company_id || 'default';
                 const employeeId = latestS2500.employeeId || latestS2500.employee_id;
-                const wizardUrl = `/s2500/company/${companyId}/employee/${employeeId}/draft/${draftId}#step8`;
+                const wizardUrl = `/s2500/company/${companyId}/employee/${employeeId}/draft/${processoId}#step8`;
                 
                 if (s2501JaPreenchido) {
                     logger.log('✅ S-2501 já foi preenchido anteriormente. Redirecionando para Step 8 do S-2500...');
@@ -888,7 +888,7 @@ const ReposWebService = () => {
                 logger.log('🔍 DEBUG - Dados para redirecionamento:');
                 logger.log('  companyId:', companyId);
                 logger.log('  employeeId:', employeeId);
-                logger.log('  draftId:', draftId);
+                logger.log('  processoId:', processoId);
                 logger.log('  latestS2500.company_id:', latestS2500.company_id);
                 logger.log('  latestS2500.employee_id:', latestS2500.employee_id);
                 
@@ -1797,8 +1797,8 @@ const ReposWebService = () => {
                             // S-2500 NÃO está processado — bloquear envio do S-2501
                             const companyId = latestS2500.company_id || 'default';
                             const employeeId = latestS2500.employee_id || cpfLimpo;
-                            const draftId = latestS2500.id || latestS2500._id;
-                            const wizardUrl = `/s2500/company/${companyId}/employee/${employeeId}/draft/${draftId}`;
+                            const processoId = latestS2500.id || latestS2500._id;
+                            const wizardUrl = `/s2500/company/${companyId}/employee/${employeeId}/draft/${processoId}`;
                             
                             let mensagemStatus = '';
                             if (statusS2500 === 'sent') {

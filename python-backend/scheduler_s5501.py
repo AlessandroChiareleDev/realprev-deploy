@@ -439,23 +439,28 @@ def verificar_e_baixar_s5501_s2500_pendentes():
     import ntpath
     
     timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-    logger.info(f"🔄 [{timestamp}] Verificando S-2500 drafts pendentes de S-5501...")
+    logger.info(f"🔄 [{timestamp}] Verificando S-2500 processos pendentes de S-5501...")
     
     db = SessionLocal()
     try:
-        # Buscar drafts S-2500 com protocolo, enviados/processados, mas sem S-5501
-        drafts_pendentes = db.query(models.S2500Draft).filter(
-            models.S2500Draft.protocolo.isnot(None),
-            models.S2500Draft.protocolo != '',
-            models.S2500Draft.status.in_(['sent', 'processed']),
-            models.S2500Draft.s5501_xml.is_(None)
+        # Buscar processos S-2500 com protocolo, enviados/processados, mas sem S-5501
+        # Join S2500Processo + S2500ReposWebService
+        from sqlalchemy.orm import aliased
+        processos_pendentes = db.query(models.S2500Processo, models.S2500ReposWebService).join(
+            models.S2500ReposWebService,
+            models.S2500ReposWebService.processo_id == models.S2500Processo.id
+        ).filter(
+            models.S2500ReposWebService.protocolo.isnot(None),
+            models.S2500ReposWebService.protocolo != '',
+            models.S2500Processo.status.in_(['sent', 'processed']),
+            models.S2500ReposWebService.s5501_xml.is_(None)
         ).all()
         
-        if not drafts_pendentes:
-            logger.info(f"✅ [{timestamp}] Nenhum draft S-2500 pendente de S-5501")
+        if not processos_pendentes:
+            logger.info(f"✅ [{timestamp}] Nenhum processo S-2500 pendente de S-5501")
             return
         
-        logger.info(f"📋 [{timestamp}] Encontrados {len(drafts_pendentes)} draft(s) S-2500 pendente(s) de S-5501")
+        logger.info(f"📋 [{timestamp}] Encontrados {len(processos_pendentes)} processo(s) S-2500 pendente(s) de S-5501")
         
         # Buscar certificado ativo
         certificado = db.query(models.Certificado).filter(
@@ -486,23 +491,15 @@ def verificar_e_baixar_s5501_s2500_pendentes():
         erros = 0
         processando = 0
         
-        for draft in drafts_pendentes:
-            logger.info(f"📄 [S2500] Processando draft ID {draft.id} - CPF: {draft.cpf_trab} - Protocolo: {draft.protocolo}")
+        for processo, repos in processos_pendentes:
+            logger.info(f"📄 [S2500] Processando processo ID {processo.id} - CPF: {processo.cpf_trab} - Protocolo: {repos.protocolo}")
             
             try:
-                # Obter XML do draft para usar como referência
-                xml_gerado = draft.xml_gerado
-                if not xml_gerado:
-                    # Tentar extrair do form_data
-                    try:
-                        import json as json_lib
-                        form_data = json_lib.loads(draft.form_data) if isinstance(draft.form_data, str) else draft.form_data
-                        xml_gerado = form_data.get("xmlGerado") if form_data else None
-                    except Exception:
-                        pass
+                # Obter XML do repos para usar como referência
+                xml_gerado = repos.xml_gerado
                 
                 if not xml_gerado:
-                    logger.warning(f"⚠️  [S2500] Draft {draft.id}: XML não encontrado, pulando")
+                    logger.warning(f"⚠️  [S2500] Processo {processo.id}: XML não encontrado, pulando")
                     erros += 1
                     continue
                 
@@ -514,12 +511,12 @@ def verificar_e_baixar_s5501_s2500_pendentes():
                 try:
                     # Determinar dados do empregador
                     tp_insc = "1"
-                    nr_insc = draft.nr_insc or ""
+                    nr_insc = processo.nr_insc or ""
                     
                     if not nr_insc:
                         # Buscar da tabela normalizada
                         ide_emp = db.query(models.S2500IdeEmpregador).filter(
-                            models.S2500IdeEmpregador.draft_id == draft.id
+                            models.S2500IdeEmpregador.processo_id == processo.id
                         ).first()
                         if ide_emp and ide_emp.nrInsc:
                             tp_insc = ide_emp.tpInsc or "1"
@@ -533,18 +530,18 @@ def verificar_e_baixar_s5501_s2500_pendentes():
                             tp_insc = str(empregador.tpinsc)
                     
                     if not nr_insc:
-                        logger.warning(f"⚠️  [S2500] Draft {draft.id}: CNPJ do empregador não encontrado")
+                        logger.warning(f"⚠️  [S2500] Processo {processo.id}: CNPJ do empregador não encontrado")
                         erros += 1
                         continue
                     
                     # Consultar e baixar S-5501/S-5503
-                    # Usar xml_path do draft (caminho no repositório) para salvar retorno no local correto
-                    xml_path_real = draft.xml_path
+                    # Usar xml_path do repos (caminho no repositório) para salvar retorno no local correto
+                    xml_path_real = repos.xml_path
                     if xml_path_real and not os.path.isabs(xml_path_real):
                         xml_path_real = os.path.join(os.path.dirname(__file__), "Repositorio_XML", xml_path_real)
                     
                     resultado = client.consultar_e_baixar_s5501(
-                        protocolo=draft.protocolo,
+                        protocolo=repos.protocolo,
                         xml_original_path=xml_path_real if xml_path_real and os.path.exists(os.path.dirname(xml_path_real)) else xml_temp_path,
                         cert_path=cert_full_path,
                         cert_password=senha_certificado,
@@ -554,17 +551,17 @@ def verificar_e_baixar_s5501_s2500_pendentes():
                     
                     if not resultado['sucesso']:
                         if resultado.get('rejeitado'):
-                            logger.error(f"❌ [S2500] Draft {draft.id}: REJEITADO pelo eSocial")
+                            logger.error(f"❌ [S2500] Processo {processo.id}: REJEITADO pelo eSocial")
                             import json as json_lib
-                            draft.status = "rejected"
-                            draft.ocorrencias = json_lib.dumps(resultado.get('ocorrencias', []), ensure_ascii=False)
-                            draft.updated_at = datetime.utcnow()
+                            processo.status = "rejected"
+                            repos.ocorrencias = json_lib.dumps(resultado.get('ocorrencias', []), ensure_ascii=False)
+                            processo.updated_at = datetime.utcnow()
                             db.commit()
                             erros += 1
                             continue
                         
                         if resultado.get('processando') == '201':
-                            tempo_espera = datetime.now() - (draft.sent_at or datetime.now())
+                            tempo_espera = datetime.now() - (repos.sent_at or datetime.now())
                             dias = tempo_espera.days
                             horas = tempo_espera.seconds // 3600
                             
@@ -579,15 +576,15 @@ def verificar_e_baixar_s5501_s2500_pendentes():
                             
                             if dias >= SCHEDULER_ALERT_DAYS:
                                 mensagem_status += " ⚠️ Verifique no portal eSocial."
-                                logger.warning(f"⚠️  [S2500] Draft {draft.id}: Aguardando S-5501 há {dias} dias")
+                                logger.warning(f"⚠️  [S2500] Processo {processo.id}: Aguardando S-5501 há {dias} dias")
                             
-                            logger.info(f"⏳ [S2500] Draft {draft.id}: {mensagem_status}")
-                            draft.ocorrencias = mensagem_status
-                            draft.updated_at = datetime.utcnow()
+                            logger.info(f"⏳ [S2500] Processo {processo.id}: {mensagem_status}")
+                            repos.ocorrencias = mensagem_status
+                            processo.updated_at = datetime.utcnow()
                             db.commit()
                             processando += 1
                         else:
-                            logger.warning(f"⚠️  [S2500] Draft {draft.id}: {resultado.get('mensagem', resultado.get('erro'))}")
+                            logger.warning(f"⚠️  [S2500] Processo {processo.id}: {resultado.get('mensagem', resultado.get('erro'))}")
                             erros += 1
                         continue
                     
@@ -601,22 +598,22 @@ def verificar_e_baixar_s5501_s2500_pendentes():
                     
                     tipo_retorno = resultado.get('tipo_retorno', 'S5501')
                     
-                    draft.s5501_xml = s5501_xml_content
-                    draft.s5501_path = s5501_path
-                    draft.s5501_baixado_em = datetime.utcnow()
-                    draft.status = "processed"
-                    draft.updated_at = datetime.utcnow()
+                    repos.s5501_xml = s5501_xml_content
+                    repos.s5501_path = s5501_path
+                    repos.s5501_baixado_em = datetime.utcnow()
+                    processo.status = "processed"
+                    processo.updated_at = datetime.utcnow()
                     
                     if resultado.get('recibos'):
-                        draft.recibos = json_lib.dumps(resultado['recibos'], ensure_ascii=False)
-                        draft.nr_rec_arq_base = resultado['recibos'][0] if len(resultado['recibos']) == 1 else json_lib.dumps(resultado['recibos'], ensure_ascii=False)
+                        repos.recibos = json_lib.dumps(resultado['recibos'], ensure_ascii=False)
+                        repos.nr_rec_arq_base = resultado['recibos'][0] if len(resultado['recibos']) == 1 else json_lib.dumps(resultado['recibos'], ensure_ascii=False)
                     
                     # Atualizar ocorrencias com sucesso
-                    draft.ocorrencias = f"✅ {tipo_retorno} baixado automaticamente pelo scheduler"
+                    repos.ocorrencias = f"✅ {tipo_retorno} baixado automaticamente pelo scheduler"
                     
                     db.commit()
                     
-                    logger.info(f"✅ [S2500] Draft {draft.id}: {tipo_retorno} baixado e salvo com sucesso! Path: {s5501_path}")
+                    logger.info(f"✅ [S2500] Processo {processo.id}: {tipo_retorno} baixado e salvo com sucesso! Path: {s5501_path}")
                     sucessos += 1
                     
                 finally:
@@ -627,7 +624,7 @@ def verificar_e_baixar_s5501_s2500_pendentes():
                         pass
                     
             except Exception as e:
-                logger.error(f"❌ [S2500] Erro ao processar draft {draft.id}: {str(e)}")
+                logger.error(f"❌ [S2500] Erro ao processar processo {processo.id}: {str(e)}")
                 erros += 1
                 db.rollback()
         

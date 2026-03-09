@@ -90,7 +90,7 @@ export default function Step4WorkerInfo() {
       const numericEmployeeId = parseInt(employeeId, 10);
       const emp = employees.find(e => e.id === numericEmployeeId);
       
-      // ✅ FIX: Não sobrescrever dados se já existem (vindos do draft ou SERPRO)
+      // ✅ FIX: Não sobrescrever dados se já existem (vindos do processo ou SERPRO)
       // Apenas preencher se os campos estiverem vazios
       if (emp && !data.cpfTrab && !data.nmTrab) {
         selectEmployee(emp);

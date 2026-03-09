@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+﻿import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import AssinanteSelector from './AssinanteSelector';
@@ -53,7 +53,7 @@ const getStatusCode = (status) => {
 };
 
 const ReposWebServiceS2500 = () => {
-    const [drafts, setDrafts] = useState([]);
+    const [processos, setProcessos] = useState([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [filterCpf, setFilterCpf] = useState('');
@@ -67,15 +67,15 @@ const ReposWebServiceS2500 = () => {
     // Modals
     const [showXmlModal, setShowXmlModal] = useState(false);
     const [xmlContent, setXmlContent] = useState('');
-    const [selectedDraft, setSelectedDraft] = useState(null);
+    const [selectedProcesso, setSelectedProcesso] = useState(null);
     
     // Modal de Assinatura
     const [showSignModal, setShowSignModal] = useState(false);
-    const [signDraftId, setSignDraftId] = useState(null);
+    const [signProcessoId, setSignProcessoId] = useState(null);
     
     // Modal de Envio
     const [showSendModal, setShowSendModal] = useState(false);
-    const [sendDraftId, setSendDraftId] = useState(null);
+    const [sendProcessoId, setSendProcessoId] = useState(null);
     const [sendAmbiente, setSendAmbiente] = useState('homologacao');
     
     const [actionLoading, setActionLoading] = useState(null);
@@ -89,7 +89,7 @@ const ReposWebServiceS2500 = () => {
     const [generateLoading, setGenerateLoading] = useState(false);
     const [showGenerateCpfDropdown, setShowGenerateCpfDropdown] = useState(false);
     const [availableWorkers, setAvailableWorkers] = useState([]);
-    const [allDraftsForGenerate, setAllDraftsForGenerate] = useState([]);
+    const [allProcessosForGenerate, setAllProcessosForGenerate] = useState([]);
     const [selectedWorkerProcesses, setSelectedWorkerProcesses] = useState([]);
     const [assinanteData, setAssinanteData] = useState(null);
     
@@ -122,12 +122,12 @@ const ReposWebServiceS2500 = () => {
     const loadAvailableCpfs = useCallback(async () => {
         try {
             const token = localStorage.getItem('access_token');
-            const response = await axios.get('http://localhost:8001/api/s2500/drafts', {
+            const response = await axios.get('http://localhost:8001/api/s2500/processos', {
                 headers: { Authorization: `Bearer ${token}` }
             });
             
-            const allDrafts = response.data.drafts || response.data || [];
-            const cpfs = [...new Set(allDrafts
+            const allProcessos = response.data.drafts || response.data || [];
+            const cpfs = [...new Set(allProcessos
                 .map(d => d.cpfTrab)
                 .filter(Boolean)
             )];
@@ -137,33 +137,33 @@ const ReposWebServiceS2500 = () => {
         }
     }, []);
 
-    const loadDrafts = useCallback(async (cpfFilter = null) => {
+    const loadProcessos = useCallback(async (cpfFilter = null) => {
         setLoading(true);
         setError('');
         try {
             const token = localStorage.getItem('access_token');
-            const response = await axios.get('http://localhost:8001/api/s2500/drafts', {
+            const response = await axios.get('http://localhost:8001/api/s2500/processos', {
                 headers: { Authorization: `Bearer ${token}` }
             });
             
-            const allDrafts = response.data.drafts || response.data || [];
+            const allProcessos = response.data.drafts || response.data || [];
             
-            let filteredDrafts = allDrafts.filter(d => 
+            let filteredProcessos = allProcessos.filter(d => 
                 d.xmlContent || d.status !== 'draft'
             );
             
             const cpfToFilter = cpfFilter !== null ? cpfFilter : filterCpf;
             if (cpfToFilter) {
                 const cpfClean = cpfToFilter.replace(/\D/g, '');
-                filteredDrafts = filteredDrafts.filter(d => {
-                    const draftCpf = d.cpfTrab || '';
-                    return draftCpf.includes(cpfClean);
+                filteredProcessos = filteredProcessos.filter(d => {
+                    const processoCpf = d.cpfTrab || '';
+                    return processoCpf.includes(cpfClean);
                 });
             }
             
-            setDrafts(filteredDrafts);
+            setProcessos(filteredProcessos);
         } catch (err) {
-            console.error('Erro ao carregar drafts:', err);
+            console.error('Erro ao carregar processos:', err);
             setError('Erro ao carregar registros: ' + (err.response?.data?.detail || err.message));
         } finally {
             setLoading(false);
@@ -172,12 +172,12 @@ const ReposWebServiceS2500 = () => {
 
     // Auto-refresh a cada 5 segundos (igual S-2501)
     useEffect(() => {
-        loadDrafts();
+        loadProcessos();
         loadAvailableCpfs();
         loadSchedulerStatus();
         
         refreshInterval.current = setInterval(() => {
-            loadDrafts();
+            loadProcessos();
         }, 5000);
         
         // Atualizar status do scheduler a cada 30 segundos
@@ -189,7 +189,7 @@ const ReposWebServiceS2500 = () => {
             }
             clearInterval(schedulerInterval);
         };
-    }, [loadDrafts, loadAvailableCpfs]);
+    }, [loadProcessos, loadAvailableCpfs]);
     
     // Carregar status do scheduler S-2500
     const loadSchedulerStatus = async () => {
@@ -253,23 +253,23 @@ const ReposWebServiceS2500 = () => {
     };
 
     // Visualizar XML
-    const handleViewXml = (draft) => {
-        const xml = reconstructXml(draft.xmlContent);
+    const handleViewXml = (proc) => {
+        const xml = reconstructXml(proc.xmlContent);
         setXmlContent(xml || 'XML não disponível');
-        setSelectedDraft(draft);
+        setSelectedProcesso(proc);
         setShowXmlModal(true);
     };
 
     // Baixar XML
-    const handleDownloadXml = (draft) => {
-        const xml = reconstructXml(draft.xmlContent);
+    const handleDownloadXml = (proc) => {
+        const xml = reconstructXml(proc.xmlContent);
         if (!xml) {
             alert('XML não disponível');
             return;
         }
         
-        const cpf = draft.cpfTrab || 'unknown';
-        const processo = (draft.nrProcTrab || 'processo').replace(/\//g, '-');
+        const cpf = proc.cpfTrab || 'unknown';
+        const processo = (proc.nrProcTrab || 'processo').replace(/\//g, '-');
         const filename = `S2500_${cpf}_${processo}.xml`;
         
         const blob = new Blob([xml], { type: 'application/xml' });
@@ -284,27 +284,27 @@ const ReposWebServiceS2500 = () => {
     };
 
     // Visualizar Retorno S-5501
-    const handleViewRetorno = (draft) => {
-        const s5501_xml = draft.s5501_xml;
+    const handleViewRetorno = (proc) => {
+        const s5501_xml = proc.s5501_xml;
         if (!s5501_xml) {
             alert('⚠️ Retorno S-5501 não disponível.\n\nClique no botão "Consultar" para baixar do eSocial.');
             return;
         }
         setXmlContent(s5501_xml);
-        setSelectedDraft(draft);
+        setSelectedProcesso(proc);
         setShowXmlModal(true);
     };
 
     // Baixar Retorno S-5501
-    const handleDownloadRetorno = (draft) => {
-        const s5501_xml = draft.s5501_xml;
+    const handleDownloadRetorno = (proc) => {
+        const s5501_xml = proc.s5501_xml;
         if (!s5501_xml) {
             alert('⚠️ Retorno S-5501 não disponível.\n\nClique no botão "Consultar" para baixar do eSocial.');
             return;
         }
         
-        const cpf = draft.cpfTrab || 'unknown';
-        const processo = (draft.nrProcTrab || 'processo').replace(/\//g, '-');
+        const cpf = proc.cpfTrab || 'unknown';
+        const processo = (proc.nrProcTrab || 'processo').replace(/\//g, '-');
         const filename = `S5501_${cpf}_${processo}_RETORNO.xml`;
         
         const blob = new Blob([s5501_xml], { type: 'application/xml' });
@@ -319,25 +319,25 @@ const ReposWebServiceS2500 = () => {
     };
 
     // Abrir modal de assinatura
-    const handleSignXml = (draftId) => {
-        setSignDraftId(draftId);
+    const handleSignXml = (processoId) => {
+        setSignProcessoId(processoId);
         setShowSignModal(true);
     };
     
     // Executar assinatura
     const handleSignSubmit = async () => {
         setShowSignModal(false);
-        setActionLoading(signDraftId);
+        setActionLoading(signProcessoId);
         try {
             const token = localStorage.getItem('access_token');
             const response = await axios.post(
-                `http://localhost:8001/api/s2500/sign/${signDraftId}`,
+                `http://localhost:8001/api/s2500/sign/${signProcessoId}`,
                 {},
                 { headers: { Authorization: `Bearer ${token}` } }
             );
             
             alert(`✅ XML assinado com sucesso!\n\nArquivo: ${response.data.xml_assinado_path || 'Salvo'}`);
-            loadDrafts();
+            loadProcessos();
         } catch (err) {
             console.error('❌ ERRO AO ASSINAR XML S-2500:');
             console.error('Erro completo:', err);
@@ -363,13 +363,13 @@ const ReposWebServiceS2500 = () => {
             alert('❌ Erro ao assinar XML:\n\n' + errorMessage);
         } finally {
             setActionLoading(null);
-            setSignDraftId(null);
+            setSignProcessoId(null);
         }
     };
 
     // Abrir modal de envio
-    const handleSendXml = (draftId) => {
-        setSendDraftId(draftId);
+    const handleSendXml = (processoId) => {
+        setSendProcessoId(processoId);
         setSendAmbiente('homologacao');
         setShowSendModal(true);
     };
@@ -377,19 +377,19 @@ const ReposWebServiceS2500 = () => {
     // Executar envio
     const handleSendSubmit = async () => {
         setShowSendModal(false);
-        setActionLoading(sendDraftId);
+        setActionLoading(sendProcessoId);
         
-        // Buscar dados do draft antes de enviar
-        let draftData = null;
+        // Buscar dados do processo antes de enviar
+        let processoData = null;
         try {
             const token = localStorage.getItem('access_token');
-            const draftResponse = await axios.get('http://localhost:8001/api/s2500/drafts', {
+            const processoResponse = await axios.get('http://localhost:8001/api/s2500/processos', {
                 headers: { Authorization: `Bearer ${token}` }
             });
-            const allDrafts = draftResponse.data.drafts || draftResponse.data || [];
-            draftData = allDrafts.find(d => (d._id || d.id) === sendDraftId);
+            const allProcessos = processoResponse.data.drafts || processoResponse.data || [];
+            processoData = allProcessos.find(d => (d._id || d.id) === sendProcessoId);
         } catch (err) {
-            console.error('Erro ao buscar draft:', err);
+            console.error('Erro ao buscar processo:', err);
         }
         
         try {
@@ -398,12 +398,12 @@ const ReposWebServiceS2500 = () => {
             formData.append('ambiente', sendAmbiente);
             
             const response = await axios.post(
-                `http://localhost:8001/api/s2500/send/${sendDraftId}`,
+                `http://localhost:8001/api/s2500/send/${sendProcessoId}`,
                 formData,
                 { headers: { Authorization: `Bearer ${token}` } }
             );
             
-            await loadDrafts();
+            await loadProcessos();
             
             // Verificar se S-5501 foi baixado automaticamente
             const s5501Info = response.data.s5501_automatico;
@@ -411,20 +411,20 @@ const ReposWebServiceS2500 = () => {
             
             // Função auxiliar para redirecionar para S-2501 (SEMPRE após envio)
             const redirectToS2501 = () => {
-                if (!draftData) return;
-                const companyId = draftData.company_id || 'default';
-                const cpfTrab = draftData.cpfTrab?.replace(/\D/g, '') || '';
-                const nrProcTrab = draftData.nrProcTrab?.replace(/\D/g, '') || '';
+                if (!processoData) return;
+                const companyId = processoData.company_id || 'default';
+                const cpfTrab = processoData.cpfTrab?.replace(/\D/g, '') || '';
+                const nrProcTrab = processoData.nrProcTrab?.replace(/\D/g, '') || '';
                 
                 const s2501JaPreenchido = sessionStorage.getItem(`s2501_preenchido_${cpfTrab}_${nrProcTrab}`);
                 
                 if (s2501JaPreenchido) {
-                    console.log('🔄 Redirecionando para S-2501 (aba WebService) com:', { companyId, cpfTrab, draftId: sendDraftId });
-                    window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${sendDraftId}?tab=webservice`;
+                    console.log('🔄 Redirecionando para S-2501 (aba WebService) com:', { companyId, cpfTrab, processoId: sendProcessoId });
+                    window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${sendProcessoId}?tab=webservice`;
                 } else {
                     sessionStorage.setItem(`s2501_preenchido_${cpfTrab}_${nrProcTrab}`, 'true');
-                    console.log('🔄 Redirecionando para S-2501 (aba Empregador) com:', { companyId, cpfTrab, draftId: sendDraftId });
-                    window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${sendDraftId}?tab=empregador`;
+                    console.log('🔄 Redirecionando para S-2501 (aba Empregador) com:', { companyId, cpfTrab, processoId: sendProcessoId });
+                    window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${sendProcessoId}?tab=empregador`;
                 }
             };
 
@@ -442,7 +442,7 @@ const ReposWebServiceS2500 = () => {
                 
                 alert(`❌ Evento REJEITADO pelo eSocial!\n\nProtocolo: ${response.data.protocolo || 'N/A'}\n\nMotivo(s):\n${ocorrenciasTexto || s5501Info?.mensagem || 'Verifique o portal eSocial'}\n\n🔄 Redirecionando para S-2501...\n⚠️ Na tela do S-2501, ao tentar enviar, o sistema verificará o status do S-2500.`);
                 
-                await loadDrafts();
+                await loadProcessos();
                 redirectToS2501();
                 return;
             }
@@ -497,31 +497,31 @@ const ReposWebServiceS2500 = () => {
             alert('❌ Erro ao enviar XML:\n\n' + errorMessage + '\n\n🔄 Redirecionando para S-2501...');
             
             // MESMO com erro, redirecionar para S-2501
-            if (draftData) {
-                const companyId = draftData.company_id || 'default';
-                const cpfTrab = draftData.cpfTrab?.replace(/\D/g, '') || '';
-                const nrProcTrab = draftData.nrProcTrab?.replace(/\D/g, '') || '';
+            if (processoData) {
+                const companyId = processoData.company_id || 'default';
+                const cpfTrab = processoData.cpfTrab?.replace(/\D/g, '') || '';
+                const nrProcTrab = processoData.nrProcTrab?.replace(/\D/g, '') || '';
                 const s2501JaPreenchido = sessionStorage.getItem(`s2501_preenchido_${cpfTrab}_${nrProcTrab}`);
                 if (s2501JaPreenchido) {
-                    window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${sendDraftId}?tab=webservice`;
+                    window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${sendProcessoId}?tab=webservice`;
                 } else {
                     sessionStorage.setItem(`s2501_preenchido_${cpfTrab}_${nrProcTrab}`, 'true');
-                    window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${sendDraftId}?tab=empregador`;
+                    window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${sendProcessoId}?tab=empregador`;
                 }
             }
         } finally {
             setActionLoading(null);
-            setSendDraftId(null);
+            setSendProcessoId(null);
         }
     };
 
     // Consultar status e baixar S-5501 automaticamente (igual S-2501)
-    const handleConsultar = async (draftId) => {
-        setActionLoading(draftId);
+    const handleConsultar = async (processoId) => {
+        setActionLoading(processoId);
         try {
             const token = localStorage.getItem('access_token');
             const response = await axios.post(
-                `http://localhost:8001/api/s2500/baixar-retorno/${draftId}`,
+                `http://localhost:8001/api/s2500/baixar-retorno/${processoId}`,
                 {},
                 { headers: { Authorization: `Bearer ${token}` } }
             );
@@ -557,29 +557,29 @@ const ReposWebServiceS2500 = () => {
                 
                 const mensagemSucesso = `✅ Evento PROCESSADO pelo eSocial!\n\nRecibo: ${recibo}\nData: ${dtProcessamento}${avisos ? '\n\n⚠️ Avisos:\n' + avisos : ''}\n\n🔄 Deseja prosseguir para o S-2501 (Tributos)?`;
                 
-                // Buscar dados do draft para redirecionar
-                const draftAtual = drafts.find(d => (d._id || d.id) === draftId);
+                // Buscar dados do processo para redirecionar
+                const processoAtual = processos.find(d => (d._id || d.id) === processoId);
                 
-                if (draftAtual && window.confirm(mensagemSucesso)) {
-                    const companyId = draftAtual.company_id || 'default';
-                    const cpfTrab = (draftAtual.cpfTrab || '').replace(/\D/g, '');
-                    const nrProcTrab = (draftAtual.nrProcTrab || '').replace(/\D/g, '');
+                if (processoAtual && window.confirm(mensagemSucesso)) {
+                    const companyId = processoAtual.company_id || 'default';
+                    const cpfTrab = (processoAtual.cpfTrab || '').replace(/\D/g, '');
+                    const nrProcTrab = (processoAtual.nrProcTrab || '').replace(/\D/g, '');
                     
                     const s2501JaPreenchido = sessionStorage.getItem(`s2501_preenchido_${cpfTrab}_${nrProcTrab}`);
                     
                     if (s2501JaPreenchido) {
                         // Já preencheu S-2501 antes — ir direto para aba WebService
                         console.log('🔄 Status PS na consulta! Redirecionando para S-2501 (aba WebService)');
-                        window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${draftId}?tab=webservice`;
+                        window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${processoId}?tab=webservice`;
                     } else {
                         // Primeira vez — ir para aba Empregador (preencher S-2501)
                         sessionStorage.setItem(`s2501_preenchido_${cpfTrab}_${nrProcTrab}`, 'true');
                         console.log('🔄 Status PS na consulta! Redirecionando para S-2501 (aba Empregador)');
-                        window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${draftId}?tab=empregador`;
+                        window.location.href = `/s2501/company/${companyId}/employee/${cpfTrab}/from-s2500/${processoId}?tab=empregador`;
                     }
                     return;
-                } else if (!draftAtual) {
-                    // Sem dados do draft, apenas alert simples
+                } else if (!processoAtual) {
+                    // Sem dados do processo, apenas alert simples
                     alert(`✅ Evento PROCESSADO pelo eSocial!\n\nRecibo: ${recibo}\nData: ${dtProcessamento}${avisos ? '\n\n⚠️ Avisos:\n' + avisos : ''}`);
                 }
                 // Se clicou "Cancelar" no confirm, continua sem redirecionar
@@ -599,7 +599,7 @@ const ReposWebServiceS2500 = () => {
                 alert(`ℹ️ ${data.message || 'Consulta realizada com sucesso.'}`);
             }
             
-            loadDrafts();
+            loadProcessos();
         } catch (err) {
             console.error('❌ ERRO AO CONSULTAR STATUS S-2500:');
             console.error('Erro completo:', err);
@@ -629,35 +629,35 @@ const ReposWebServiceS2500 = () => {
     };
 
     // Paginação
-    const totalPages = Math.ceil(drafts.length / itemsPerPage);
+    const totalPages = Math.ceil(processos.length / itemsPerPage);
     const indexOfLastItem = currentPage * itemsPerPage;
     const indexOfFirstItem = indexOfLastItem - itemsPerPage;
-    const currentItems = drafts.slice(indexOfFirstItem, indexOfLastItem);
+    const currentItems = processos.slice(indexOfFirstItem, indexOfLastItem);
 
-    // Extrair dados do draft (igual formato S-2501)
-    const extractDraftInfo = (draft) => {
-        const status = draft.status || 'draft';
-        const recibo = draft.nrRecArqBase || draft.recibo || '-';
+    // Extrair dados do processo (igual formato S-2501)
+    const extractProcessoInfo = (proc) => {
+        const status = proc.status || 'draft';
+        const recibo = proc.nrRecArqBase || proc.recibo || '-';
         
         // NÃO limpar ocorrências se o evento foi enviado (sent/processed/rejected)
-        // Só limpar se for draft/generated (ainda não enviado)
+        // Só limpar se for rascunho/generated (ainda não enviado)
         const shouldClearOcorrencias = 
             (status === 'draft' || status === 'generated') && recibo === '-';
         
         return {
-            id: draft.id || draft._id,
-            cnpj: draft.cnpj || '-',
-            cpfTrab: draft.cpfTrab || '-',
-            nmTrab: draft.nmTrab || '-',
-            nrProcTrab: draft.nrProcTrab || '-',
+            id: proc.id || proc._id,
+            cnpj: proc.cnpj || '-',
+            cpfTrab: proc.cpfTrab || '-',
+            nmTrab: proc.nmTrab || '-',
+            nrProcTrab: proc.nrProcTrab || '-',
             status: status,
             recibo: recibo,
-            dtEnvio: draft.dtEnvio || draft.sent_at || draft.createdAt,
-            dtRecep: draft.dtRecep || draft.dh_recepcao || draft.updatedAt,
-            ocorrencias: shouldClearOcorrencias ? '-' : (draft.ocorrencias || '-'),
-            hasXml: !!(draft.xmlContent),
-            hasS5501: !!(draft.s5501_xml),
-            protocolo: draft.protocolo || null
+            dtEnvio: proc.dtEnvio || proc.sent_at || proc.createdAt,
+            dtRecep: proc.dtRecep || proc.dh_recepcao || proc.updatedAt,
+            ocorrencias: shouldClearOcorrencias ? '-' : (proc.ocorrencias || '-'),
+            hasXml: !!(proc.xmlContent),
+            hasS5501: !!(proc.s5501_xml),
+            protocolo: proc.protocolo || null
         };
     };
 
@@ -667,30 +667,30 @@ const ReposWebServiceS2500 = () => {
     };
 
     const handleFilter = () => {
-        loadDrafts();
+        loadProcessos();
     };
 
     const handleClearFilter = () => {
         setFilterCpf('');
-        loadDrafts('');
+        loadProcessos('');
     };
 
     // ========================================
     // DEBUG DE OCORRÊNCIAS
     // ========================================
-    const handleOcorrenciaClick = (draft, info) => {
+    const handleOcorrenciaClick = (proc, info) => {
         // Parsear ocorrências para detalhamento
         const ocorrencias = info.ocorrencias || '-';
-        const parsed = parseOcorrencias(ocorrencias, draft, info);
+        const parsed = parseOcorrencias(ocorrencias, proc, info);
         setDebugOcorrencia(parsed);
         setShowDebugPanel(true);
     };
 
-    const parseOcorrencias = (ocorrencias, draft, info) => {
+    const parseOcorrencias = (ocorrencias, proc, info) => {
         // Estrutura do retorno do eSocial
         const result = {
             raw: ocorrencias,
-            draft: draft,
+            processo: proc,
             info: info,
             errors: [],
             warnings: [],
@@ -833,25 +833,25 @@ const ReposWebServiceS2500 = () => {
     const handleOpenGenerateModal = async () => {
         setGenerateCpf('');
         setAvailableWorkers([]);
-        setAllDraftsForGenerate([]);
+        setAllProcessosForGenerate([]);
         setSelectedWorkerProcesses([]);
         setShowGenerateModal(true);
         
-        // Carregar trabalhadores com drafts
+        // Carregar trabalhadores com processos
         try {
             const token = localStorage.getItem('access_token');
-            const response = await axios.get('http://localhost:8001/api/s2500/drafts', {
+            const response = await axios.get('http://localhost:8001/api/s2500/processos', {
                 headers: { Authorization: `Bearer ${token}` }
             });
             
-            const allDrafts = response.data.drafts || response.data || [];
-            setAllDraftsForGenerate(allDrafts);
+            const allProcessos = response.data.drafts || response.data || [];
+            setAllProcessosForGenerate(allProcessos);
             
             // Agrupar por CPF e pegar o nome do trabalhador
             const workersMap = new Map();
-            allDrafts.forEach(draft => {
-                const cpf = draft.cpfTrab;
-                const nome = draft.nmTrab || 'Trabalhador';
+            allProcessos.forEach(p => {
+                const cpf = p.cpfTrab;
+                const nome = p.nmTrab || 'Trabalhador';
                 if (cpf && !workersMap.has(cpf)) {
                     workersMap.set(cpf, { cpf, nome });
                 }
@@ -864,7 +864,7 @@ const ReposWebServiceS2500 = () => {
             if (workers.length === 1) {
                 const cpfFormatted = formatCPF(workers[0].cpf);
                 setGenerateCpf(cpfFormatted);
-                handleSelectWorker(workers[0].cpf, allDrafts);
+                handleSelectWorker(workers[0].cpf, allProcessos);
             }
         } catch (err) {
             console.error('Erro ao carregar trabalhadores:', err);
@@ -872,16 +872,16 @@ const ReposWebServiceS2500 = () => {
     };
     
     // Filtrar processos ao selecionar um trabalhador
-    const handleSelectWorker = (cpf, draftsData = null) => {
-        const draftsToUse = draftsData || allDraftsForGenerate;
+    const handleSelectWorker = (cpf, processosData = null) => {
+        const processosToUse = processosData || allProcessosForGenerate;
         const cpfClean = cpf.replace(/\D/g, '');
         
-        const workerDrafts = draftsToUse.filter(d => {
-            const draftCpf = (d.cpfTrab || '').replace(/\D/g, '');
-            return draftCpf === cpfClean;
+        const workerProcessos = processosToUse.filter(d => {
+            const processoCpf = (d.cpfTrab || '').replace(/\D/g, '');
+            return processoCpf === cpfClean;
         });
         
-        setSelectedWorkerProcesses(workerDrafts);
+        setSelectedWorkerProcesses(workerProcessos);
     };
 
     const handleGenerateXml = async () => {
@@ -905,29 +905,29 @@ const ReposWebServiceS2500 = () => {
             const token = localStorage.getItem('access_token');
             const cpfClean = generateCpf.replace(/\D/g, '');
 
-            console.log('1️⃣ Buscando drafts do CPF:', cpfClean);
+            console.log('1️⃣ Buscando processos do CPF:', cpfClean);
             
-            // Buscar drafts do CPF
-            const response = await axios.get('http://localhost:8001/api/s2500/drafts', {
+            // Buscar processos do CPF
+            const response = await axios.get('http://localhost:8001/api/s2500/processos', {
                 headers: { Authorization: `Bearer ${token}` }
             });
 
-            const allDrafts = response.data.drafts || response.data || [];
-            console.log('2️⃣ Total de drafts encontrados:', allDrafts.length);
+            const allProcessos = response.data.drafts || response.data || [];
+            console.log('2️⃣ Total de processos encontrados:', allProcessos.length);
             
-            const draft = allDrafts.find(d => {
-                const draftCpf = d.cpfTrab || '';
-                return draftCpf.replace(/\D/g, '') === cpfClean;
+            const proc = allProcessos.find(d => {
+                const processoCpf = d.cpfTrab || '';
+                return processoCpf.replace(/\\D/g, '') === cpfClean;
             });
 
-            if (!draft) {
-                console.error('❌ Nenhum draft encontrado para CPF:', cpfClean);
-                alert('❌ Nenhum rascunho encontrado para este CPF.\n\nCrie um novo evento S-2500 primeiro.');
+            if (!proc) {
+                console.error('❌ Nenhum processo encontrado para CPF:', cpfClean);
+                alert('❌ Nenhum processo encontrado para este CPF.\\n\\nCrie um novo evento S-2500 primeiro.');
                 return;
             }
 
-            console.log('3️⃣ Draft encontrado:', draft._id || draft.id);
-            console.log('Draft data:', draft);
+            console.log('3️⃣ Processo encontrado:', proc._id || proc.id);
+            console.log('Processo data:', proc);
 
             // Gerar XML via endpoint com dados do assinante
             // Se for procuração, incluir ideResp no request — o backend salva na tabela
@@ -949,11 +949,11 @@ const ReposWebServiceS2500 = () => {
             }
             
             console.log('4️⃣ Enviando requisição para gerar XML...');
-            console.log('URL:', `http://localhost:8001/api/s2500/generate/${draft._id || draft.id}`);
+            console.log('URL:', `http://localhost:8001/api/s2500/generate/${proc._id || proc.id}`);
             console.log('Request body:', requestData);
             
             const generateResponse = await axios.post(
-                `http://localhost:8001/api/s2500/generate/${draft._id || draft.id}`,
+                `http://localhost:8001/api/s2500/generate/${proc._id || proc.id}`,
                 requestData,
                 { headers: { Authorization: `Bearer ${token}` } }
             );
@@ -962,13 +962,13 @@ const ReposWebServiceS2500 = () => {
 
             if (generateResponse.data) {
                 const data = generateResponse.data;
-                const nmTrab = draft.nmTrab || '';
-                const nrProcTrab = draft.nrProcTrab || '';
+                const nmTrab = proc.nmTrab || '';
+                const nrProcTrab = proc.nrProcTrab || '';
                 
                 console.log('✅ XML gerado com sucesso!');
                 
-                // Recarregar drafts primeiro
-                await loadDrafts();
+                // Recarregar processos primeiro
+                await loadProcessos();
                 
                 // Fechar modal
                 setShowGenerateModal(false);
@@ -1063,16 +1063,16 @@ const ReposWebServiceS2500 = () => {
         try {
             const token = localStorage.getItem('access_token');
             
-            const response = await axios.get('http://localhost:8001/api/s2500/drafts', {
+            const response = await axios.get('http://localhost:8001/api/s2500/processos', {
                 headers: { Authorization: `Bearer ${token}` }
             });
             
-            const allDrafts = response.data.drafts || response.data || [];
+            const allProcessos = response.data.drafts || response.data || [];
             
             // Filtrar por CPF e status enviado com recibo
-            const registrosComRecibo = allDrafts.filter(d => {
-                const draftCpf = d.cpfTrab || '';
-                return draftCpf.includes(cpf) && 
+            const registrosComRecibo = allProcessos.filter(d => {
+                const processoCpf = d.cpfTrab || '';
+                return processoCpf.includes(cpf) && 
                        (d.status === 'sent' || d.status === 'processed') && 
                        d.nrRecArqBase;
             });
@@ -1135,7 +1135,7 @@ const ReposWebServiceS2500 = () => {
             
             alert(`✅ XML S-3500 (Exclusão) gerado com sucesso!\n\nEvento ID: ${response.data.evento_id || 'N/A'}\nRecibo excluído: ${s3500FormData.nr_rec_evt}\nProcesso: ${s3500FormData.nr_proc_trab}`);
             setShowS3500Modal(false);
-            loadDrafts();
+            loadProcessos();
         } catch (err) {
             alert('❌ Erro ao gerar XML S-3500: ' + (err.response?.data?.detail || err.message));
         } finally {
@@ -1275,7 +1275,7 @@ const ReposWebServiceS2500 = () => {
                                             onClick={() => {
                                                 setFilterCpf(formatCPF(cpf));
                                                 setShowCpfDropdown(false);
-                                                loadDrafts(cpf);
+                                                loadProcessos(cpf);
                                             }}
                                             style={{
                                                 padding: '10px',
@@ -1332,7 +1332,7 @@ const ReposWebServiceS2500 = () => {
                     {loading ? '⏳ Carregando...' : '🗑️ Gerar XML S-3500'}
                 </button>
                 <div style={{ fontSize: '13px', color: '#666' }}>
-                    📊 Total: <strong>{drafts.length}</strong> registros
+                    📊 Total: <strong>{processos.length}</strong> registros
                 </div>
             </div>
 
@@ -1383,8 +1383,8 @@ const ReposWebServiceS2500 = () => {
                                 </td>
                             </tr>
                         ) : (
-                            currentItems.map((draft) => {
-                                const info = extractDraftInfo(draft);
+                            currentItems.map((proc) => {
+                                const info = extractProcessoInfo(proc);
                                 const isLoading = actionLoading === info.id;
                                 const statusCode = getStatusCode(info.status);
                                 
@@ -1425,7 +1425,7 @@ const ReposWebServiceS2500 = () => {
                                         </td>
                                         <td style={{ maxWidth: '150px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', padding: '8px', fontSize: '11px' }} title="Clique para ver detalhes">
                                             <span 
-                                                onClick={() => handleOcorrenciaClick(draft, info)}
+                                                onClick={() => handleOcorrenciaClick(proc, info)}
                                                 style={{ 
                                                     cursor: 'pointer', 
                                                     color: info.ocorrencias && info.ocorrencias !== '-' ? '#1976D2' : '#999',
@@ -1443,7 +1443,7 @@ const ReposWebServiceS2500 = () => {
                                             {info.hasXml ? (
                                                 <div style={{ display: 'flex', gap: '3px', justifyContent: 'center', flexWrap: 'wrap' }}>
                                                     <button 
-                                                        onClick={() => handleViewXml(draft)}
+                                                        onClick={() => handleViewXml(proc)}
                                                         className="gradient-button"
                                                         style={{ padding: '3px 6px', fontSize: '10px', background: 'linear-gradient(135deg, #9C27B0 0%, #7B1FA2 100%)' }}
                                                         title="Visualizar XML"
@@ -1452,7 +1452,7 @@ const ReposWebServiceS2500 = () => {
                                                         👁️
                                                     </button>
                                                     <button 
-                                                        onClick={() => handleDownloadXml(draft)}
+                                                        onClick={() => handleDownloadXml(proc)}
                                                         className="gradient-button"
                                                         style={{ padding: '3px 6px', fontSize: '10px', background: 'linear-gradient(135deg, #FF9800 0%, #F57C00 100%)' }}
                                                         title="Download XML"
@@ -1498,7 +1498,7 @@ const ReposWebServiceS2500 = () => {
                                                             {info.hasS5501 && (
                                                                 <>
                                                                     <button 
-                                                                        onClick={() => handleViewRetorno(draft)}
+                                                                        onClick={() => handleViewRetorno(proc)}
                                                                         className="gradient-button"
                                                                         style={{ padding: '3px 6px', fontSize: '10px', background: 'linear-gradient(135deg, #673AB7 0%, #512DA8 100%)' }}
                                                                         title="Visualizar Retorno S-5501"
@@ -1507,7 +1507,7 @@ const ReposWebServiceS2500 = () => {
                                                                         📋
                                                                     </button>
                                                                     <button 
-                                                                        onClick={() => handleDownloadRetorno(draft)}
+                                                                        onClick={() => handleDownloadRetorno(proc)}
                                                                         className="gradient-button"
                                                                         style={{ padding: '3px 6px', fontSize: '10px', background: 'linear-gradient(135deg, #009688 0%, #00796B 100%)' }}
                                                                         title="Download Retorno S-5501"
@@ -1533,7 +1533,7 @@ const ReposWebServiceS2500 = () => {
             </div>
 
             {/* Controles de Paginação - igual S-2501 */}
-            {drafts.length > 0 && (
+            {processos.length > 0 && (
                 <div style={{ 
                     marginTop: '20px', 
                     display: 'flex', 
@@ -1544,7 +1544,7 @@ const ReposWebServiceS2500 = () => {
                     borderRadius: '8px'
                 }}>
                     <div style={{ fontSize: '14px', color: '#666' }}>
-                        Mostrando {Math.min((currentPage - 1) * itemsPerPage + 1, drafts.length)} até {Math.min(currentPage * itemsPerPage, drafts.length)} de {drafts.length} registros
+                        Mostrando {Math.min((currentPage - 1) * itemsPerPage + 1, processos.length)} até {Math.min(currentPage * itemsPerPage, processos.length)} de {processos.length} registros
                     </div>
                     <div style={{ display: 'flex', gap: '10px' }}>
                         <button 
@@ -1835,7 +1835,7 @@ const ReposWebServiceS2500 = () => {
                             <div className="repos-modal-header-left">
                                 <div className="repos-modal-icon">📄</div>
                                 <h2 className="repos-modal-title">
-                                    XML S-2500 - {selectedDraft?.nmTrab || 'Visualização'}
+                                    XML S-2500 - {selectedProcesso?.nmTrab || 'Visualização'}
                                 </h2>
                             </div>
                             <button className="repos-modal-close" onClick={() => setShowXmlModal(false)}>
@@ -1856,7 +1856,7 @@ const ReposWebServiceS2500 = () => {
                                 📋 Copiar
                             </button>
                             <button
-                                onClick={() => handleDownloadXml(selectedDraft)}
+                                onClick={() => handleDownloadXml(selectedProcesso)}
                                 className="gradient-button"
                                 style={{ background: 'linear-gradient(135deg, #FF9800 0%, #F57C00 100%)' }}
                             >
@@ -1892,7 +1892,7 @@ const ReposWebServiceS2500 = () => {
                         </div>
                         <div className="repos-modal-footer">
                             <button
-                                onClick={() => { setShowSignModal(false); setSignDraftId(null); }}
+                                onClick={() => { setShowSignModal(false); setSignProcessoId(null); }}
                                 className="gradient-button"
                                 style={{ background: 'linear-gradient(135deg, #666 0%, #444 100%)' }}
                             >
@@ -1945,7 +1945,7 @@ const ReposWebServiceS2500 = () => {
                         </div>
                         <div className="repos-modal-footer">
                             <button
-                                onClick={() => { setShowSendModal(false); setSendDraftId(null); }}
+                                onClick={() => { setShowSendModal(false); setSendProcessoId(null); }}
                                 className="gradient-button"
                                 style={{ background: 'linear-gradient(135deg, #666 0%, #444 100%)' }}
                             >
@@ -2092,12 +2092,12 @@ const ReposWebServiceS2500 = () => {
                                         borderRadius: '8px',
                                         backgroundColor: '#f9f9f9'
                                     }}>
-                                        {selectedWorkerProcesses.map((draft, idx) => {
-                                            const nrProcTrab = draft.nrProcTrab || 'N/A';
-                                            const origem = draft.origem;
-                                            const dtSentenca = draft.dtSentenca;
-                                            const status = draft.status || 'draft';
-                                            const createdAt = draft.createdAt;
+                                        {selectedWorkerProcesses.map((proc, idx) => {
+                                            const nrProcTrab = proc.nrProcTrab || 'N/A';
+                                            const origem = proc.origem;
+                                            const dtSentenca = proc.dtSentenca;
+                                            const status = proc.status || 'draft';
+                                            const createdAt = proc.createdAt;
                                             
                                             const origemLabel = origem === '1' ? 'Trabalhista' : origem === '2' ? 'Civil' : origem === '3' ? 'Ambas' : origem || 'N/A';
                                             

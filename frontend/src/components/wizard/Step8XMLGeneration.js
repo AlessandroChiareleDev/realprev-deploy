@@ -21,7 +21,7 @@ export default function Step8XMLGeneration() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveResult, setSaveResult] = useState(null);
-  const [draftId, setDraftId] = useState(null); // Para armazenar ID do draft salvo
+  const [processoId, setProcessoId] = useState(null); // Para armazenar ID do processo salvo
 
   const generateXML = () => {
     setIsGenerating(true);
@@ -44,34 +44,34 @@ export default function Step8XMLGeneration() {
     try {
       const token = localStorage.getItem('access_token');
       
-      // Se temos draftId, usar ele diretamente
-      let targetDraftId = draftId;
+      // Se temos processoId, usar ele diretamente
+      let targetProcessoId = processoId;
       
-      // Se não temos draftId, buscar pelo company_id e employee_id
-      if (!targetDraftId && companyId && employeeId) {
+      // Se não temos processoId, buscar pelo company_id e employee_id
+      if (!targetProcessoId && companyId && employeeId) {
         const listResponse = await fetch(`${API_URL}/api/s2500/drafts`, {
           headers: { 'Authorization': `Bearer ${token}` }
         });
         
         if (listResponse.ok) {
           const data = await listResponse.json();
-          const drafts = data.drafts || data || [];
+          const processos = data.drafts || data || [];
           
-          // Buscar draft desta empresa + funcionário
-          const existingDraft = drafts.find(d => 
+          // Buscar processo desta empresa + funcionário
+          const existingProcesso = processos.find(d => 
             d.company_id === parseInt(companyId) && 
             d.employee_id === parseInt(employeeId)
           );
           
-          if (existingDraft) {
-            targetDraftId = existingDraft._id || existingDraft.id;
+          if (existingProcesso) {
+            targetProcessoId = existingProcesso._id || existingProcesso.id;
           }
         }
       }
 
-      if (targetDraftId) {
-        // Deletar o draft existente
-        const deleteResponse = await fetch(`${API_URL}/api/s2500/draft/${targetDraftId}`, {
+      if (targetProcessoId) {
+        // Deletar o processo existente
+        const deleteResponse = await fetch(`${API_URL}/api/s2500/draft/${targetProcessoId}`, {
           method: 'DELETE',
           headers: { 'Authorization': `Bearer ${token}` }
         });
@@ -84,7 +84,7 @@ export default function Step8XMLGeneration() {
       }
 
       // Limpar estado local
-      setDraftId(null);
+      setProcessoId(null);
       setXmlContent('');
       updateFormData('xmlGerado', null);
       setSaveResult({ success: true, message: '✅ Rascunho limpo! Gere o XML novamente com o namespace corrigido.' });
@@ -508,7 +508,7 @@ ${interm.hrsTrab ? `                <hrsTrab>${interm.hrsTrab}</hrsTrab>\n` : ''
       
       if (response.ok) {
         const data = await response.json();
-        setDraftId(data.id); // Armazenar ID do draft
+        setProcessoId(data.id); // Armazenar ID do processo
         setSaveResult({ success: true, message: `Rascunho salvo com ID: ${data.id}` });
       } else {
         const error = await response.json();

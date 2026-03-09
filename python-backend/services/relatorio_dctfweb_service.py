@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, joinedload
 from models import (
     EvtContProc, CalcAuto100Correc, CalcAuto100CorrecDetalhe,
     CalcAutoParcCorrec, CalcAutoParcCorrecDetalhe, IdeTrab,
-    S2500Draft
+    S2500Processo
 )
 from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
@@ -91,23 +91,13 @@ def gerar_relatorio_dctfweb(db: Session, evt_cont_proc_id: int, logo_path: str =
         elif empresa.nome:
             razao_social = empresa.nome
         else:
-            # Se nao tem no SQLite, tentar buscar no S2500Draft
+            # Se nao tem no SQLite, tentar buscar no S2500Processo
             try:
-                draft = db.query(S2500Draft).filter(S2500Draft.nr_proc_trab == processo.nrProcTrab).first()
-                if draft and draft.form_data:
-                    form_data = _json.loads(draft.form_data)
-                    ide_emp = form_data.get('ideEmpregador')
-                    if isinstance(ide_emp, list) and len(ide_emp) > 0:
-                        ide_emp = ide_emp[0]
-                    if ide_emp and isinstance(ide_emp, dict):
-                        for campo in ['nmRazao', 'nmEmpresa', 'nome', 'razao_social', 'nome_fantasia']:
-                            valor = ide_emp.get(campo)
-                            if valor:
-                                razao_social = valor
-                                logger.info(f"Razao social do S2500Draft: {razao_social}")
-                                break
+                proc = db.query(S2500Processo).filter(S2500Processo.nr_proc_trab == processo.nrProcTrab).first()
+                if proc and proc.nr_insc:
+                    logger.info(f"Processo S-2500 encontrado, nr_insc={proc.nr_insc[:6]}***")
             except Exception as e:
-                logger.error(f"Erro ao buscar empresa no S2500Draft: {e}")
+                logger.error(f"Erro ao buscar empresa no S2500Processo: {e}")
     
     # Formatar CPF
     cpf_formatado = formatar_cpf(calc_auto100.cpf) if calc_auto100.cpf else 'N/A'
@@ -115,18 +105,9 @@ def gerar_relatorio_dctfweb(db: Session, evt_cont_proc_id: int, logo_path: str =
     # Buscar nome do trabalhador
     nome_trabalhador = 'N/A'
     try:
-        draft = db.query(S2500Draft).filter(S2500Draft.nr_proc_trab == processo.nrProcTrab).first()
-        if draft:
-            # Try direct column first
-            if draft.nm_trab:
-                nome_trabalhador = draft.nm_trab
-            elif draft.form_data:
-                form_data = _json.loads(draft.form_data)
-                ide_trab = form_data.get('ideTrab')
-                if isinstance(ide_trab, dict):
-                    nome_trabalhador = ide_trab.get('nmTrab', 'N/A')
-                elif isinstance(ide_trab, list) and len(ide_trab) > 0:
-                    nome_trabalhador = ide_trab[0].get('nmTrab', 'N/A')
+        proc = db.query(S2500Processo).filter(S2500Processo.nr_proc_trab == processo.nrProcTrab).first()
+        if proc and proc.nm_trab:
+            nome_trabalhador = proc.nm_trab
     except Exception as e:
         logger.error(f"Erro ao buscar trabalhador: {e}")
     

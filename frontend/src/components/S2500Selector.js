@@ -4,17 +4,17 @@ import React, { useState, useEffect } from 'react';
  * Componente para selecionar e importar dados de S-2500 para S-2501
  */
 export default function S2500Selector({ onSelect, onClose }) {
-  const [drafts, setDrafts] = useState([]);
+  const [processos, setProcessos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [converting, setConverting] = useState(null);
 
   useEffect(() => {
-    loadDrafts();
+    loadProcessos();
   }, []);
 
-  const loadDrafts = async () => {
+  const loadProcessos = async () => {
     setLoading(true);
     setError(null);
     try {
@@ -26,7 +26,7 @@ export default function S2500Selector({ onSelect, onClose }) {
       if (!response.ok) throw new Error('Erro ao carregar rascunhos');
       
       const data = await response.json();
-      setDrafts(data.drafts || []);
+      setProcessos(data.drafts || []);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -34,11 +34,11 @@ export default function S2500Selector({ onSelect, onClose }) {
     }
   };
 
-  const handleSelect = async (draft) => {
-    setConverting(draft.id);
+  const handleSelect = async (proc) => {
+    setConverting(proc.id);
     try {
       const token = localStorage.getItem('access_token');
-      const response = await fetch(`/api/s2500-to-s2501/${draft.id}`, {
+      const response = await fetch(`/api/s2500-to-s2501/${proc.id}`, {
         method: 'POST',
         headers: { 
           'Authorization': `Bearer ${token}`,
@@ -57,13 +57,13 @@ export default function S2500Selector({ onSelect, onClose }) {
     }
   };
 
-  const filteredDrafts = drafts.filter(draft => {
+  const filteredProcessos = processos.filter(proc => {
     const term = searchTerm.toLowerCase();
     return (
-      (draft.nrProcTrab || '').toLowerCase().includes(term) ||
-      (draft.cpfTrab || '').includes(term) ||
-      (draft.nmTrab || '').toLowerCase().includes(term) ||
-      (draft.nrInsc || '').includes(term)
+      (proc.nrProcTrab || '').toLowerCase().includes(term) ||
+      (proc.cpfTrab || '').includes(term) ||
+      (proc.nmTrab || '').toLowerCase().includes(term) ||
+      (proc.nrInsc || '').includes(term)
     );
   });
 
@@ -183,7 +183,7 @@ export default function S2500Selector({ onSelect, onClose }) {
       fontSize: '11px',
       fontWeight: '500'
     },
-    statusDraft: {
+    statusRascunho: {
       backgroundColor: '#fff3e0',
       color: '#e65100'
     },
@@ -258,20 +258,20 @@ export default function S2500Selector({ onSelect, onClose }) {
         <div style={styles.content}>
           {loading ? (
             <div style={styles.loadingState}>
-              <p>⏳ Carregando rascunhos S-2500...</p>
+              <p>⏳ Carregando processos S-2500...</p>
             </div>
           ) : error ? (
             <div style={{ ...styles.emptyState, color: '#c62828' }}>
               <div style={styles.emptyIcon}>❌</div>
               <p>{error}</p>
-              <button onClick={loadDrafts} style={styles.selectBtn}>
+              <button onClick={loadProcessos} style={styles.selectBtn}>
                 Tentar novamente
               </button>
             </div>
-          ) : filteredDrafts.length === 0 ? (
+          ) : filteredProcessos.length === 0 ? (
             <div style={styles.emptyState}>
               <div style={styles.emptyIcon}>📋</div>
-              <p>Nenhum rascunho S-2500 encontrado</p>
+              <p>Nenhum processo S-2500 encontrado</p>
               <p style={{ fontSize: '13px', marginTop: '8px' }}>
                 Use o formulário S-2500 para criar um novo processo
               </p>
@@ -290,41 +290,41 @@ export default function S2500Selector({ onSelect, onClose }) {
                 </tr>
               </thead>
               <tbody>
-                {filteredDrafts.map((draft) => (
+                {filteredProcessos.map((proc) => (
                   <tr 
-                    key={draft.id} 
+                    key={proc.id} 
                     style={styles.row}
                     onMouseOver={(e) => e.currentTarget.style.backgroundColor = '#f5f5f5'}
                     onMouseOut={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                   >
                     <td style={styles.td}>
-                      <strong>{draft.nrProcTrab || '-'}</strong>
+                      <strong>{proc.nrProcTrab || '-'}</strong>
                     </td>
-                    <td style={styles.td}>{formatCPF(draft.cpfTrab)}</td>
-                    <td style={styles.td}>{draft.nmTrab || '-'}</td>
-                    <td style={styles.td}>{formatCNPJ(draft.nrInsc)}</td>
-                    <td style={styles.td}>{draft.periodos || 0}</td>
+                    <td style={styles.td}>{formatCPF(proc.cpfTrab)}</td>
+                    <td style={styles.td}>{proc.nmTrab || '-'}</td>
+                    <td style={styles.td}>{formatCNPJ(proc.nrInsc)}</td>
+                    <td style={styles.td}>{proc.periodos || 0}</td>
                     <td style={styles.td}>
                       <span style={{
                         ...styles.statusBadge,
-                        ...(draft.status === 'completed' ? styles.statusCompleted :
-                            draft.status === 'sqlite' ? styles.statusSqlite :
-                            styles.statusDraft)
+                        ...(proc.status === 'completed' ? styles.statusCompleted :
+                            proc.status === 'sqlite' ? styles.statusSqlite :
+                            styles.statusRascunho)
                       }}>
-                        {draft.status === 'completed' ? 'Completo' :
-                         draft.status === 'sqlite' ? 'SQLite' : 'Rascunho'}
+                        {proc.status === 'completed' ? 'Completo' :
+                         proc.status === 'sqlite' ? 'SQLite' : 'Rascunho'}
                       </span>
                     </td>
                     <td style={styles.td}>
                       <button
                         style={{
                           ...styles.selectBtn,
-                          ...(converting === draft.id ? { opacity: 0.7 } : {})
+                          ...(converting === proc.id ? { opacity: 0.7 } : {})
                         }}
-                        onClick={() => handleSelect(draft)}
-                        disabled={converting === draft.id}
+                        onClick={() => handleSelect(proc)}
+                        disabled={converting === proc.id}
                       >
-                        {converting === draft.id ? '⏳' : '📥'} Importar
+                        {converting === proc.id ? '⏳' : '📥'} Importar
                       </button>
                     </td>
                   </tr>
@@ -337,7 +337,7 @@ export default function S2500Selector({ onSelect, onClose }) {
         {/* Footer */}
         <div style={styles.footer}>
           <span style={styles.footerInfo}>
-            {filteredDrafts.length} registro(s) encontrado(s)
+            {filteredProcessos.length} registro(s) encontrado(s)
           </span>
           <button style={styles.cancelBtn} onClick={onClose}>
             Cancelar

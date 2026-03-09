@@ -1290,13 +1290,13 @@ def generate_s3500_xml(
     return xml_string, dados_dict
 
 
-def generate_s2500_xml_from_tables(draft_id: int, db: Session, ide_transmissor: dict = None) -> tuple:
+def generate_s2500_xml_from_tables(processo_id: int, db: Session, ide_transmissor: dict = None) -> tuple:
     """
     Gera XML S-2500 (Processo Trabalhista) a partir das tabelas normalizadas.
     Arquitetura table-centric (não depende mais do form_data JSON).
     
     Args:
-        draft_id: ID do draft S-2500
+        processo_id: ID do processo S-2500
         db: Sessão SQLAlchemy
         ide_transmissor: Dicionário com tpInsc e nrInsc do transmissor (opcional)
         
@@ -1308,31 +1308,31 @@ def generate_s2500_xml_from_tables(draft_id: int, db: Session, ide_transmissor: 
 
     # ── Consultar tabelas normalizadas ──
     ide_evento = db.query(models.S2500IdeEvento).filter(
-        models.S2500IdeEvento.draft_id == draft_id
+        models.S2500IdeEvento.processo_id == processo_id
     ).first()
     if not ide_evento:
-        raise ValueError(f"S2500IdeEvento não encontrado para draft_id={draft_id}")
+        raise ValueError(f"S2500IdeEvento não encontrado para processo_id={processo_id}")
     
     ide_empregador = db.query(models.S2500IdeEmpregador).filter(
-        models.S2500IdeEmpregador.draft_id == draft_id
+        models.S2500IdeEmpregador.processo_id == processo_id
     ).first()
     if not ide_empregador:
-        raise ValueError(f"S2500IdeEmpregador não encontrado para draft_id={draft_id}")
+        raise ValueError(f"S2500IdeEmpregador não encontrado para processo_id={processo_id}")
     
     info_processo = db.query(models.S2500InfoProcesso).filter(
-        models.S2500InfoProcesso.draft_id == draft_id
+        models.S2500InfoProcesso.processo_id == processo_id
     ).first()
     if not info_processo:
-        raise ValueError(f"S2500InfoProcesso não encontrado para draft_id={draft_id}")
+        raise ValueError(f"S2500InfoProcesso não encontrado para processo_id={processo_id}")
     
     ide_trab = db.query(models.S2500IdeTrab).filter(
-        models.S2500IdeTrab.draft_id == draft_id
+        models.S2500IdeTrab.processo_id == processo_id
     ).first()
     if not ide_trab:
-        raise ValueError(f"S2500IdeTrab não encontrado para draft_id={draft_id}")
+        raise ValueError(f"S2500IdeTrab não encontrado para processo_id={processo_id}")
     
     contratos = db.query(models.S2500InfoContr).filter(
-        models.S2500InfoContr.draft_id == draft_id
+        models.S2500InfoContr.processo_id == processo_id
     ).all()
 
     # ── Gerar ID do evento ──
@@ -1523,10 +1523,8 @@ def generate_s2500_xml_from_tables(draft_id: int, db: Session, ide_transmissor: 
 
                 # observacoes (0-99) — XSD: entre duracao e sucessaoVinc
                 if contr.observacoes:
-                    import json as _json_obs
-                    obs_list = _json_obs.loads(contr.observacoes) if isinstance(contr.observacoes, str) else contr.observacoes
-                    for obs in obs_list:
-                        obs_text = obs.get("observacao", "") if isinstance(obs, dict) else str(obs)
+                    for obs in contr.observacoes:
+                        obs_text = obs.observacao or ""
                         if obs_text:
                             obs_elem = etree.SubElement(info_vinc, "observacoes")
                             etree.SubElement(obs_elem, "observacao").text = obs_text[:999]
@@ -1540,9 +1538,10 @@ def generate_s2500_xml_from_tables(draft_id: int, db: Session, ide_transmissor: 
                         etree.SubElement(suces_elem, "nrInsc").text = ''.join(filter(str.isdigit, contr.sucessaoVinc_nrInsc))
                     if contr.sucessaoVinc_matricAnt:
                         etree.SubElement(suces_elem, "matricAnt").text = contr.sucessaoVinc_matricAnt
-                    # XSD usa dtTransf, frontend armazena como dtAdm
-                    if contr.sucessaoVinc_dtAdm:
-                        etree.SubElement(suces_elem, "dtTransf").text = format_data(contr.sucessaoVinc_dtAdm)
+                    # XSD: dtTransf é obrigatório em sucessaoVinc
+                    dt_transf = contr.sucessaoVinc_dtTransf or contr.sucessaoVinc_dtAdm
+                    if dt_transf:
+                        etree.SubElement(suces_elem, "dtTransf").text = format_data(dt_transf)
 
                 # infoDeslig (condicional)
                 if contr.dtDeslig:
@@ -1567,34 +1566,26 @@ def generate_s2500_xml_from_tables(draft_id: int, db: Session, ide_transmissor: 
                     etree.SubElement(info_term_elem, "mtvDesligTSV").text = contr.infoTerm_mtvDesligTSV
 
         # mudCategAtiv (0-99) — XSD: dentro de infoContr, entre infoCompl e unicContr
-        if contr.mudCategAtiv:
-            import json as _json_mud
-            mud_list = _json_mud.loads(contr.mudCategAtiv) if isinstance(contr.mudCategAtiv, str) else contr.mudCategAtiv
-            for mud in mud_list:
-                if not mud:
-                    continue
+        if contr.mud_categ_ativ:
+            for mud in contr.mud_categ_ativ:
                 mud_elem = etree.SubElement(info_contr_elem, "mudCategAtiv")
-                if mud.get("codCateg"):
-                    etree.SubElement(mud_elem, "codCateg").text = str(mud["codCateg"])
-                if mud.get("natAtividade"):
-                    etree.SubElement(mud_elem, "natAtividade").text = str(mud["natAtividade"])
-                if mud.get("dtMudCategAtiv"):
-                    etree.SubElement(mud_elem, "dtMudCategAtiv").text = format_data(mud["dtMudCategAtiv"])
+                if mud.codCateg:
+                    etree.SubElement(mud_elem, "codCateg").text = str(mud.codCateg)
+                if mud.natAtividade:
+                    etree.SubElement(mud_elem, "natAtividade").text = str(mud.natAtividade)
+                if mud.dtMudCategAtiv:
+                    etree.SubElement(mud_elem, "dtMudCategAtiv").text = format_data(mud.dtMudCategAtiv)
 
         # unicContr (0-99) — XSD: dentro de infoContr, entre mudCategAtiv e ideEstab
-        if contr.unicContr:
-            import json as _json_unic
-            unic_list = _json_unic.loads(contr.unicContr) if isinstance(contr.unicContr, str) else contr.unicContr
-            for unic in unic_list:
-                if not unic:
-                    continue
+        if contr.unic_contr:
+            for unic in contr.unic_contr:
                 unic_elem = etree.SubElement(info_contr_elem, "unicContr")
-                if unic.get("matUnic"):
-                    etree.SubElement(unic_elem, "matUnic").text = unic["matUnic"]
-                if unic.get("codCateg"):
-                    etree.SubElement(unic_elem, "codCateg").text = str(unic["codCateg"])
-                if unic.get("dtInicio"):
-                    etree.SubElement(unic_elem, "dtInicio").text = format_data(unic["dtInicio"])
+                if unic.matUnic:
+                    etree.SubElement(unic_elem, "matUnic").text = unic.matUnic
+                if unic.codCateg:
+                    etree.SubElement(unic_elem, "codCateg").text = str(unic.codCateg)
+                if unic.dtInicio:
+                    etree.SubElement(unic_elem, "dtInicio").text = format_data(unic.dtInicio)
 
         # ideEstab (via relationship ou query)
         estab = contr.ide_estab  # relationship uselist=False
@@ -1635,18 +1626,12 @@ def generate_s2500_xml_from_tables(draft_id: int, db: Session, ide_transmissor: 
             if estab.indenAbono == "S":
                 etree.SubElement(info_vlr, "indenAbono").text = "S"
 
-            # abono (JSON array)
-            if estab.abono:
-                import json as _json
-                try:
-                    abonos_list = _json.loads(estab.abono)
-                    for abono_item in abonos_list:
-                        if isinstance(abono_item, dict):
-                            abono_elem = etree.SubElement(info_vlr, "abono")
-                            if abono_item.get("anoBase"):
-                                etree.SubElement(abono_elem, "anoBase").text = str(abono_item["anoBase"])
-                except (ValueError, TypeError):
-                    pass
+            # abono (0-99) — via relationship
+            if estab.abonos:
+                for abono_item in estab.abonos:
+                    if abono_item.anoBase:
+                        abono_elem = etree.SubElement(info_vlr, "abono")
+                        etree.SubElement(abono_elem, "anoBase").text = str(abono_item.anoBase)
 
             # idePeriodo (filhos do contrato)
             periodos = contr.periodos  # relationship
@@ -1687,11 +1672,13 @@ def generate_s2500_xml_from_tables(draft_id: int, db: Session, ide_transmissor: 
                     info_ag_nocivo = etree.SubElement(base_calculo, "infoAgNocivo")
                     etree.SubElement(info_ag_nocivo, "grauExp").text = grau_exp_val
 
-                # baseMudCateg (condicional)
+                # baseMudCateg (condicional) — XSD: filho de idePeriodo, não de baseCalculo
                 if per.vrBcCPrev:
                     bc_cprev_val = format_decimal_optional(per.vrBcCPrev)
                     if bc_cprev_val:
-                        base_mud = etree.SubElement(base_calculo, "baseMudCateg")
+                        base_mud = etree.SubElement(ide_periodo, "baseMudCateg")
+                        if per.baseMudCateg_codCateg:
+                            etree.SubElement(base_mud, "codCateg").text = str(per.baseMudCateg_codCateg)
                         etree.SubElement(base_mud, "vrBcCPrev").text = bc_cprev_val
 
                 # infoFGTS (condicional - só se tiver pelo menos um valor)
@@ -1709,15 +1696,12 @@ def generate_s2500_xml_from_tables(draft_id: int, db: Session, ide_transmissor: 
                         etree.SubElement(info_fgts, "vrBcFGTSDecAnt").text = fgts_dec
 
                 # infoInterm (0-31) — dias trabalhados para intermitentes (codCateg=111)
-                if per.infoInterm:
-                    import json as _json_interm
-                    interm_list = _json_interm.loads(per.infoInterm) if isinstance(per.infoInterm, str) else per.infoInterm
-                    for interm in interm_list:
-                        if not interm:
-                            continue
+                if per.info_interm:
+                    for interm in per.info_interm:
                         interm_elem = etree.SubElement(ide_periodo, "infoInterm")
-                        if interm.get("dia"):
-                            etree.SubElement(interm_elem, "dia").text = str(interm["dia"])
+                        etree.SubElement(interm_elem, "dia").text = str(interm.dia)
+                        if interm.hrsTrab:
+                            etree.SubElement(interm_elem, "hrsTrab").text = interm.hrsTrab
 
     # ── Gerar string XML ──
     xml_string = etree.tostring(
@@ -1738,256 +1722,6 @@ def generate_s2500_xml_from_tables(draft_id: int, db: Session, ide_transmissor: 
     return xml_string, dados_dict
 
 
-def generate_s2500_xml_from_draft(draft_data: dict, ide_transmissor: dict = None) -> tuple:
-    """
-    DEPRECATED — Gerava XML S-2500 a partir do JSON blob (form_data).
-    Use generate_s2500_xml_from_tables() que lê dados das tabelas normalizadas.
-    
-    Mantido como referência — NÃO é chamado por nenhum endpoint.
-    
-    Args:
-        draft_data: Dicionário com formData do rascunho
-        ide_transmissor: Dicionário com tpInsc e nrInsc do transmissor (opcional)
-        
-    Returns:
-        Tupla (xml_string, dados_dict)
-    """
-    from datetime import datetime
-    import uuid
-    
-    # Extrair dados do formData
-    form_data = draft_data.get("formData", {})
-    ide_evento = form_data.get("ideEvento", {})
-    ide_empregador = form_data.get("ideEmpregador", {})
-    info_processo = form_data.get("infoProcesso", {})
-    ide_trab = form_data.get("ideTrab", {})
-    info_contr = form_data.get("infoContr", {})
-    
-    # REGRA_VALIDA_ID_EVENTO: ID{tpInsc(1)}{nrInsc(14)}{YYYYMMDDHHMMSS(14)}{seq(5)} = 36 chars
-    # nrInsc no ID: CNPJ raiz (8 dig) padded com zeros à direita até 14
-    import random as _random
-    tp_insc = str(ide_empregador.get('tpInsc', '1'))
-    nr_insc_raw = ''.join(filter(str.isdigit, str(ide_empregador.get('nrInsc', ''))))
-    if tp_insc == '1':
-        nr_insc = nr_insc_raw[:8].ljust(14, '0')
-    else:
-        nr_insc = nr_insc_raw[:11].ljust(14, '0')
-    timestamp_id = datetime.now().strftime('%Y%m%d%H%M%S')  # 14 dígitos
-    seq = str(_random.randint(10000, 99999))  # 5 dígitos
-    evento_id = f"ID{tp_insc}{nr_insc}{timestamp_id}{seq}"
-    
-    # Criar namespace (versão S_01_03_00 conforme XSD oficial)
-    nsmap = {
-        None: "http://www.esocial.gov.br/schema/evt/evtProcTrab/v_S_01_03_00"
-    }
-    
-    # Criar estrutura XML
-    root = etree.Element("eSocial", nsmap=nsmap)
-    evt_proc_trab = etree.SubElement(root, "evtProcTrab", Id=evento_id)
-    
-    # ideEvento
-    ide_evt = etree.SubElement(evt_proc_trab, "ideEvento")
-    etree.SubElement(ide_evt, "indRetif").text = ide_evento.get("indRetif", "1")
-    etree.SubElement(ide_evt, "tpAmb").text = ide_evento.get("tpAmb", "2")
-    etree.SubElement(ide_evt, "procEmi").text = ide_evento.get("procEmi", "1")
-    etree.SubElement(ide_evt, "verProc").text = ide_evento.get("verProc", "1.0")
-    
-    # ideEmpregador - CNPJ raiz (8 dígitos) para empregadores não-públicos
-    ide_emp = etree.SubElement(evt_proc_trab, "ideEmpregador")
-    tp_insc_emp = ide_empregador.get("tpInsc", "1")
-    etree.SubElement(ide_emp, "tpInsc").text = tp_insc_emp
-    
-    # Formatar nrInsc conforme tipo de inscrição
-    # REGRA eSocial: ideEmpregador.nrInsc = CNPJ raiz (8 dígitos) para coincidir com S-1000
-    cnpj_original = ide_empregador.get("nrInsc", "")
-    if tp_insc_emp == "2":
-        # CPF: manter 11 dígitos
-        nr_insc_formatado = format_cpf(cnpj_original)
-        print(f"🔍 DEBUG xml_generator: ideEmpregador tpInsc=2 (CPF), nrInsc={nr_insc_formatado}")
-    else:
-        # CNPJ: usar raiz (8 dígitos) - DEVE coincidir com S-1000
-        nr_insc_formatado = format_cnpj_raiz(cnpj_original)
-        print(f"🔍 DEBUG xml_generator: ideEmpregador tpInsc={tp_insc_emp} (CNPJ raiz), nrInsc={nr_insc_formatado}")
-    
-    etree.SubElement(ide_emp, "nrInsc").text = nr_insc_formatado
-    
-    # infoProcesso
-    info_proc = etree.SubElement(evt_proc_trab, "infoProcesso")
-    etree.SubElement(info_proc, "origem").text = info_processo.get("origem", "1")
-    # nrProcTrab: remover formatação (hífens, pontos) - enviar só números
-    nr_proc_raw = info_processo.get("nrProcTrab", "").replace("-", "").replace(".", "")
-    etree.SubElement(info_proc, "nrProcTrab").text = nr_proc_raw
-    
-    # dadosCompl -> infoProcJud
-    if "dadosCompl" in info_processo and "infoProcJud" in info_processo["dadosCompl"] and info_processo["dadosCompl"]["infoProcJud"]:
-        dados_compl = etree.SubElement(info_proc, "dadosCompl")
-        info_proc_jud_data = info_processo["dadosCompl"]["infoProcJud"]
-        info_proc_jud = etree.SubElement(dados_compl, "infoProcJud")
-        
-        if "dtSent" in info_proc_jud_data:
-            etree.SubElement(info_proc_jud, "dtSent").text = info_proc_jud_data["dtSent"]
-        if "ufVara" in info_proc_jud_data:
-            etree.SubElement(info_proc_jud, "ufVara").text = info_proc_jud_data["ufVara"]
-        if "codMunic" in info_proc_jud_data:
-            etree.SubElement(info_proc_jud, "codMunic").text = str(info_proc_jud_data["codMunic"])
-        if "idVara" in info_proc_jud_data:
-            # Garantir 4 dígitos com zeros à esquerda
-            id_vara_value = str(info_proc_jud_data["idVara"]).zfill(4)
-            etree.SubElement(info_proc_jud, "idVara").text = id_vara_value
-        
-        # NOTA: tpTrib NÃO pertence a infoProcJud no XSD S-2500 (evtProcTrab).
-        # Ele pertence a infoProcRet no S-2501 (evtContProc). Removido daqui.
-    
-    # ideTrab
-    ide_trab_elem = etree.SubElement(evt_proc_trab, "ideTrab")
-    etree.SubElement(ide_trab_elem, "cpfTrab").text = format_cpf(ide_trab.get("cpfTrab", ""))
-    
-    if "nmTrab" in ide_trab:
-        etree.SubElement(ide_trab_elem, "nmTrab").text = ide_trab["nmTrab"]
-    if "dtNascto" in ide_trab:
-        # Converter data de DDMMYYYY para YYYY-MM-DD
-        etree.SubElement(ide_trab_elem, "dtNascto").text = format_data(ide_trab["dtNascto"])
-    # ideSeqTrab NÃO incluído - campo opcional e causa erro quando indContr='S'
-    
-    # infoContr - DEVE SER FILHO DE ideTrab (não de evt_proc_trab)
-    if info_contr:
-        info_contr_elem = etree.SubElement(ide_trab_elem, "infoContr")
-        etree.SubElement(info_contr_elem, "tpContr").text = info_contr.get("tpContr", "1")
-        etree.SubElement(info_contr_elem, "indContr").text = info_contr.get("indContr", "S")
-        
-        if "dtAdmOrig" in info_contr:
-            # Converter data de DDMMYYYY para YYYY-MM-DD
-            etree.SubElement(info_contr_elem, "dtAdmOrig").text = format_data(info_contr["dtAdmOrig"])
-        if "indReint" in info_contr:
-            etree.SubElement(info_contr_elem, "indReint").text = info_contr["indReint"]
-        if "indCateg" in info_contr:
-            etree.SubElement(info_contr_elem, "indCateg").text = info_contr["indCateg"]
-        if "indNatAtiv" in info_contr:
-            etree.SubElement(info_contr_elem, "indNatAtiv").text = info_contr["indNatAtiv"]
-        if "indMotDeslig" in info_contr:
-            etree.SubElement(info_contr_elem, "indMotDeslig").text = info_contr["indMotDeslig"]
-        if "indUnic" in info_contr:
-            etree.SubElement(info_contr_elem, "indUnic").text = info_contr["indUnic"]
-        if "matricula" in info_contr:
-            etree.SubElement(info_contr_elem, "matricula").text = info_contr["matricula"]
-        if "codCateg" in info_contr:
-            etree.SubElement(info_contr_elem, "codCateg").text = str(info_contr["codCateg"])
-        
-        # dtInicio é CONDICIONAL - só incluir quando:
-        # 1. indReint = 'S' (reintegração) - OBRIGATÓRIO
-        # 2. tpContr = '9' (unificação de contratos) - OBRIGATÓRIO
-        # Em outros casos, NÃO deve ser enviado
-        if "dtInicio" in info_contr and info_contr["dtInicio"]:
-            ind_reint = info_contr.get("indReint", "N")
-            tp_contr = info_contr.get("tpContr", "1")
-            
-            # Só incluir se for reintegração (S) OU unificação de contratos (9)
-            if ind_reint == "S" or tp_contr == "9":
-                # Converter data de DDMMYYYY para YYYY-MM-DD
-                etree.SubElement(info_contr_elem, "dtInicio").text = format_data(info_contr["dtInicio"])
-        
-        # ideEstab
-        if "ideEstab" in info_contr and info_contr["ideEstab"]:
-            ide_estab_data = info_contr["ideEstab"]
-            ide_estab = etree.SubElement(info_contr_elem, "ideEstab")
-            tp_insc_estab = ide_estab_data.get("tpInsc", "1")
-            etree.SubElement(ide_estab, "tpInsc").text = tp_insc_estab
-            # Formatar nrInsc conforme tipo: 1=CNPJ(14dig), 3=CAEPF(14dig), 4=CNO(12dig)
-            nr_insc_estab = ''.join(filter(str.isdigit, ide_estab_data.get("nrInsc", "")))
-            if tp_insc_estab == "3" and len(nr_insc_estab) == 11:
-                # CPF -> CAEPF doméstico: 9 primeiros dígitos + 00000
-                nr_insc_estab = nr_insc_estab[:9] + "00000"
-            elif tp_insc_estab == "1":
-                nr_insc_estab = format_cnpj(ide_estab_data.get("nrInsc", ""))
-            etree.SubElement(ide_estab, "nrInsc").text = nr_insc_estab
-            
-            # infoVlr
-            if "infoVlr" in ide_estab_data and ide_estab_data["infoVlr"]:
-                info_vlr_data = ide_estab_data["infoVlr"]
-                info_vlr = etree.SubElement(ide_estab, "infoVlr")
-                
-                if "compIni" in info_vlr_data:
-                    etree.SubElement(info_vlr, "compIni").text = format_periodo(info_vlr_data["compIni"])
-                if "compFim" in info_vlr_data:
-                    etree.SubElement(info_vlr, "compFim").text = format_periodo(info_vlr_data["compFim"])
-                if "indReperc" in info_vlr_data:
-                    etree.SubElement(info_vlr, "indReperc").text = str(info_vlr_data["indReperc"])
-                # indenSD e indenAbono são tipo TS_sim - só aceita "S", omitir se "N"
-                if info_vlr_data.get("indenSD") == "S":
-                    etree.SubElement(info_vlr, "indenSD").text = "S"
-                if info_vlr_data.get("indenAbono") == "S":
-                    etree.SubElement(info_vlr, "indenAbono").text = "S"
-                
-                # idePeriodo
-                if "idePeriodo" in info_vlr_data:
-                    for periodo_data in info_vlr_data["idePeriodo"]:
-                        ide_periodo = etree.SubElement(info_vlr, "idePeriodo")
-                        
-                        if "perRef" in periodo_data:
-                            etree.SubElement(ide_periodo, "perRef").text = format_periodo(periodo_data["perRef"])
-                        
-                        # baseCalculo (S-2500 usa baseCalculo, não basesCp!)
-                        if "baseCalculo" in periodo_data and periodo_data["baseCalculo"]:
-                            base_calculo_data = periodo_data["baseCalculo"]
-                            
-                            # Verificar se há pelo menos um valor numérico válido
-                            bc_mensal_val = format_decimal_optional(base_calculo_data.get("vrBcCpMensal"))
-                            bc_cp13_val = format_decimal_optional(base_calculo_data.get("vrBcCp13"))
-                            
-                            # Sempre criar <baseCalculo> com vrBcCpMensal (obrigatório no XSD quando idePeriodo existe)
-                            base_calculo = etree.SubElement(ide_periodo, "baseCalculo")
-                            
-                            # vrBcCpMensal - OBRIGATÓRIO (sempre incluir, usar 0.00 se vazio)
-                            etree.SubElement(base_calculo, "vrBcCpMensal").text = bc_mensal_val or "0.00"
-                            
-                            # vrBcCp13 - OPCIONAL (só incluir se tiver valor)
-                            if bc_cp13_val:
-                                etree.SubElement(base_calculo, "vrBcCp13").text = bc_cp13_val
-                            
-                            # infoAgNocivo - CONDICIONAL (apenas se grauExp > 1)
-                            if "infoAgNocivo" in base_calculo_data and base_calculo_data["infoAgNocivo"]:
-                                grau_exp_value = str(base_calculo_data["infoAgNocivo"].get("grauExp", "1"))
-                                if grau_exp_value in ["2", "3", "4"]:
-                                    info_ag_nocivo = etree.SubElement(base_calculo, "infoAgNocivo")
-                                    etree.SubElement(info_ag_nocivo, "grauExp").text = grau_exp_value
-                        else:
-                            # Período sem baseCalculo: gerar com vrBcCpMensal=0.00 (obrigatório no XSD)
-                            base_calculo = etree.SubElement(ide_periodo, "baseCalculo")
-                            etree.SubElement(base_calculo, "vrBcCpMensal").text = "0.00"
-                        
-                        # infoFGTS - OPCIONAL (só incluir se tiver pelo menos um valor)
-                        if "infoFGTS" in periodo_data and periodo_data["infoFGTS"]:
-                            info_fgts_data = periodo_data["infoFGTS"]
-                            
-                            fgts_proc = format_decimal_optional(info_fgts_data.get("vrBcFGTSProcTrab"))
-                            fgts_sefip = format_decimal_optional(info_fgts_data.get("vrBcFGTSSefip"))
-                            fgts_dec = format_decimal_optional(info_fgts_data.get("vrBcFGTSDecAnt"))
-                            
-                            # Só criar <infoFGTS> se tiver pelo menos um valor
-                            if fgts_proc or fgts_sefip or fgts_dec:
-                                info_fgts = etree.SubElement(ide_periodo, "infoFGTS")
-                                
-                                if fgts_proc:
-                                    etree.SubElement(info_fgts, "vrBcFGTSProcTrab").text = fgts_proc
-                                if fgts_sefip:
-                                    etree.SubElement(info_fgts, "vrBcFGTSSefip").text = fgts_sefip
-                                if fgts_dec:
-                                    etree.SubElement(info_fgts, "vrBcFGTSDecAnt").text = fgts_dec
-    
-    # Gerar string XML
-    xml_string = etree.tostring(
-        root,
-        pretty_print=True,
-        xml_declaration=True,
-        encoding='UTF-8'
-    ).decode('utf-8')
-    
-    # Dados para referência
-    dados_dict = {
-        "evento_id": evento_id,
-        "cpf_trab": format_cpf(ide_trab.get("cpfTrab", "")),
-        "nr_proc_trab": info_processo.get("nrProcTrab", ""),
-        "nm_trab": ide_trab.get("nmTrab", "")
-    }
-    
-    return xml_string, dados_dict
+
+# generate_s2500_xml_from_draft() REMOVIDO — legado, gerava XML a partir do JSON blob.
+# Use generate_s2500_xml_from_tables() que lê dados das tabelas normalizadas.

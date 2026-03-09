@@ -23,23 +23,23 @@ def _coletar_snapshot_s2500(draft_id: int, db: Session) -> dict:
     Retorna um dict determinístico (sem campos voláteis como IDs, timestamps, evento_id).
     """
     ide_evento = db.query(models.S2500IdeEvento).filter(
-        models.S2500IdeEvento.draft_id == draft_id
+        models.S2500IdeEvento.processo_id == draft_id
     ).first()
     
     ide_empregador = db.query(models.S2500IdeEmpregador).filter(
-        models.S2500IdeEmpregador.draft_id == draft_id
+        models.S2500IdeEmpregador.processo_id == draft_id
     ).first()
     
     info_processo = db.query(models.S2500InfoProcesso).filter(
-        models.S2500InfoProcesso.draft_id == draft_id
+        models.S2500InfoProcesso.processo_id == draft_id
     ).first()
     
     ide_trab = db.query(models.S2500IdeTrab).filter(
-        models.S2500IdeTrab.draft_id == draft_id
+        models.S2500IdeTrab.processo_id == draft_id
     ).first()
     
     contratos = db.query(models.S2500InfoContr).filter(
-        models.S2500InfoContr.draft_id == draft_id
+        models.S2500InfoContr.processo_id == draft_id
     ).order_by(models.S2500InfoContr.id).all()
 
     snapshot = {

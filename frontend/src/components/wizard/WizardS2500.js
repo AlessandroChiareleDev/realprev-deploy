@@ -33,8 +33,8 @@ const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
 /**
  * Main S-2500 Component
  */
-function WizardContent({ company, employee, existingDraft }) {
-  const { currentStep, nextStep, prevStep, steps: STEPS, updateFormData, setFormDataFull, formData, companyId, employeeId, resetWizard, draftId, setDraftId, isEditing, setIsEditing } = useWizard();
+function WizardContent({ company, employee, existingProcesso }) {
+  const { currentStep, nextStep, prevStep, steps: STEPS, updateFormData, setFormDataFull, formData, companyId, employeeId, resetWizard, processoId, setProcessoId, isEditing, setIsEditing } = useWizard();
   const [message, setMessage] = useState('');
   const [searchDialogOpen, setSearchDialogOpen] = useState(false);
   const [searchResults, setSearchResults] = useState([]);
@@ -42,14 +42,14 @@ function WizardContent({ company, employee, existingDraft }) {
   const [searchFilter, setSearchFilter] = useState('');
 
   // Hook de save — grava direto nas tabelas normalizadas (sem JSON blob)
-  const { isSaving, savedDraftId, saveAll, setProcessoId } = useStepSave(formData, companyId, employeeId);
+  const { isSaving, savedProcessoId, saveAll, setProcessoId: setStepProcessoId } = useStepSave(formData, companyId, employeeId);
 
-  // Sync savedDraftId → context draftId
+  // Sync savedProcessoId → context processoId
   useEffect(() => {
-    if (savedDraftId && savedDraftId !== draftId) {
-      setDraftId(savedDraftId);
+    if (savedProcessoId && savedProcessoId !== processoId) {
+      setProcessoId(savedProcessoId);
     }
-  }, [savedDraftId, draftId, setDraftId]);
+  }, [savedProcessoId, processoId, setProcessoId]);
 
   const getHeaders = useCallback(() => {
     const token = localStorage.getItem('access_token');
@@ -61,8 +61,8 @@ function WizardContent({ company, employee, existingDraft }) {
     const result = await saveAll();
     if (result.success) {
       setIsEditing(false); // ✏️ Travar edição após salvar
-      if (result.draftId && result.draftId !== draftId) {
-        setDraftId(result.draftId);
+      if (result.savedId && result.savedId !== processoId) {
+        setProcessoId(result.savedId);
       }
       setMessage('✅ Dados salvos com sucesso!');
       setTimeout(() => setMessage(''), 3000);
@@ -71,14 +71,14 @@ function WizardContent({ company, employee, existingDraft }) {
     }
   };
 
-  // 🔍 Pesquisar — abre diálogo com todos os drafts cadastrados
+  // 🔍 Pesquisar — abre diálogo com todos os processos cadastrados
   const handleSearchByCPF = async () => {
     try {
       setSearchLoading(true);
       setSearchDialogOpen(true);
       setSearchFilter('');
 
-      // Buscar todos os drafts (opcionalmente filtrando por empresa se disponível)
+      // Buscar todos os processos (opcionalmente filtrando por empresa se disponível)
       let url = `${API_URL}/api/s2500/drafts`;
       const cid = companyId || company?.id;
       if (cid) url += `?company_id=${cid}`;
@@ -86,7 +86,7 @@ function WizardContent({ company, employee, existingDraft }) {
       const response = await axios.get(url, { headers: getHeaders() });
       setSearchResults(response.data.drafts || []);
     } catch (error) {
-      console.error('Erro ao buscar drafts:', error);
+      console.error('Erro ao buscar processos:', error);
       setMessage(`❌ Erro ao buscar registros: ${error.response?.data?.detail || error.message}`);
       setSearchDialogOpen(false);
     } finally {
@@ -94,28 +94,28 @@ function WizardContent({ company, employee, existingDraft }) {
     }
   };
 
-  // Carregar draft selecionado no diálogo
-  const handleSelectDraft = async (draft) => {
+  // Carregar processo selecionado no diálogo
+  const handleSelectProcesso = async (proc) => {
     try {
       setSearchDialogOpen(false);
       setMessage('🔍 Carregando dados...');
       
       const response = await axios.get(
-        `${API_URL}/api/s2500/draft/${draft.id}`,
+        `${API_URL}/api/s2500/draft/${proc.id}`,
         { headers: getHeaders() }
       );
 
       if (response.data && response.data.formData) {
         setFormDataFull(response.data.formData);
-        setDraftId(response.data.id);
-        setProcessoId(response.data.id); // Sincronizar processoId para saves futuros
-        setIsEditing(false); // ✏️ Travar edição após carregar draft
-        setMessage(`✅ Dados carregados — CPF ${formatCPF(draft.cpfTrab)}, ${draft.nmTrab || 'N/A'} (Draft #${draft.id})`);
+        setProcessoId(response.data.id);
+        setStepProcessoId(response.data.id); // Sincronizar processoId para saves futuros
+        setIsEditing(false); // ✏️ Travar edição após carregar processo
+        setMessage(`✅ Dados carregados — CPF ${formatCPF(proc.cpfTrab)}, ${proc.nmTrab || 'N/A'} (Processo #${proc.id})`);
       } else {
-        setMessage('⚠️ Draft encontrado mas sem dados de formulário.');
+        setMessage('⚠️ Processo encontrado mas sem dados de formulário.');
       }
     } catch (error) {
-      console.error('Erro ao carregar draft:', error);
+      console.error('Erro ao carregar processo:', error);
       setMessage(`❌ Erro ao carregar: ${error.response?.data?.detail || error.message}`);
     }
   };
@@ -131,24 +131,24 @@ function WizardContent({ company, employee, existingDraft }) {
     );
   });
 
-  // 🗑️ Excluir draft
+  // 🗑️ Excluir processo
   const handleDelete = async () => {
-    const currentDraftId = draftId || savedDraftId;
+    const currentProcessoId = processoId || savedProcessoId;
     const cpf = formData.ideTrab?.cpfTrab;
 
-    if (!currentDraftId) {
+    if (!currentProcessoId) {
       setMessage('⚠️ Nenhum registro salvo para excluir. Salve primeiro ou pesquise um CPF.');
       return;
     }
 
     if (!window.confirm(
-      `Tem certeza que deseja EXCLUIR o registro S-2500${cpf ? ` do CPF ${formatCPF(cpf)}` : ''} (Draft #${currentDraftId})?\n\nEsta ação não pode ser desfeita.`
+      `Tem certeza que deseja EXCLUIR o registro S-2500${cpf ? ` do CPF ${formatCPF(cpf)}` : ''} (Processo #${currentProcessoId})?\n\nEsta ação não pode ser desfeita.`
     )) return;
 
     try {
       setMessage('🗑️ Excluindo registro...');
       const response = await axios.delete(
-        `${API_URL}/api/s2500/draft/${currentDraftId}`,
+        `${API_URL}/api/s2500/draft/${currentProcessoId}`,
         { headers: getHeaders() }
       );
 
@@ -157,6 +157,7 @@ function WizardContent({ company, employee, existingDraft }) {
         setTimeout(() => {
           resetWizard();
           setProcessoId(null); // Limpar processoId para novo processo
+          setStepProcessoId(null);
           setIsEditing(true); // ✏️ Destravar edição após excluir (novo formulário)
           // Repopular dados da empresa/funcionário
           if (company) {
@@ -186,6 +187,7 @@ function WizardContent({ company, employee, existingDraft }) {
     
     resetWizard();
     setProcessoId(null); // Limpar processoId para novo processo
+    setStepProcessoId(null);
     setIsEditing(true); // ✏️ Destravar edição para novo lançamento
     // Repopular dados da empresa/funcionário (mesma empresa, mesmo funcionário)
     if (company) {
@@ -203,13 +205,13 @@ function WizardContent({ company, employee, existingDraft }) {
     setMessage('✨ Formulário limpo para novo lançamento.');
   };
 
-  // Carregar dados do rascunho existente
+  // Carregar dados do processo existente
   useEffect(() => {
-    if (existingDraft && existingDraft.formData) {
-      setFormDataFull(existingDraft.formData);
-      setProcessoId(existingDraft.id); // Sincronizar processoId para saves futuros
-      setIsEditing(false); // ✏️ Travar edição ao carregar draft existente via URL
-      return; // Não sobrescrever com dados da empresa/funcionário se já tem rascunho
+    if (existingProcesso && existingProcesso.formData) {
+      setFormDataFull(existingProcesso.formData);
+      setStepProcessoId(existingProcesso.id); // Sincronizar processoId para saves futuros
+      setIsEditing(false); // ✏️ Travar edição ao carregar processo existente via URL
+      return; // Não sobrescrever com dados da empresa/funcionário se já tem processo
     }
     
     // Preencher dados automaticamente se empresa/funcionário vierem da URL (novo rascunho)
@@ -230,7 +232,7 @@ function WizardContent({ company, employee, existingDraft }) {
         dtNascto: employee.data_nascimento || ''
       });
     }
-  }, [company, employee, existingDraft, updateFormData, setFormDataFull]);
+  }, [company, employee, existingProcesso, updateFormData, setFormDataFull]);
 
   const renderStep = () => {
     switch (currentStep) {
@@ -433,7 +435,7 @@ function WizardContent({ company, employee, existingDraft }) {
         )}
       </div>
 
-      {/* 🔍 Diálogo de Pesquisa — lista todos os drafts S-2500 cadastrados */}
+      {/* 🔍 Diálogo de Pesquisa — lista todos os processos S-2500 cadastrados */}
       <Dialog
         open={searchDialogOpen}
         onClose={() => setSearchDialogOpen(false)}
@@ -479,27 +481,27 @@ function WizardContent({ company, employee, existingDraft }) {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {filteredResults.map((draft) => (
-                    <TableRow key={draft.id} hover sx={{ cursor: 'pointer' }} onClick={() => handleSelectDraft(draft)}>
-                      <TableCell>{draft.id}</TableCell>
-                      <TableCell>{formatCPF(draft.cpfTrab)}</TableCell>
-                      <TableCell>{draft.nmTrab || '—'}</TableCell>
-                      <TableCell>{draft.nrProcTrab || '—'}</TableCell>
+                  {filteredResults.map((proc) => (
+                    <TableRow key={proc.id} hover sx={{ cursor: 'pointer' }} onClick={() => handleSelectProcesso(proc)}>
+                      <TableCell>{proc.id}</TableCell>
+                      <TableCell>{formatCPF(proc.cpfTrab)}</TableCell>
+                      <TableCell>{proc.nmTrab || '—'}</TableCell>
+                      <TableCell>{proc.nrProcTrab || '—'}</TableCell>
                       <TableCell>
                         <span style={{
                           padding: '2px 8px',
                           borderRadius: '12px',
                           fontSize: '12px',
                           fontWeight: '600',
-                          backgroundColor: draft.status === 'enviado' ? '#d4edda' : draft.status === 'assinado' ? '#cce5ff' : '#fff3cd',
-                          color: draft.status === 'enviado' ? '#155724' : draft.status === 'assinado' ? '#004085' : '#856404'
+                          backgroundColor: proc.status === 'enviado' ? '#d4edda' : proc.status === 'assinado' ? '#cce5ff' : '#fff3cd',
+                          color: proc.status === 'enviado' ? '#155724' : proc.status === 'assinado' ? '#004085' : '#856404'
                         }}>
-                          {draft.status || 'rascunho'}
+                          {proc.status || 'rascunho'}
                         </span>
                       </TableCell>
-                      <TableCell>{draft.updatedAt ? new Date(draft.updatedAt).toLocaleDateString('pt-BR') : '—'}</TableCell>
+                      <TableCell>{proc.updatedAt ? new Date(proc.updatedAt).toLocaleDateString('pt-BR') : '—'}</TableCell>
                       <TableCell>
-                        <Button size="small" variant="outlined" onClick={(e) => { e.stopPropagation(); handleSelectDraft(draft); }}>
+                        <Button size="small" variant="outlined" onClick={(e) => { e.stopPropagation(); handleSelectProcesso(proc); }}>
                           Carregar
                         </Button>
                       </TableCell>
@@ -525,7 +527,7 @@ export default function WizardS2500() {
   const { companyId, employeeId, draftId } = useParams();
   const [company, setCompany] = useState(null);
   const [employee, setEmployee] = useState(null);
-  const [existingDraft, setExistingDraft] = useState(null);
+  const [existingProcesso, setExistingProcesso] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -578,14 +580,14 @@ export default function WizardS2500() {
           axios.get(`${API_URL}/api/employees/${employeeId}`, { headers: getHeaders() })
         ];
         
-        // Se tem draftId, carregar também o rascunho existente
+        // Se tem draftId (da URL), carregar também o processo existente
         if (draftId && isValidId(draftId)) {
-          console.log('✅ draftId válido - adicionando requisição do draft');
+          console.log('✅ draftId válido - adicionando requisição do processo');
           requests.push(
             axios.get(`${API_URL}/api/s2500/draft/${draftId}`, { headers: getHeaders() })
           );
         } else {
-          console.log('❌ draftId inválido ou ausente - NÃO vai buscar draft');
+          console.log('❌ draftId inválido ou ausente - NÃO vai buscar processo');
           console.log('  - draftId value:', draftId);
           console.log('  - draftId type:', typeof draftId);
         }
@@ -600,15 +602,15 @@ export default function WizardS2500() {
         });
         
         if (draftId && responses[2]) {
-          console.log('📥 Draft recebido:', responses[2].data);
+          console.log('📥 Processo recebido:', responses[2].data);
           console.log('  - ID:', responses[2].data.id);
           console.log('  - formData exists?', !!responses[2].data.formData);
           console.log('  - formData keys:', responses[2].data.formData ? Object.keys(responses[2].data.formData) : 'N/A');
           
-          setExistingDraft(responses[2].data);
-          console.log('✅ setExistingDraft chamado com:', responses[2].data.id);
+          setExistingProcesso(responses[2].data);
+          console.log('✅ setExistingProcesso chamado com:', responses[2].data.id);
         } else {
-          console.log('⚠️ Nenhum draft para carregar', { draftId, hasResponse: !!responses[2] });
+          console.log('⚠️ Nenhum processo para carregar', { draftId, hasResponse: !!responses[2] });
         }
       } catch (err) {
         console.error('Erro ao carregar dados:', err);
@@ -638,8 +640,8 @@ export default function WizardS2500() {
   }
 
   return (
-    <WizardProvider companyId={companyId} employeeId={employeeId} existingDraft={existingDraft}>
-      <WizardContent company={company} employee={employee} existingDraft={existingDraft} />
+    <WizardProvider companyId={companyId} employeeId={employeeId} existingProcesso={existingProcesso}>
+      <WizardContent company={company} employee={employee} existingProcesso={existingProcesso} />
     </WizardProvider>
   );
 }

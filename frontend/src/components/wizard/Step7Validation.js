@@ -8,7 +8,7 @@ const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
  * MEGA GLOW UP - Design moderno com resumo completo
  */
 export default function Step7Validation() {
-  const { formData, companyId, employeeId, draftId, setDraftId } = useWizard();
+  const { formData, companyId, employeeId, processoId, setProcessoId } = useWizard();
   const [validationResult, setValidationResult] = useState({ errors: [], warnings: [], isValid: false });
   const [isSaving, setIsSaving] = useState(false);
   const [saveResult, setSaveResult] = useState(null);
@@ -74,7 +74,7 @@ export default function Step7Validation() {
       };
 
       // Garantir que o processo existe
-      let pid = draftId;
+      let pid = processoId;
       if (!pid) {
         // Criar processo vazio
         const createResponse = await fetch(`${API_URL}/api/s2500/processos`, {
@@ -91,7 +91,7 @@ export default function Step7Validation() {
         }
         const createData = await createResponse.json();
         pid = createData.id || createData.processo_id;
-        if (pid) setDraftId(pid);
+        if (pid) setProcessoId(pid);
       }
 
       // Salvar TODOS os steps via endpoint save-all (tabelas normalizadas)

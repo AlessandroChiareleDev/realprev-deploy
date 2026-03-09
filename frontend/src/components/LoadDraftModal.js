@@ -2,11 +2,11 @@ import React from 'react';
 import './LoadDraftModal.css';
 
 /**
- * Modal para confirmar carregamento de draft existente
- * Exibido quando um draft é encontrado para o CPF informado
+ * Modal para confirmar carregamento de processo existente
+ * Exibido quando um processo é encontrado para o CPF informado
  */
-const LoadDraftModal = ({ draft, onConfirm, onCancel, onClose }) => {
-    if (!draft) return null;
+const LoadDraftModal = ({ processo, onConfirm, onCancel, onClose }) => {
+    if (!processo) return null;
     
     // Formatação de dados
     const formatCPF = (cpf) => {
@@ -52,14 +52,14 @@ const LoadDraftModal = ({ draft, onConfirm, onCancel, onClose }) => {
         }
     };
     
-    // Extrair dados do draft
-    const formData = draft.formData || {};
-    const cpf = draft.cpfTrab || formData.ideTrab?.cpfTrab;
+    // Extrair dados do processo
+    const formData = processo.formData || {};
+    const cpf = processo.cpfTrab || formData.ideTrab?.cpfTrab;
     const nome = formData.ideTrab?.nmTrab;
-    const processo = draft.nrProcTrab || formData.infoProcesso?.nrProcTrab;
-    const periodos = draft.periodos || 0;
-    const updatedAt = draft.updatedAt;
-    const status = draft.status;
+    const proc = processo.nrProcTrab || formData.infoProcesso?.nrProcTrab;
+    const periodos = processo.periodos || 0;
+    const updatedAt = processo.updatedAt;
+    const status = processo.status;
     
     // Badge de status
     const getStatusBadge = (status) => {
@@ -112,7 +112,7 @@ const LoadDraftModal = ({ draft, onConfirm, onCancel, onClose }) => {
                         <strong>💡 Informação:</strong> Encontramos um rascunho salvo anteriormente para este CPF.
                     </div>
                     
-                    <div className="draft-details">
+                    <div className="processo-details">
                         <div className="detail-row">
                             <span className="detail-label">👤 CPF:</span>
                             <span className="detail-value">{formatCPF(cpf)}</span>
@@ -125,10 +125,10 @@ const LoadDraftModal = ({ draft, onConfirm, onCancel, onClose }) => {
                             </div>
                         )}
                         
-                        {processo && (
+                        {proc && (
                             <div className="detail-row">
                                 <span className="detail-label">⚖️ Processo:</span>
-                                <span className="detail-value">{processo}</span>
+                                <span className="detail-value">{proc}</span>
                             </div>
                         )}
                         
@@ -147,10 +147,10 @@ const LoadDraftModal = ({ draft, onConfirm, onCancel, onClose }) => {
                             </span>
                         </div>
                         
-                        {draft.createdBy && (
+                        {processo.createdBy && (
                             <div className="detail-row">
                                 <span className="detail-label">👨‍💼 Criado por:</span>
-                                <span className="detail-value">{draft.createdBy}</span>
+                                <span className="detail-value">{processo.createdBy}</span>
                             </div>
                         )}
                     </div>

@@ -134,13 +134,18 @@ def calcular_dctfweb(
     meses_calculados = 0
     soma_taxas_selic = Decimal("0.0")  # Juros simples: soma das taxas
     
+    # OTIMIZADO: Buscar todas as taxas SELIC do período em uma única query
+    taxas_db = session.query(TaxaSelicHistorico).filter(
+        TaxaSelicHistorico.mes_ano >= mes_inicial,
+        TaxaSelicHistorico.mes_ano <= mes_final
+    ).all()
+    taxas_dict = {t.mes_ano: t.taxa_mensal for t in taxas_db}
+    
     while mes_atual <= mes_final:
-        # Buscar taxa SELIC do mês
-        taxa_selic = session.query(TaxaSelicHistorico).filter(
-            TaxaSelicHistorico.mes_ano == mes_atual
-        ).first()
+        # Lookup O(1) no dicionário em vez de query SQL por mês
+        taxa_mensal_raw = taxas_dict.get(mes_atual)
         
-        if not taxa_selic:
+        if taxa_mensal_raw is None:
             # Se não encontrar taxa, alertar mas continuar com taxa 0
             if debug_ativo:
                 logger.warning(f"⚠️  Taxa SELIC não encontrada para {mes_atual.strftime('%m/%Y')}")
@@ -148,7 +153,7 @@ def calcular_dctfweb(
         else:
             # Taxa já vem em decimal (ex: 0.010083 = 1,0083%)
             # RFB trunca em 4 casas decimais (não arredonda!)
-            taxa_mensal = taxa_selic.taxa_mensal.quantize(Decimal("0.0001"), rounding=ROUND_DOWN)
+            taxa_mensal = taxa_mensal_raw.quantize(Decimal("0.0001"), rounding=ROUND_DOWN)
         
         # RFB usa JUROS SIMPLES: soma das taxas mensais (não compostos!)
         soma_taxas_selic += taxa_mensal

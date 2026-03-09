@@ -495,3 +495,46 @@ def excluir_autoparc_parcela(
             detail=f"Erro ao excluir cálculo de parcelamento: {str(e)}"
         )
 
+
+# ============================================================================
+# ENDPOINT - STATUS DO CÁLCULO EM BACKGROUND (T5)
+# ============================================================================
+
+@router.get("/status/{evt_cont_proc_id}")
+def verificar_status_correcao(
+    evt_cont_proc_id: int,
+    db: Session = Depends(get_db)
+):
+    """
+    Verifica se o cálculo de correção monetária em background já finalizou.
+    
+    Retorna:
+    - status: 'pendente' | 'concluido'
+    - Se concluído, retorna resumo com totais
+    """
+    from models import CalcAuto100Correc
+    
+    resultado = db.query(CalcAuto100Correc).filter(
+        CalcAuto100Correc.evt_cont_proc_id == evt_cont_proc_id
+    ).first()
+    
+    if not resultado:
+        return {
+            "status": "pendente",
+            "evt_cont_proc_id": evt_cont_proc_id,
+            "mensagem": "Cálculo de correção monetária ainda em andamento..."
+        }
+    
+    return {
+        "status": "concluido",
+        "evt_cont_proc_id": evt_cont_proc_id,
+        "mensagem": "Correção monetária calculada com sucesso!",
+        "resumo": {
+            "total_tributos": resultado.total_tributos,
+            "total_principal": float(resultado.total_principal or 0),
+            "total_juros": float(resultado.total_juros or 0),
+            "total_multa": float(resultado.total_multa or 0),
+            "total_atualizado": float(resultado.total_atualizado or 0),
+            "calculado_em": resultado.calculado_em.isoformat() if resultado.calculado_em else None
+        }
+    }

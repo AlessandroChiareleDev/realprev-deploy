@@ -164,7 +164,7 @@ export default function Step6BaseTributos() {
   const prevPeriodosRef = useRef(JSON.stringify(periodos));
   const formDataRef = useRef(formData);
   
-  // Inicializar toggles a partir de dados existentes (ao carregar draft salvo)
+  // Inicializar toggles a partir de dados existentes (ao carregar processo salvo)
   const lastInitializedPeriodsRef = useRef('');
   useEffect(() => {
     const periods = infoVlr.idePeriodo || [];
@@ -195,6 +195,61 @@ export default function Step6BaseTributos() {
   useEffect(() => {
     formDataRef.current = formData;
   }, [formData]);
+
+  // Auto-preenchimento do compIni conforme regras 1762/1763 do eSocial
+  // tpContr 6 (TSVE sem vínculo): usa dtInicio
+  // tpContr 2,4,5 (com vínculo prévio S-2200): usa dtAdm do vínculo
+  // tpContr 1,3,7,8,9: usa dtAdmOrig (ou dtAdm como fallback)
+  useEffect(() => {
+    const compIni = formData.infoContr?.ideEstab?.infoVlr?.compIni;
+    // Só auto-preenche se compIni estiver vazio (não sobrescrever input do usuário)
+    if (compIni) return;
+
+    const tpContr = formData.infoContr?.tpContr;
+    if (!tpContr) return;
+
+    const dtAdmOrig = formData.infoContr?.dtAdmOrig || '';
+    const dtAdmVinc = formData.infoContr?.infoCompl?.infoVinc?.dtAdm || '';
+    const dtInicio = formData.infoContr?.dtInicio || '';
+
+    let dateSource = '';
+    if (tpContr === '6') {
+      // TSVE sem vínculo - usa data de início
+      dateSource = dtInicio;
+    } else if (['2', '4', '5'].includes(tpContr)) {
+      // Contrato com vínculo prévio no S-2200 - regra 1763
+      dateSource = dtAdmVinc || dtAdmOrig;
+    } else {
+      // tpContr 1,3,7,8,9 - regra 1762
+      dateSource = dtAdmOrig || dtAdmVinc;
+    }
+
+    if (!dateSource) return;
+
+    // Converter YYYY-MM-DD para YYYY-MM
+    const parts = dateSource.split('-');
+    if (parts.length >= 2 && parts[0].length === 4 && parts[1].length === 2) {
+      const compIniValue = `${parts[0]}-${parts[1]}`;
+      const currentFormData = formDataRef.current;
+      updateFormData('infoContr', {
+        ...currentFormData.infoContr,
+        ideEstab: {
+          ...currentFormData.infoContr?.ideEstab,
+          infoVlr: {
+            ...currentFormData.infoContr?.ideEstab?.infoVlr,
+            compIni: compIniValue
+          }
+        }
+      });
+    }
+  }, [
+    formData.infoContr?.tpContr,
+    formData.infoContr?.dtAdmOrig,
+    formData.infoContr?.infoCompl?.infoVinc?.dtAdm,
+    formData.infoContr?.dtInicio,
+    formData.infoContr?.ideEstab?.infoVlr?.compIni,
+    updateFormData
+  ]);
 
   // Calcular meses disponíveis baseado em compIni e compFim
   const availableMonths = useMemo(() => {

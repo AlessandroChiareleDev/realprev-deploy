@@ -557,7 +557,7 @@ export default function Step5ContractInfo() {
   const showDesligamento = useMemo(() => data.indMotDeslig === 'S' || ['3', '4', '7'].includes(data.tpContr), [data.indMotDeslig, data.tpContr]);
   const showUnicContr = useMemo(() => requiresUnicContr(data.tpContr), [data.tpContr]);
   const showMudCategAtiv = useMemo(() => requiresMudCategAtiv(data.indCateg, data.indNatAtiv), [data.indCateg, data.indNatAtiv]);
-  const showTSVE = useMemo(() => isTSVE(data.codCateg), [data.codCateg]);
+  const showTSVE = useMemo(() => data.tpContr === '6', [data.tpContr]);
   const showInfoVinc = useMemo(() => requiresInfoVinc(data.tpContr), [data.tpContr]);
   
   // Alertas de consistência
@@ -1180,9 +1180,18 @@ export default function Step5ContractInfo() {
               </select>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* SEÇÃO 4B: INFORMAÇÕES DO VÍNCULO (se tpContr ≠ 6) */}
+      {showInfoVinc && (
+        <div style={styles.section}>
+          <h3 style={styles.sectionTitle}>
+            📋 Informações do Vínculo
+          </h3>
 
           {/* Regime Trabalhista e Previdenciário */}
-          <div style={{ ...styles.grid, marginTop: '20px' }}>
+          <div style={{ ...styles.grid, marginTop: '0px' }}>
             <div style={styles.formGroup}>
               <label style={styles.label}>
                 Regime Trabalhista <span style={styles.required}>*</span>
@@ -1497,7 +1506,7 @@ export default function Step5ContractInfo() {
       )}
 
       {/* SEÇÃO 6: OBSERVAÇÕES DO VÍNCULO (observacoes[]) - Opcional, até 99 */}
-      {showInfoCompl && (
+      {showInfoVinc && (
         <div style={styles.section}>
           <h3 style={styles.sectionTitle}>
             📝 Observações do Vínculo (observacoes)
@@ -1565,7 +1574,7 @@ export default function Step5ContractInfo() {
       )}
 
       {/* SEÇÃO 7: SUCESSÃO DE VÍNCULOS (sucessaoVinc) - Opcional */}
-      {showInfoCompl && (
+      {showInfoVinc && (
         <div style={styles.section}>
           <h3 style={styles.sectionTitle}>
             🔄 Sucessão de Vínculos (sucessaoVinc)

@@ -94,15 +94,15 @@ def test_database_state():
     # Dados normalizados detalhados
     try:
         c.execute("""
-            SELECT t.draft_id, t.cpfTrab, t.nmTrab, 
+            SELECT t.processo_id, t.cpfTrab, t.nmTrab, 
                    p.nrProcTrab, p.origem,
                    e.tpInsc as emp_tpInsc, e.nrInsc as emp_nrInsc,
                    c.tpContr, c.indContr, c.codCateg, c.matricula
             FROM s2500_ide_trab t
-            LEFT JOIN s2500_info_processo p ON p.draft_id = t.draft_id
-            LEFT JOIN s2500_ide_empregador e ON e.draft_id = t.draft_id
-            LEFT JOIN s2500_info_contr c ON c.draft_id = t.draft_id
-            ORDER BY t.draft_id
+            LEFT JOIN s2500_info_processo p ON p.processo_id = t.processo_id
+            LEFT JOIN s2500_ide_empregador e ON e.processo_id = t.processo_id
+            LEFT JOIN s2500_info_contr c ON c.processo_id = t.processo_id
+            ORDER BY t.processo_id
         """)
         cols = [d[0] for d in c.description]
         rows = [dict(zip(cols, row)) for row in c.fetchall()]

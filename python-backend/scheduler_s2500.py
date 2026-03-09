@@ -171,14 +171,14 @@ def verificar_e_consultar_s2500_pendentes():
             logger.error(f"❌ Erro ao processar certificado: {e}")
             return
         
-        # Buscar eventos S-2500 pendentes no SQLite
+        # Buscar envios S-2500 pendentes no SQLite (via S2500ReposWebService — mesmo padrão do S-2501)
         cinco_minutos_atras = datetime.now() - timedelta(minutes=5)
         
-        pendentes = sql_db.query(models.EsocialEvent).filter(
-            models.EsocialEvent.protocolo != None,
-            models.EsocialEvent.protocolo != '',
-            models.EsocialEvent.status.in_(['sent', 'PENDENTE/ENVIADO', 'S']),
-            models.EsocialEvent.created_at < cinco_minutos_atras
+        pendentes = sql_db.query(models.S2500ReposWebService).filter(
+            models.S2500ReposWebService.protocolo != None,
+            models.S2500ReposWebService.protocolo != '',
+            models.S2500ReposWebService.status_envio.in_(['P', 'sent', 'PENDENTE/ENVIADO']),
+            models.S2500ReposWebService.created_at < cinco_minutos_atras
         ).all()
     
         if not pendentes:
@@ -186,9 +186,9 @@ def verificar_e_consultar_s2500_pendentes():
             salvar_resumo_log(timestamp, 0, [])
             return
     
-        logger.info(f"📋 [{timestamp}] Encontrados {len(pendentes)} evento(s) S-2500 pendente(s)")
+        logger.info(f"📋 [{timestamp}] Encontrados {len(pendentes)} envio(s) S-2500 pendente(s)")
     
-        # Processar cada evento pendente
+        # Processar cada envio pendente
         sucessos = 0
         erros = 0
         ainda_processando = 0
@@ -197,7 +197,7 @@ def verificar_e_consultar_s2500_pendentes():
         for event in pendentes:
             draft_id = str(event.id)
             protocolo = event.protocolo or ''
-            cpf_trab = event.cpf_trab or 'N/A'
+            cpf_trab = event.cpfTrab or 'N/A'
             nr_proc = event.nr_proc_trab or 'N/A'
             
             logger.info(f"Consultando evento {draft_id} - CPF: {cpf_trab} - Processo: {nr_proc} - Protocolo: {protocolo}")
@@ -214,9 +214,9 @@ def verificar_e_consultar_s2500_pendentes():
                 
                 # Atualizar SQLite conforme resultado
                 if resultado['status'] == 'processed':
-                    event.status = 'processed'
-                    event.recibo = resultado.get('recibo')
-                    event.data_processamento = resultado.get('data_processamento')
+                    event.status_envio = 'S'
+                    event.nrorecibo = resultado.get('recibo')
+                    event.consulta_at = datetime.now()
                     event.updated_at = datetime.now()
                     sql_db.commit()
                     sucessos += 1
@@ -231,9 +231,9 @@ def verificar_e_consultar_s2500_pendentes():
                     
                 elif resultado['status'] == 'rejected':
                     ocorrencias = resultado.get('ocorrencias', [])
-                    event.status = 'REJEITADO'
+                    event.status_envio = 'R'
                     event.ocorrencias = json.dumps(ocorrencias, ensure_ascii=False) if ocorrencias else None
-                    event.data_processamento = resultado.get('data_processamento')
+                    event.consulta_at = datetime.now()
                     event.updated_at = datetime.now()
                     sql_db.commit()
                     erros += 1

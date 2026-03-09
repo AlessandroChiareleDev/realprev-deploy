@@ -61,6 +61,20 @@ python-backend/debug/
 python-backend/_check_db.py
 python-backend/_fix_db_migration.py
 
+# DB backups and temp migration scripts
+python-backend/s2501.db.bak*
+python-backend/s2501.db.backup*
+python-backend/s2501.db.corrupted*
+python-backend/recovered_dump.sql
+python-backend/_audit_db_full.py
+python-backend/_audit_final.py
+python-backend/_compare_arch.py
+python-backend/_migrate_fase*.py
+python-backend/_test_e2e.py
+
+# CSV backups
+python-backend/TABELA*_backup.csv
+
 # Backups
 backups/
 

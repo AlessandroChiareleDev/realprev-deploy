@@ -10,7 +10,7 @@ import json as _json
 from models import (
     EvtContProc, CalcAuto100Correc, CalcAuto100CorrecDetalhe,
     CalcAutoParcCorrec, CalcAutoParcCorrecDetalhe, IdeTrab,
-    S2500Draft
+    S2500Processo
 )
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib import colors
@@ -119,48 +119,29 @@ def gerar_relatorio_pdf(db: Session, evt_cont_proc_id: int) -> bytes:
             if valor:
                 razao_social = valor
                 break
-        # Se nao tem no SQLite, tentar buscar no S2500Draft
+        # Se nao tem no SQLite, tentar buscar no S2500Processo
         if razao_social == 'N/A':
-            logger.info("Tentando buscar razao social no S2500Draft...")
+            logger.info("Tentando buscar razao social no S2500Processo...")
             try:
-                draft = db.query(S2500Draft).filter(S2500Draft.nr_proc_trab == processo.nrProcTrab).first()
-                if draft and draft.form_data:
-                    form_data = _json.loads(draft.form_data)
-                    ide_emp = form_data.get('ideEmpregador')
-                    if isinstance(ide_emp, list) and len(ide_emp) > 0:
-                        ide_emp = ide_emp[0]
-                    if ide_emp and isinstance(ide_emp, dict):
-                        for campo in ['nmRazao', 'nmEmpresa', 'nome', 'razao_social', 'nome_fantasia']:
-                            valor = ide_emp.get(campo)
-                            if valor:
-                                razao_social = valor
-                                logger.info(f"Razao social do S2500Draft: {razao_social}")
-                                break
+                proc = db.query(S2500Processo).filter(S2500Processo.nr_proc_trab == processo.nrProcTrab).first()
+                if proc and proc.nr_insc:
+                    logger.info(f"Processo S-2500 encontrado, nr_insc={proc.nr_insc[:6]}***")
                 else:
-                    logger.warning(f"Draft nao encontrado para processo {processo.nrProcTrab}")
+                    logger.warning(f"Processo S-2500 nao encontrado para {processo.nrProcTrab}")
             except Exception as e:
-                logger.error(f"Erro ao buscar empresa no S2500Draft: {e}", exc_info=True)
+                logger.error(f"Erro ao buscar empresa no S2500Processo: {e}", exc_info=True)
     else:
         logger.warning("Empresa não encontrada no relacionamento do processo")
     
     # Formatar CPF
     cpf_formatado = formatar_cpf(calc_auto100.cpf) if calc_auto100.cpf else 'N/A'
     
-    # Buscar nome do trabalhador do S2500Draft
+    # Buscar nome do trabalhador do S2500Processo
     nome_trabalhador = 'N/A'
     try:
-        draft = db.query(S2500Draft).filter(S2500Draft.nr_proc_trab == processo.nrProcTrab).first()
-        if draft:
-            # Try direct column first
-            if draft.nm_trab:
-                nome_trabalhador = draft.nm_trab
-            elif draft.form_data:
-                form_data = _json.loads(draft.form_data)
-                ide_trab = form_data.get('ideTrab')
-                if isinstance(ide_trab, dict):
-                    nome_trabalhador = ide_trab.get('nmTrab', 'N/A')
-                elif isinstance(ide_trab, list) and len(ide_trab) > 0:
-                    nome_trabalhador = ide_trab[0].get('nmTrab', 'N/A')
+        proc = db.query(S2500Processo).filter(S2500Processo.nr_proc_trab == processo.nrProcTrab).first()
+        if proc and proc.nm_trab:
+            nome_trabalhador = proc.nm_trab
     except Exception as e:
         logger.error(f"Erro ao buscar trabalhador: {e}")
     

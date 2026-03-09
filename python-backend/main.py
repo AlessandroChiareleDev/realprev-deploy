@@ -13,7 +13,7 @@ logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(name)s - %(leve
 
 logger = logging.getLogger(__name__)
 
-from fastapi import Depends, FastAPI, HTTPException, status, Form, File, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, status, Form, File, UploadFile
 from fastapi.responses import JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
@@ -212,8 +212,8 @@ async def monitor_stats():
         conn = sqlite3.connect(db_path)
         cur = conn.cursor()
         
-        # Processos S-2500 (drafts)
-        cur.execute("SELECT COUNT(*) FROM s2500_drafts")
+        # Processos S-2500
+        cur.execute("SELECT COUNT(*) FROM s2500_processos")
         total_processos = cur.fetchone()[0]
         
         # Trabalhadores cadastrados
@@ -326,7 +326,32 @@ from scheduler_tabelas_fpas_cnae import (
 
 @app.on_event("startup")
 async def startup_event():
-    """Iniciar schedulers ao subir o backend (SQLite-only)"""
+    """Iniciar schedulers e criar usuário admin padrão ao subir o backend (SQLite-only)"""
+    # --- Criar usuário admin padrão se não existir ---
+    db = SessionLocal()
+    try:
+        existing = db.query(models.User).filter(models.User.username == "Xande").first()
+        if not existing:
+            from passlib.context import CryptContext
+            _pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
+            admin_user = models.User(
+                username="Xande",
+                hashed_password=_pwd.hash("1234"),
+                role=models.RoleEnum.admin,
+                disabled=False,
+                force_password_change=False,
+            )
+            db.add(admin_user)
+            db.commit()
+            logger.info("👤 Usuário admin 'Xande' criado automaticamente.")
+        else:
+            logger.info("👤 Usuário admin 'Xande' já existe.")
+    except Exception as e:
+        logger.error(f"Erro ao criar usuário admin padrão: {e}")
+        db.rollback()
+    finally:
+        db.close()
+
     # Iniciar scheduler S-5501 (S-2501 retornos)
     iniciar_scheduler_s5501()
     
@@ -740,8 +765,72 @@ def get_workers_list(db: Session = Depends(get_db)):
     cpf_list = [worker[0] for worker in workers]
     return JSONResponse(content={"workers": cpf_list})
 
+
+def _calcular_correcoes_background(
+    evt_cont_proc_id: int,
+    cleaned_cpf: str,
+    nr_proc_trab: str
+):
+    """Executa cálculos de correção monetária em background (fora da request HTTP).
+    
+    Cria sua própria sessão SQLAlchemy, pois a sessão da request já foi encerrada.
+    """
+    from database import SessionLocal
+    db_bg = SessionLocal()
+    try:
+        logging.info(f"🔄 [BG] Iniciando cálculo automático de correção monetária para CPF: {cleaned_cpf}")
+        
+        # 1. Calcular correção automática 100%
+        try:
+            service_auto100 = CorrecaoAuto100Service(session=db_bg)
+            resultado_auto100 = service_auto100.calcular_auto100_processo(
+                evt_cont_proc_id=evt_cont_proc_id,
+                aplicar_multa=False,
+                forcar_recalculo=True
+            )
+            logging.info(f"✅ [BG] Correção Auto 100% calculada: R$ {resultado_auto100.total_atualizado} ({resultado_auto100.total_tributos} tributos)")
+        except Exception as e100:
+            logging.error(f"⚠️ [BG] Erro ao calcular correção Auto 100%: {e100}", exc_info=True)
+        
+        # 2. Calcular correção de parcelamento (se houver parcelamentos)
+        parcelas = db_bg.query(models.parcelamento).filter(
+            models.parcelamento.cpf == cleaned_cpf
+        ).all()
+        
+        if parcelas and nr_proc_trab:
+            data_pagamento = datetime.now().date()
+            parcelas_calculadas = 0
+            
+            for parcela in parcelas:
+                try:
+                    CorrecaoAutoParcService.calcular_autoparc_processo(
+                        db=db_bg,
+                        parcela=parcela.parcela,
+                        mesano_pagto=parcela.mesano_pagto,
+                        cpf=cleaned_cpf,
+                        proceso=nr_proc_trab,
+                        periodo=parcela.periodo,
+                        data_pagamento=data_pagamento,
+                        forcar_recalculo=True
+                    )
+                    parcelas_calculadas += 1
+                except Exception as epar:
+                    logging.error(f"⚠️ [BG] Erro parcela {parcela.parcela}: {epar}")
+                    continue
+            
+            logging.info(f"✅ [BG] Correção Parcelamento: {parcelas_calculadas}/{len(parcelas)} parcelas calculadas")
+        elif not parcelas:
+            logging.info("ℹ️ [BG] Sem parcelamentos para calcular correção")
+        
+        logging.info(f"✅ [BG] Cálculo automático de correção concluído para CPF: {cleaned_cpf}")
+    except Exception as ecorr:
+        logging.error(f"❌ [BG] Erro no cálculo automático de correção: {ecorr}", exc_info=True)
+    finally:
+        db_bg.close()
+
+
 @app.post("/evtcontproc/", response_model=schemas.IdeTrab)
-def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.user]))):
+def create_evtcontproc(data: schemas.S2501Create, background_tasks: BackgroundTasks, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user_with_role([models.RoleEnum.admin, models.RoleEnum.user]))):
     cleaned_cpf = "".join(filter(str.isdigit, data.ideTrab.cpfTrab))
     if not cleaned_cpf:
         raise HTTPException(status_code=400, detail="Invalid CPF provided")
@@ -1396,75 +1485,18 @@ def create_evtcontproc(data: schemas.S2501Create, db: Session = Depends(get_db),
         db.add(log_entry)
         db.commit()
         
-        # Calcular correções monetárias automaticamente
-        try:
-            logging.info(f"🔄 Iniciando cálculo automático de correção monetária para CPF: {cleaned_cpf}")
-            
-            # Obter ID do processo criado/atualizado
-            evt_cont_proc_id = db_ide_trab.evtContProc.id if db_ide_trab.evtContProc else None
-            
-            if evt_cont_proc_id:
-                # 1. Calcular correção automática 100%
-                try:
-                    service_auto100 = CorrecaoAuto100Service(session=db)
-                    resultado_auto100 = service_auto100.calcular_auto100_processo(
-                        evt_cont_proc_id=evt_cont_proc_id,
-                        aplicar_multa=False,
-                        forcar_recalculo=True
-                    )
-                    # Não precisa commit aqui, o serviço já faz
-                    logging.info(f"✅ Correção Auto 100% calculada: R$ {resultado_auto100.total_atualizado} ({resultado_auto100.total_tributos} tributos)")
-                except Exception as e100:
-                    logging.error(f"⚠️ Erro ao calcular correção Auto 100%: {e100}", exc_info=True)
-                
-                # 2. Calcular correção de parcelamento (se houver parcelamentos)
-                parcelas = db.query(models.parcelamento).filter(
-                    models.parcelamento.cpf == cleaned_cpf
-                ).all()
-                
-                if parcelas:
-                    try:
-                        # Buscar nrProcTrab do processo
-                        nr_proc_trab = db_ide_trab.evtContProc.nrProcTrab if db_ide_trab.evtContProc else None
-                        
-                        if nr_proc_trab:
-                            # Calcular correção para cada parcela encontrada
-                            data_pagamento = datetime.now().date()
-                            parcelas_calculadas = 0
-                            
-                            for parcela in parcelas:
-                                try:
-                                    resultado_parc = CorrecaoAutoParcService.calcular_autoparc_processo(
-                                        db=db,
-                                        parcela=parcela.parcela,
-                                        mesano_pagto=parcela.mesano_pagto,
-                                        cpf=cleaned_cpf,
-                                        proceso=nr_proc_trab,
-                                        periodo=parcela.periodo,
-                                        data_pagamento=data_pagamento,
-                                        forcar_recalculo=True
-                                    )
-                                    # Serviço já faz commit
-                                    parcelas_calculadas += 1
-                                except Exception as epar:
-                                    logging.error(f"⚠️ Erro ao calcular parcela {parcela.parcela}: {epar}")
-                                    continue
-                            
-                            logging.info(f"✅ Correção Parcelamento: {parcelas_calculadas}/{len(parcelas)} parcelas calculadas")
-                        else:
-                            logging.warning("⚠️ Nr processo não encontrado para cálculo de parcelamento")
-                    except Exception as eparc:
-                        logging.error(f"⚠️ Erro ao calcular correção Parcelamento: {eparc}", exc_info=True)
-                else:
-                    logging.info("ℹ️ Sem parcelamentos para calcular correção")
-                    
-                logging.info(f"✅ Cálculo automático de correção concluído para CPF: {cleaned_cpf}")
-            else:
-                logging.warning(f"⚠️ Nenhum processo encontrado para CPF: {cleaned_cpf}")
-                
-        except Exception as ecorr:
-            # Não propagar erro - a correção é opcional, o processo principal já foi salvo
-            logging.error(f"❌ Erro no cálculo automático de correção (não crítico): {ecorr}", exc_info=True)
+        # Agendar cálculo de correções monetárias em background (não bloqueia a resposta)
+        evt_cont_proc_id = db_ide_trab.evtContProc.id if db_ide_trab.evtContProc else None
+        nr_proc_trab = db_ide_trab.evtContProc.nrProcTrab if db_ide_trab.evtContProc else None
+        
+        if evt_cont_proc_id:
+            background_tasks.add_task(
+                _calcular_correcoes_background,
+                evt_cont_proc_id=evt_cont_proc_id,
+                cleaned_cpf=cleaned_cpf,
+                nr_proc_trab=nr_proc_trab
+            )
+            logging.info(f"📋 Cálculo de correção agendado em background para CPF: {cleaned_cpf}")
 
     except Exception as e:
         db.rollback()
@@ -3079,103 +3111,113 @@ def get_company_by_id(
 
 # ==================== RASCUNHOS S-2500 (SQLite) ====================
 
-def _draft_to_dict(d):
-    """Converte S2500Draft ORM para dict — SEM formData (table-centric)"""
+def _processo_to_dict(p):
+    """Converte S2500Processo ORM para dict — table-centric.
+    Dados de envio vêm de S2500ReposWebService (se houver).
+    """
     import json as json_lib
 
     # Buscar dados de S2500InfoProcesso (via backref)
-    info_proc = d.info_processo_s2500[0] if d.info_processo_s2500 else None
+    info_proc = p.info_processo_s2500[0] if p.info_processo_s2500 else None
 
     # Buscar dados de assinatura (ideResp) do S2500IdeEmpregador
-    ide_emp = d.ide_empregador_s2500[0] if d.ide_empregador_s2500 else None
+    ide_emp = p.ide_empregador_s2500[0] if p.ide_empregador_s2500 else None
 
-    # Buscar nmTrab e cnpj das tabelas normalizadas (sem blob)
-    ide_trab = d.ide_trab_s2500[0] if d.ide_trab_s2500 else None
+    # Buscar nmTrab das tabelas normalizadas
+    ide_trab = p.ide_trab_s2500[0] if p.ide_trab_s2500 else None
 
-    return {
-        "id": str(d.id),
-        "company_id": d.company_id,
-        "employee_id": d.employee_id,
-        "cpfTrab": d.cpf_trab,
-        "nmTrab": d.nm_trab or (ide_trab.nmTrab if ide_trab else None),
-        "nrProcTrab": d.nr_proc_trab,
-        "cnpj": d.nr_insc or (ide_emp.nrInsc if ide_emp else None),
+    # Buscar último registro de envio (se houver)
+    repo = p.repos_envios[-1] if p.repos_envios else None
+
+    result = {
+        "id": str(p.id),
+        "company_id": p.company_id,
+        "employee_id": p.employee_id,
+        "cpfTrab": p.cpf_trab,
+        "nmTrab": p.nm_trab or (ide_trab.nmTrab if ide_trab else None),
+        "nrProcTrab": p.nr_proc_trab,
+        "cnpj": p.nr_insc or (ide_emp.nrInsc if ide_emp else None),
         "origem": info_proc.origem if info_proc else None,
         "dtSentenca": info_proc.dtSent if info_proc else None,
-        "xmlContent": d.xml_gerado,
-        "status": d.status,
-        "createdAt": d.created_at.isoformat() if d.created_at else None,
-        "updatedAt": d.updated_at.isoformat() if d.updated_at else None,
-        "createdBy": d.username,
-        "periodos": d.periodos,
-        "xml_path": d.xml_path,
-        "xml_raw_path": d.xml_raw_path,
-        "signed_at": d.signed_at.isoformat() if d.signed_at else None,
-        "signed_by": d.signed_by,
-        "certificado_usado": d.certificado_usado,
-        "sent_at": d.sent_at.isoformat() if d.sent_at else None,
-        "sent_by": d.sent_by,
-        "ambiente": d.ambiente,
-        "protocolo": d.protocolo,
-        "nr_recibo": d.nr_recibo,
-        "dh_recepcao": d.dh_recepcao,
-        "descricao_resposta": d.descricao_resposta,
-        "ocorrencias": d.ocorrencias,
-        "retorno_completo": d.retorno_completo,
-        "s5501_xml": d.s5501_xml,
-        "s5501_path": d.s5501_path,
-        "s5501_baixado_em": d.s5501_baixado_em.isoformat() if d.s5501_baixado_em else None,
-        "recibos": json_lib.loads(d.recibos) if d.recibos else None,
-        "nrRecArqBase": d.nr_rec_arq_base,
-        "consulta_status": d.consulta_status,
-        "consulta_erro": d.consulta_erro,
-        "esocial_response": d.esocial_response,
-        "esocial_protocol": d.esocial_protocol,
-        "send_error": d.send_error,
-        "error_message": d.error_message,
+        "status": p.status,
+        "createdAt": p.created_at.isoformat() if p.created_at else None,
+        "updatedAt": p.updated_at.isoformat() if p.updated_at else None,
+        "createdBy": p.username,
+        "periodos": p.periodos,
         # Dados de assinatura (ideResp) para herança S-2501
         "ideResp_tpInsc": ide_emp.ideResp_tpInsc if ide_emp else None,
         "ideResp_nrInsc": ide_emp.ideResp_nrInsc if ide_emp else None,
     }
 
-def _get_form_data(draft):
-    """DEPRECATED — Carregava formData JSON de um S2500Draft ORM object.
-    Não mais utilizado. Dados vêm das tabelas normalizadas via _reconstruct_form_data_from_tables()."""
-    import json as json_lib
-    logging.warning("⚠️ _get_form_data() chamado — DEPRECATED! Não deve mais ser usado.")
-    return json_lib.loads(draft.form_data) if draft.form_data else {}
+    # Campos de envio — vêm do repositório (S2500ReposWebService)
+    if repo:
+        result.update({
+            "xmlContent": repo.xml_gerado,
+            "xml_path": repo.xml_path,
+            "xml_raw_path": repo.xml_raw_path,
+            "signed_at": repo.signed_at.isoformat() if repo.signed_at else None,
+            "signed_by": repo.signed_by,
+            "certificado_usado": repo.certificado_usado,
+            "sent_at": repo.sent_at.isoformat() if repo.sent_at else None,
+            "sent_by": repo.sent_by,
+            "ambiente": repo.ambiente,
+            "protocolo": repo.protocolo,
+            "nr_recibo": repo.nrorecibo,
+            "dh_recepcao": repo.dh_recepcao,
+            "descricao_resposta": repo.descricao_resposta,
+            "ocorrencias": repo.ocorrencias,
+            "retorno_completo": repo.retorno_completo,
+            "s5501_xml": repo.s5501_xml,
+            "s5501_path": repo.s5501_path,
+            "s5501_baixado_em": repo.s5501_baixado_em.isoformat() if repo.s5501_baixado_em else None,
+            "recibos": json_lib.loads(repo.recibos) if repo.recibos else None,
+            "nrRecArqBase": repo.nr_rec_arq_base,
+            "consulta_status": repo.consulta_status,
+            "consulta_erro": repo.consulta_erro,
+            "esocial_response": repo.esocial_response,
+            "esocial_protocol": repo.esocial_protocol,
+            "send_error": repo.send_error,
+            "error_message": repo.error_message,
+        })
+    else:
+        result.update({
+            "xmlContent": None, "xml_path": None, "xml_raw_path": None,
+            "signed_at": None, "signed_by": None, "certificado_usado": None,
+            "sent_at": None, "sent_by": None, "ambiente": None,
+            "protocolo": None, "nr_recibo": None, "dh_recepcao": None,
+            "descricao_resposta": None, "ocorrencias": None, "retorno_completo": None,
+            "s5501_xml": None, "s5501_path": None, "s5501_baixado_em": None,
+            "recibos": None, "nrRecArqBase": None, "consulta_status": None,
+            "consulta_erro": None, "esocial_response": None, "esocial_protocol": None,
+            "send_error": None, "error_message": None,
+        })
 
-def _save_form_data(draft, form_data):
-    """DEPRECATED — Salvava formData JSON num S2500Draft ORM object.
-    Não mais utilizado. Dados são salvos via endpoints granulares (/api/s2500/{id}/save-all)."""
-    import json as json_lib
-    logging.warning("⚠️ _save_form_data() chamado — DEPRECATED! Não deve mais ser usado.")
-    draft.form_data = json_lib.dumps(form_data, ensure_ascii=False)
+    return result
 
 
-def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
+def _reconstruct_form_data_from_tables(db: Session, processo_id: int) -> dict:
     """
     Reconstrói o formData completo a partir das tabelas normalizadas S-2500.
-    Inverso de _sync_s2500_draft_to_tables().
+    Inverso de _sync_s2500_processo_to_tables().
     
     Retorna o mesmo dict que o frontend espera (compatível com INITIAL_FORM_DATA do WizardContext).
     Não usa fallback para JSON blob — dados vêm exclusivamente das tabelas normalizadas.
     """
     import json as json_lib
 
-    # Buscar o draft
-    draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == draft_id).first()
-    if not draft:
+    # Buscar o processo
+    processo = db.query(models.S2500Processo).filter(models.S2500Processo.id == processo_id).first()
+    if not processo:
         return {}
 
     # 1. ideEvento
     ide_evento_row = db.query(models.S2500IdeEvento).filter(
-        models.S2500IdeEvento.draft_id == draft_id
+        models.S2500IdeEvento.processo_id == processo_id
     ).first()
 
-    # Se não tem dados normalizados, retornar estrutura vazia (NÃO usa blob)
+    # Se não tem dados normalizados, retornar estrutura vazia
     if not ide_evento_row:
-        logging.info(f"[Reconstruct] Draft {draft_id}: sem dados normalizados — retornando estrutura vazia")
+        logging.info(f"[Reconstruct] Processo {processo_id}: sem dados normalizados — retornando estrutura vazia")
         return {}
 
     ide_evento = {
@@ -3188,7 +3230,7 @@ def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
 
     # 2. ideEmpregador
     ide_emp_row = db.query(models.S2500IdeEmpregador).filter(
-        models.S2500IdeEmpregador.draft_id == draft_id
+        models.S2500IdeEmpregador.processo_id == processo_id
     ).first()
     ide_empregador = {
         "tpInsc": ide_emp_row.tpInsc or "1" if ide_emp_row else "1",
@@ -3205,7 +3247,7 @@ def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
 
     # 3. infoProcesso + dadosCompl
     info_proc_row = db.query(models.S2500InfoProcesso).filter(
-        models.S2500InfoProcesso.draft_id == draft_id
+        models.S2500InfoProcesso.processo_id == processo_id
     ).first()
     info_processo = {
         "origem": info_proc_row.origem or "" if info_proc_row else "",
@@ -3228,7 +3270,7 @@ def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
 
     # 4. ideTrab
     ide_trab_row = db.query(models.S2500IdeTrab).filter(
-        models.S2500IdeTrab.draft_id == draft_id
+        models.S2500IdeTrab.processo_id == processo_id
     ).first()
     ide_trab = {
         "cpfTrab": ide_trab_row.cpfTrab or "" if ide_trab_row else "",
@@ -3239,7 +3281,7 @@ def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
 
     # 5. infoContr (pode ter múltiplos, mas wizard atual usa 1)
     info_contr_rows = db.query(models.S2500InfoContr).filter(
-        models.S2500InfoContr.draft_id == draft_id
+        models.S2500InfoContr.processo_id == processo_id
     ).all()
 
     # Se tem contratos, reconstruir o primeiro (wizard atual sempre usa 1)
@@ -3276,7 +3318,7 @@ def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
                 "baseMudCateg": {
                     "vrBcCPrev": per.vrBcCPrev or ""
                 } if per.vrBcCPrev else {},
-                "infoInterm": json_lib.loads(per.infoInterm) if per.infoInterm else []
+                "infoInterm": [{"dia": ii.dia, "hrsTrab": ii.hrsTrab or ""} for ii in per.info_interm]
             }
             periodos_list.append(periodo_dict)
 
@@ -3290,7 +3332,7 @@ def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
                 "indReperc": estab_row.indReperc or "" if estab_row else "",
                 "indenSD": estab_row.indenSD or "" if estab_row else "",
                 "indenAbono": estab_row.indenAbono or "" if estab_row else "",
-                "abono": json_lib.loads(estab_row.abono) if estab_row and estab_row.abono else [],
+                "abono": [{"anoBase": a.anoBase} for a in estab_row.abonos] if estab_row else [],
                 "idePeriodo": periodos_list
             }
         }
@@ -3338,7 +3380,7 @@ def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
                         "clauAssec": contr.dur_clauAssec or "",
                         "objDet": contr.dur_objDet or ""
                     },
-                    "observacoes": json_lib.loads(contr.observacoes) if contr.observacoes else [],
+                    "observacoes": [{"observacao": o.observacao} for o in contr.observacoes],
                     "sucessaoVinc": {
                         "tpInsc": contr.sucessaoVinc_tpInsc or "",
                         "nrInsc": contr.sucessaoVinc_nrInsc or "",
@@ -3360,8 +3402,8 @@ def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
                     } if contr.infoTerm_dtTerm else None
                 }
             },
-            "mudCategAtiv": json_lib.loads(contr.mudCategAtiv) if contr.mudCategAtiv else [],
-            "unicContr": json_lib.loads(contr.unicContr) if contr.unicContr else [],
+            "mudCategAtiv": [{"codCateg": m.codCateg, "natAtividade": m.natAtividade or "", "dtMudCategAtiv": m.dtMudCategAtiv} for m in contr.mud_categ_ativ],
+            "unicContr": [{"matUnic": u.matUnic, "codCateg": u.codCateg, "dtInicio": u.dtInicio} for u in contr.unic_contr],
             "ideEstab": ide_estab
         }
     else:
@@ -3394,8 +3436,9 @@ def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
         "periodos": periodos_list if info_contr_rows else []
     }
 
-    # 7. xmlGerado e validacao — direto das colunas do draft (sem JSON blob)
-    xml_gerado = draft.xml_gerado
+    # 7. xmlGerado e validacao — do repositório de envio (se houver)
+    repo = processo.repos_envios[-1] if processo.repos_envios else None
+    xml_gerado = repo.xml_gerado if repo else None
     validacao = {"errors": [], "warnings": [], "isValid": False}
 
     form_data = {
@@ -3409,7 +3452,7 @@ def _reconstruct_form_data_from_tables(db: Session, draft_id: int) -> dict:
         "xmlGerado": xml_gerado
     }
 
-    logging.info(f"[Reconstruct] Draft {draft_id}: formData reconstruído com sucesso das tabelas normalizadas "
+    logging.info(f"[Reconstruct] Processo {processo_id}: formData reconstruído com sucesso das tabelas normalizadas "
                  f"({len(periodos_list) if info_contr_rows else 0} períodos)")
 
     return form_data
@@ -3423,23 +3466,24 @@ def get_s2500_drafts(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Lista rascunhos de S-2500 do SQLite
-    Filtra por company_id E/OU cpf para garantir isolamento por empresa
+    Lista processos S-2500 do SQLite.
+    Mantém rota /drafts para compatibilidade com frontend (será renomeada depois).
+    Filtra por company_id E/OU cpf para garantir isolamento por empresa.
     """
     try:
-        query = db.query(models.S2500Draft)
+        query = db.query(models.S2500Processo)
         
         if company_id:
-            query = query.filter(models.S2500Draft.company_id == str(company_id))
+            query = query.filter(models.S2500Processo.company_id == str(company_id))
         if employee_id:
-            query = query.filter(models.S2500Draft.employee_id == str(employee_id))
+            query = query.filter(models.S2500Processo.employee_id == str(employee_id))
         if cpf:
             cpf_clean = cpf.replace(".", "").replace("-", "")
-            query = query.filter(models.S2500Draft.cpf_trab == cpf_clean)
+            query = query.filter(models.S2500Processo.cpf_trab == cpf_clean)
         
-        drafts = query.order_by(models.S2500Draft.created_at.desc()).limit(100).all()
+        processos = query.order_by(models.S2500Processo.created_at.desc()).limit(100).all()
         
-        result = [_draft_to_dict(d) for d in drafts]
+        result = [_processo_to_dict(p) for p in processos]
         
         return {"drafts": result, "total": len(result)}
     except Exception as e:
@@ -3454,10 +3498,10 @@ def save_s2500_draft(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    DEPRECATED — Endpoint legado que salva JSON blob no form_data.
+    DEPRECATED — Endpoint legado que salva via JSON payload.
     Use POST /api/s2500/processos + POST /api/s2500/{id}/save-all para salvar via tabelas normalizadas.
     
-    Mantido temporariamente para compatibilidade, mas emite warning no log.
+    Mantido temporariamente para compatibilidade — agora grava em S2500Processo + tabelas normalizadas.
     """
     logging.warning("⚠️ POST /api/s2500/draft CHAMADO — endpoint DEPRECATED! "
                     f"Caller: user={current_user.username}. "
@@ -3476,44 +3520,45 @@ def save_s2500_draft(
         
         # Determinar STATUS: se tem XML gerado, status = "generated"
         has_xml = bool(form_data.get("xmlGerado"))
-        status_to_save = "generated" if has_xml else draft_data.get("status", "draft")
+        status_to_save = "generated" if has_xml else draft_data.get("status", "rascunho")
         
         periodos = len(form_data.get("infoBaseTrib", {}).get("periodos", []))
         
-        # Se já existe rascunho para esta empresa+funcionário+processo, atualizar
-        query = db.query(models.S2500Draft).filter(
-            models.S2500Draft.company_id == str(company_id),
-            models.S2500Draft.employee_id == str(employee_id)
+        # Se já existe processo para esta empresa+funcionário+processo, atualizar
+        query = db.query(models.S2500Processo).filter(
+            models.S2500Processo.company_id == str(company_id),
+            models.S2500Processo.employee_id == str(employee_id)
         )
         if nr_proc_trab:
-            query = query.filter(models.S2500Draft.nr_proc_trab == nr_proc_trab)
+            query = query.filter(models.S2500Processo.nr_proc_trab == nr_proc_trab)
         
         existing = query.first()
         
         if existing:
-            draft_id = str(existing.id)
+            processo_id = str(existing.id)
             
             # LIMPAR HISTÓRICO se XML foi modificado
-            old_form = json_lib.loads(existing.form_data) if existing.form_data else {}
-            old_xml = old_form.get("xmlGerado", "")
-            new_xml = form_data.get("xmlGerado", "")
+            repos = db.query(models.S2500ReposWebService).filter(
+                models.S2500ReposWebService.processo_id == existing.id
+            ).first()
             
-            if old_xml and new_xml and old_xml != new_xml:
-                status_to_save = "draft"
-                existing.xml_path = None
-                existing.xml_raw_path = None
-                existing.signed_at = None
-                existing.signed_by = None
-                existing.certificado_usado = None
-                existing.sent_at = None
-                existing.sent_by = None
-                existing.esocial_response = None
-                existing.esocial_protocol = None
-                existing.error_message = None
-                existing.error_at = None
-                logging.info(f"XML modificado - historico de assinatura/envio limpo: {draft_id}")
+            if repos and repos.xml_gerado:
+                new_xml = form_data.get("xmlGerado", "")
+                if new_xml and repos.xml_gerado != new_xml:
+                    status_to_save = "rascunho"
+                    repos.xml_path = None
+                    repos.xml_raw_path = None
+                    repos.signed_at = None
+                    repos.signed_by = None
+                    repos.certificado_usado = None
+                    repos.sent_at = None
+                    repos.sent_by = None
+                    repos.descricao_resposta = None
+                    repos.protocolo = None
+                    repos.error_message = None
+                    repos.error_at = None
+                    logging.info(f"XML modificado - historico de assinatura/envio limpo: {processo_id}")
             
-            existing.form_data = json_lib.dumps(form_data, ensure_ascii=False)
             existing.cpf_trab = cpf_trab
             existing.nr_proc_trab = nr_proc_trab
             existing.nm_trab = form_data.get("ideTrab", {}).get("nmTrab") or existing.nm_trab
@@ -3522,27 +3567,26 @@ def save_s2500_draft(
             existing.periodos = periodos
             existing.updated_at = datetime.utcnow()
             db.commit()
-            logging.info(f"Rascunho S-2500 atualizado: {draft_id}")
+            logging.info(f"Processo S-2500 atualizado (via legado): {processo_id}")
         else:
-            new_draft = models.S2500Draft(
+            new_processo = models.S2500Processo(
                 company_id=str(company_id),
                 employee_id=str(employee_id),
                 cpf_trab=cpf_trab,
                 nr_proc_trab=nr_proc_trab,
                 nm_trab=form_data.get("ideTrab", {}).get("nmTrab", ""),
                 nr_insc=form_data.get("ideEmpregador", {}).get("nrInsc", ""),
-                form_data=json_lib.dumps(form_data, ensure_ascii=False),
                 status=status_to_save,
                 username=current_user.username,
                 periodos=periodos,
                 created_at=datetime.utcnow(),
                 updated_at=datetime.utcnow()
             )
-            db.add(new_draft)
+            db.add(new_processo)
             db.commit()
-            db.refresh(new_draft)
-            draft_id = str(new_draft.id)
-            logging.info(f"Rascunho S-2500 criado: {draft_id}")
+            db.refresh(new_processo)
+            processo_id = str(new_processo.id)
+            logging.info(f"Processo S-2500 criado (via legado): {processo_id}")
         
         # ATUALIZAR CACHE S-2500 -> S-2501
         if cpf_trab and company_id:
@@ -3570,7 +3614,7 @@ def save_s2500_draft(
                     cache_entry.origem = info_processo.get("origem", "")
                     cache_entry.nr_insc_empregador = ide_empregador.get("nrInsc", "")
                     cache_entry.source = "S-2500"
-                    cache_entry.draft_id = draft_id
+                    cache_entry.processo_id = processo_id
                     cache_entry.cached_at = datetime.utcnow()
                     cache_entry.expires_at = datetime.utcnow() + timedelta(days=90)
                     cache_entry.cached_by = current_user.username
@@ -3590,7 +3634,7 @@ def save_s2500_draft(
                         origem=info_processo.get("origem", ""),
                         nr_insc_empregador=ide_empregador.get("nrInsc", ""),
                         source="S-2500",
-                        draft_id=draft_id,
+                        processo_id=processo_id,
                         cached_at=datetime.utcnow(),
                         expires_at=datetime.utcnow() + timedelta(days=90),
                         cached_by=current_user.username
@@ -3605,12 +3649,12 @@ def save_s2500_draft(
         
         # SINCRONIZAR para tabelas normalizadas S-2500
         try:
-            _sync_s2500_draft_to_tables(db, int(draft_id), form_data)
-            logging.info(f"Tabelas normalizadas S-2500 atualizadas para draft {draft_id}")
+            _sync_s2500_processo_to_tables(db, int(processo_id), form_data)
+            logging.info(f"Tabelas normalizadas S-2500 atualizadas para processo {processo_id}")
         except Exception as sync_err:
             logging.warning(f"Erro ao sincronizar tabelas S-2500: {sync_err}", exc_info=True)
         
-        return {"success": True, "id": draft_id, "draft_id": draft_id, "message": "Rascunho salvo com sucesso"}
+        return {"success": True, "id": processo_id, "draft_id": processo_id, "message": "Rascunho salvo com sucesso"}
     except HTTPException:
         raise
     except Exception as e:
@@ -3627,19 +3671,19 @@ def _extract_grau_exp(info_ag_nocivo):
     return str(info_ag_nocivo)
 
 
-def _sync_s2500_draft_to_tables(db: Session, draft_id: int, form_data: dict):
+def _sync_s2500_processo_to_tables(db: Session, processo_id: int, form_data: dict):
     """
     Sincroniza os dados do formData dict para tabelas normalizadas S-2500.
     Estratégia DELETE ALL + INSERT (aceitável para save-all bulk).
-    Chamado por: POST /save-all e POST /draft (deprecated).
+    Chamado por: POST /save-all.
     Os endpoints granulares (/ide-evento, /ide-empregador, etc.) já fazem upsert individual.
     """
     from sqlalchemy import delete
 
-    # 1. Limpar dados anteriores deste draft (cascade não limpa tudo automaticamente)
-    # IMPORTANTE: IdeEstab NÃO tem draft_id (tem info_contr_id FK) — deletar via subquery ANTES de InfoContr
+    # 1. Limpar dados anteriores deste processo
+    # IMPORTANTE: IdeEstab NÃO tem processo_id (tem info_contr_id FK) — deletar via subquery ANTES de InfoContr
     info_contr_ids = [c.id for c in db.query(models.S2500InfoContr.id).filter(
-        models.S2500InfoContr.draft_id == draft_id
+        models.S2500InfoContr.processo_id == processo_id
     ).all()]
     if info_contr_ids:
         db.query(models.S2500Remuneracao).filter(
@@ -3648,18 +3692,28 @@ def _sync_s2500_draft_to_tables(db: Session, draft_id: int, form_data: dict):
         db.query(models.S2500IdeEstab).filter(
             models.S2500IdeEstab.info_contr_id.in_(info_contr_ids)
         ).delete(synchronize_session=False)
-    db.query(models.S2500IdePeriodo).filter(models.S2500IdePeriodo.draft_id == draft_id).delete()
-    db.query(models.S2500InfoContr).filter(models.S2500InfoContr.draft_id == draft_id).delete()
-    db.query(models.S2500IdeTrab).filter(models.S2500IdeTrab.draft_id == draft_id).delete()
-    db.query(models.S2500InfoProcesso).filter(models.S2500InfoProcesso.draft_id == draft_id).delete()
-    db.query(models.S2500IdeEmpregador).filter(models.S2500IdeEmpregador.draft_id == draft_id).delete()
-    db.query(models.S2500IdeEvento).filter(models.S2500IdeEvento.draft_id == draft_id).delete()
+        # Normalização: limpar tabelas filhas de info_contr
+        db.query(models.S2500Observacao).filter(
+            models.S2500Observacao.info_contr_id.in_(info_contr_ids)
+        ).delete(synchronize_session=False)
+        db.query(models.S2500MudCategAtiv).filter(
+            models.S2500MudCategAtiv.info_contr_id.in_(info_contr_ids)
+        ).delete(synchronize_session=False)
+        db.query(models.S2500UnicContr).filter(
+            models.S2500UnicContr.info_contr_id.in_(info_contr_ids)
+        ).delete(synchronize_session=False)
+    db.query(models.S2500IdePeriodo).filter(models.S2500IdePeriodo.processo_id == processo_id).delete()
+    db.query(models.S2500InfoContr).filter(models.S2500InfoContr.processo_id == processo_id).delete()
+    db.query(models.S2500IdeTrab).filter(models.S2500IdeTrab.processo_id == processo_id).delete()
+    db.query(models.S2500InfoProcesso).filter(models.S2500InfoProcesso.processo_id == processo_id).delete()
+    db.query(models.S2500IdeEmpregador).filter(models.S2500IdeEmpregador.processo_id == processo_id).delete()
+    db.query(models.S2500IdeEvento).filter(models.S2500IdeEvento.processo_id == processo_id).delete()
     db.flush()
 
     # 2. ideEvento
     ide_evento = form_data.get("ideEvento", {})
     db_ide_evento = models.S2500IdeEvento(
-        draft_id=draft_id,
+        processo_id=processo_id,
         indRetif=ide_evento.get("indRetif"),
         nrRecibo=ide_evento.get("nrRecibo") or None,
         tpAmb=ide_evento.get("tpAmb"),
@@ -3672,7 +3726,7 @@ def _sync_s2500_draft_to_tables(db: Session, draft_id: int, form_data: dict):
     ide_empregador = form_data.get("ideEmpregador", {})
     ide_resp = ide_empregador.get("ideResp") or {}
     db_ide_empregador = models.S2500IdeEmpregador(
-        draft_id=draft_id,
+        processo_id=processo_id,
         tpInsc=ide_empregador.get("tpInsc"),
         nrInsc=ide_empregador.get("nrInsc"),
         ideResp_tpInsc=ide_resp.get("tpInsc") if ide_resp else None,
@@ -3688,7 +3742,7 @@ def _sync_s2500_draft_to_tables(db: Session, draft_id: int, form_data: dict):
     info_proc_jud = dados_compl.get("infoProcJud", {}) if dados_compl else {}
     info_ccp = dados_compl.get("infoCCP", {}) if dados_compl else {}
     db_info_processo = models.S2500InfoProcesso(
-        draft_id=draft_id,
+        processo_id=processo_id,
         origem=info_processo.get("origem"),
         nrProcTrab=info_processo.get("nrProcTrab"),
         obsProcTrab=info_processo.get("obsProcTrab") or None,
@@ -3705,7 +3759,7 @@ def _sync_s2500_draft_to_tables(db: Session, draft_id: int, form_data: dict):
     # 5. ideTrab
     ide_trab = form_data.get("ideTrab", {})
     db_ide_trab = models.S2500IdeTrab(
-        draft_id=draft_id,
+        processo_id=processo_id,
         cpfTrab=(ide_trab.get("cpfTrab") or "").replace(".", "").replace("-", ""),
         nmTrab=ide_trab.get("nmTrab"),
         dtNascto=ide_trab.get("dtNascto"),
@@ -3730,7 +3784,7 @@ def _sync_s2500_draft_to_tables(db: Session, draft_id: int, form_data: dict):
         import json as _json_contr
 
         db_contr = models.S2500InfoContr(
-            draft_id=draft_id,
+            processo_id=processo_id,
             ide_trab_id=db_ide_trab.id,
             tpContr=contr.get("tpContr"),
             indContr=contr.get("indContr"),
@@ -3768,13 +3822,35 @@ def _sync_s2500_draft_to_tables(db: Session, draft_id: int, form_data: dict):
             # infoTerm
             infoTerm_dtTerm=info_term.get("dtTerm") or None,
             infoTerm_mtvDesligTSV=info_term.get("mtvDesligTSV") or None,
-            # Arrays como JSON
-            observacoes=_json_contr.dumps(info_vinc.get("observacoes") or []) if info_vinc.get("observacoes") else None,
-            mudCategAtiv=_json_contr.dumps(contr.get("mudCategAtiv") or []) if contr.get("mudCategAtiv") else None,
-            unicContr=_json_contr.dumps(contr.get("unicContr") or []) if contr.get("unicContr") else None,
         )
         db.add(db_contr)
         db.flush()  # Gera db_contr.id
+
+        # 6a. Observações normalizadas (0-99)
+        for obs in (info_vinc.get("observacoes") or []):
+            obs_text = obs.get("observacao") if isinstance(obs, dict) else str(obs)
+            if obs_text:
+                db.add(models.S2500Observacao(info_contr_id=db_contr.id, observacao=obs_text))
+
+        # 6a. mudCategAtiv normalizadas (0-99)
+        for mud in (contr.get("mudCategAtiv") or []):
+            if isinstance(mud, dict) and mud.get("codCateg"):
+                db.add(models.S2500MudCategAtiv(
+                    info_contr_id=db_contr.id,
+                    codCateg=mud.get("codCateg"),
+                    natAtividade=mud.get("natAtividade") or None,
+                    dtMudCategAtiv=mud.get("dtMudCategAtiv") or "",
+                ))
+
+        # 6a. unicContr normalizadas (0-99)
+        for unic in (contr.get("unicContr") or []):
+            if isinstance(unic, dict) and unic.get("matUnic"):
+                db.add(models.S2500UnicContr(
+                    info_contr_id=db_contr.id,
+                    matUnic=unic.get("matUnic"),
+                    codCateg=unic.get("codCateg") or "",
+                    dtInicio=unic.get("dtInicio") or "",
+                ))
 
         # 6b. remuneracao (0-99) — dentro de infoCompl
         remun_list = info_compl.get("remuneracao", []) or []
@@ -3796,7 +3872,6 @@ def _sync_s2500_draft_to_tables(db: Session, draft_id: int, form_data: dict):
         ide_estab = contr.get("ideEstab", {}) or {}
         info_vlr = ide_estab.get("infoVlr", {}) or {}
         if ide_estab:
-            import json as _json_sync
             abono_data = info_vlr.get("abono", [])
             # BUG4 FIX: Se nrInsc do ideEstab vazio, usar nrInsc do ideEmpregador
             estab_nr_insc = (ide_estab.get("nrInsc") or "").replace(".", "").replace("/", "").replace("-", "")
@@ -3821,9 +3896,15 @@ def _sync_s2500_draft_to_tables(db: Session, draft_id: int, form_data: dict):
                 indReperc=info_vlr.get("indReperc"),
                 indenSD=info_vlr.get("indenSD"),
                 indenAbono=info_vlr.get("indenAbono"),
-                abono=_json_sync.dumps(abono_data) if abono_data else None,
             )
             db.add(db_estab)
+            db.flush()
+
+            # Abonos normalizados (0-99)
+            for ab in (abono_data or []):
+                ano = ab.get("anoBase") if isinstance(ab, dict) else str(ab)
+                if ano:
+                    db.add(models.S2500Abono(ide_estab_id=db_estab.id, anoBase=ano))
 
         # 8. idePeriodo (até 999 períodos)
         periodos = info_vlr.get("idePeriodo", []) or []
@@ -3835,7 +3916,7 @@ def _sync_s2500_draft_to_tables(db: Session, draft_id: int, form_data: dict):
             base_mud = per.get("baseMudCateg", {}) or {}
 
             db_periodo = models.S2500IdePeriodo(
-                draft_id=draft_id,
+                processo_id=processo_id,
                 info_contr_id=db_contr.id,
                 perRef=per.get("perRef"),
                 vrBcCpMensal=base_calc.get("vrBcCpMensal") or None,
@@ -3847,12 +3928,21 @@ def _sync_s2500_draft_to_tables(db: Session, draft_id: int, form_data: dict):
                 vrBcFGTSSefip=info_fgts.get("vrBcFGTSSefip") if info_fgts else None,
                 vrBcFGTSDecAnt=info_fgts.get("vrBcFGTSDecAnt") if info_fgts else None,
                 vrBcCPrev=base_mud.get("vrBcCPrev") if base_mud else None,
-                infoInterm=_json_contr.dumps(per.get("infoInterm") or []) if per.get("infoInterm") else None,
             )
             db.add(db_periodo)
+            db.flush()
+
+            # infoInterm normalizados (0-31)
+            for ii in (per.get("infoInterm") or []):
+                if isinstance(ii, dict) and ii.get("dia"):
+                    db.add(models.S2500InfoInterm(
+                        ide_periodo_id=db_periodo.id,
+                        dia=int(ii["dia"]),
+                        hrsTrab=ii.get("hrsTrab") or None,
+                    ))
 
     db.commit()
-    logging.info(f"S-2500 tabelas normalizadas sincronizadas para draft {draft_id}: "
+    logging.info(f"S-2500 tabelas normalizadas sincronizadas para processo {processo_id}: "
                  f"{len(periodos)} períodos")
 
 
@@ -3872,10 +3962,9 @@ def criar_s2500_processo(
     O frontend deve chamar isso ao abrir o wizard pela primeira vez.
     """
     try:
-        novo = models.S2500Draft(
+        novo = models.S2500Processo(
             company_id=str(data.get("company_id", "")),
             employee_id=str(data.get("employee_id", "")),
-            form_data="{}",  # Não usa mais JSON blob — dados vão nas tabelas normalizadas (SQLite NOT NULL constraint)
             status="rascunho",
             username=current_user.username,
             created_at=datetime.utcnow(),
@@ -3904,12 +3993,12 @@ def save_s2500_ide_evento(
     """
     try:
         # Validar que o processo existe
-        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == processo_id).first()
-        if not draft:
+        processo = db.query(models.S2500Processo).filter(models.S2500Processo.id == processo_id).first()
+        if not processo:
             raise HTTPException(status_code=404, detail="Processo não encontrado")
 
         existing = db.query(models.S2500IdeEvento).filter(
-            models.S2500IdeEvento.draft_id == processo_id
+            models.S2500IdeEvento.processo_id == processo_id
         ).first()
 
         if existing:
@@ -3920,7 +4009,7 @@ def save_s2500_ide_evento(
             existing.verProc = data.get("verProc")
         else:
             new_row = models.S2500IdeEvento(
-                draft_id=processo_id,
+                processo_id=processo_id,
                 indRetif=data.get("indRetif"),
                 nrRecibo=data.get("nrRecibo") or None,
                 tpAmb=data.get("tpAmb"),
@@ -3929,7 +4018,7 @@ def save_s2500_ide_evento(
             )
             db.add(new_row)
 
-        draft.updated_at = datetime.utcnow()
+        processo.updated_at = datetime.utcnow()
         db.commit()
         logging.info(f"[S2500-GRANULAR] ideEvento salvo para processo {processo_id}")
         return {"success": True, "processo_id": processo_id, "step": "ideEvento"}
@@ -3951,14 +4040,14 @@ def save_s2500_ide_empregador(
     Step 2 — Salva ideEmpregador direto na tabela normalizada.
     """
     try:
-        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == processo_id).first()
-        if not draft:
+        processo = db.query(models.S2500Processo).filter(models.S2500Processo.id == processo_id).first()
+        if not processo:
             raise HTTPException(status_code=404, detail="Processo não encontrado")
 
         ide_resp = data.get("ideResp") or {}
 
         existing = db.query(models.S2500IdeEmpregador).filter(
-            models.S2500IdeEmpregador.draft_id == processo_id
+            models.S2500IdeEmpregador.processo_id == processo_id
         ).first()
 
         if existing:
@@ -3970,7 +4059,7 @@ def save_s2500_ide_empregador(
             existing.ideResp_matRespDir = ide_resp.get("matRespDir") if ide_resp else None
         else:
             new_row = models.S2500IdeEmpregador(
-                draft_id=processo_id,
+                processo_id=processo_id,
                 tpInsc=data.get("tpInsc"),
                 nrInsc=data.get("nrInsc"),
                 ideResp_tpInsc=ide_resp.get("tpInsc") if ide_resp else None,
@@ -3983,8 +4072,8 @@ def save_s2500_ide_empregador(
         # Atualizar campo indexado na tabela mestre
         nr_insc = (data.get("nrInsc") or "").replace(".", "").replace("/", "").replace("-", "")
         if nr_insc:
-            draft.nr_insc = nr_insc
-        draft.updated_at = datetime.utcnow()
+            processo.nr_insc = nr_insc
+        processo.updated_at = datetime.utcnow()
         db.commit()
         logging.info(f"[S2500-GRANULAR] ideEmpregador salvo para processo {processo_id}")
         return {"success": True, "processo_id": processo_id, "step": "ideEmpregador"}
@@ -4006,8 +4095,8 @@ def save_s2500_info_processo(
     Step 3 — Salva infoProcesso + dadosCompl direto na tabela normalizada.
     """
     try:
-        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == processo_id).first()
-        if not draft:
+        processo = db.query(models.S2500Processo).filter(models.S2500Processo.id == processo_id).first()
+        if not processo:
             raise HTTPException(status_code=404, detail="Processo não encontrado")
 
         dados_compl = data.get("dadosCompl", {}) or {}
@@ -4015,7 +4104,7 @@ def save_s2500_info_processo(
         info_ccp = dados_compl.get("infoCCP", {}) or {}
 
         existing = db.query(models.S2500InfoProcesso).filter(
-            models.S2500InfoProcesso.draft_id == processo_id
+            models.S2500InfoProcesso.processo_id == processo_id
         ).first()
 
         fields = {
@@ -4035,13 +4124,13 @@ def save_s2500_info_processo(
             for key, value in fields.items():
                 setattr(existing, key, value)
         else:
-            new_row = models.S2500InfoProcesso(draft_id=processo_id, **fields)
+            new_row = models.S2500InfoProcesso(processo_id=processo_id, **fields)
             db.add(new_row)
 
         # Atualizar campo indexado na tabela mestre
         if data.get("nrProcTrab"):
-            draft.nr_proc_trab = data.get("nrProcTrab")
-        draft.updated_at = datetime.utcnow()
+            processo.nr_proc_trab = data.get("nrProcTrab")
+        processo.updated_at = datetime.utcnow()
         db.commit()
         logging.info(f"[S2500-GRANULAR] infoProcesso salvo para processo {processo_id}")
         return {"success": True, "processo_id": processo_id, "step": "infoProcesso"}
@@ -4064,14 +4153,14 @@ def save_s2500_ide_trab(
     Também atualiza o cache s2500_worker_cache para compartilhar com S-2501.
     """
     try:
-        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == processo_id).first()
-        if not draft:
+        processo = db.query(models.S2500Processo).filter(models.S2500Processo.id == processo_id).first()
+        if not processo:
             raise HTTPException(status_code=404, detail="Processo não encontrado")
 
         cpf_clean = (data.get("cpfTrab") or "").replace(".", "").replace("-", "")
 
         existing = db.query(models.S2500IdeTrab).filter(
-            models.S2500IdeTrab.draft_id == processo_id
+            models.S2500IdeTrab.processo_id == processo_id
         ).first()
 
         if existing:
@@ -4080,7 +4169,7 @@ def save_s2500_ide_trab(
             existing.dtNascto = data.get("dtNascto")
         else:
             new_row = models.S2500IdeTrab(
-                draft_id=processo_id,
+                processo_id=processo_id,
                 cpfTrab=cpf_clean,
                 nmTrab=data.get("nmTrab"),
                 dtNascto=data.get("dtNascto"),
@@ -4089,34 +4178,34 @@ def save_s2500_ide_trab(
 
         # Atualizar campos indexados na tabela mestre
         if cpf_clean:
-            draft.cpf_trab = cpf_clean
+            processo.cpf_trab = cpf_clean
         if data.get("nmTrab"):
-            draft.nm_trab = data.get("nmTrab")
-        draft.updated_at = datetime.utcnow()
+            processo.nm_trab = data.get("nmTrab")
+        processo.updated_at = datetime.utcnow()
         db.commit()
 
         # Atualizar cache worker S-2500 → S-2501
-        if cpf_clean and draft.company_id:
+        if cpf_clean and processo.company_id:
             try:
                 cache_entry = db.query(models.S2500WorkerCache).filter(
                     models.S2500WorkerCache.cpf == cpf_clean,
-                    models.S2500WorkerCache.company_id == str(draft.company_id)
+                    models.S2500WorkerCache.company_id == str(processo.company_id)
                 ).first()
                 if cache_entry:
                     cache_entry.nm_trab = data.get("nmTrab", "")
                     cache_entry.dt_nascto = data.get("dtNascto", "")
                     cache_entry.source = "S-2500"
-                    cache_entry.draft_id = str(processo_id)
+                    cache_entry.processo_id = str(processo_id)
                     cache_entry.cached_at = datetime.utcnow()
                     cache_entry.cached_by = current_user.username
                 else:
                     cache_entry = models.S2500WorkerCache(
                         cpf=cpf_clean,
-                        company_id=str(draft.company_id),
+                        company_id=str(processo.company_id),
                         nm_trab=data.get("nmTrab", ""),
                         dt_nascto=data.get("dtNascto", ""),
                         source="S-2500",
-                        draft_id=str(processo_id),
+                        processo_id=str(processo_id),
                         cached_at=datetime.utcnow(),
                         expires_at=datetime.utcnow() + timedelta(days=90),
                         cached_by=current_user.username
@@ -4150,20 +4239,20 @@ def save_s2500_info_contr(
     try:
         import json as _json_contr
 
-        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == processo_id).first()
-        if not draft:
+        processo = db.query(models.S2500Processo).filter(models.S2500Processo.id == processo_id).first()
+        if not processo:
             raise HTTPException(status_code=404, detail="Processo não encontrado")
 
         # Buscar ideTrab (necessário para FK)
         ide_trab = db.query(models.S2500IdeTrab).filter(
-            models.S2500IdeTrab.draft_id == processo_id
+            models.S2500IdeTrab.processo_id == processo_id
         ).first()
         if not ide_trab:
             raise HTTPException(status_code=400, detail="Salve o trabalhador (Step 4) antes do contrato")
 
         # Limpar contrato antigo e subtabelas (ideEstab, remuneração vinculados via info_contr_id)
         old_contrs = db.query(models.S2500InfoContr).filter(
-            models.S2500InfoContr.draft_id == processo_id
+            models.S2500InfoContr.processo_id == processo_id
         ).all()
         old_contr_ids = [c.id for c in old_contrs]
         if old_contr_ids:
@@ -4175,7 +4264,7 @@ def save_s2500_info_contr(
             ).delete(synchronize_session=False)
             # Períodos NÃO são deletados aqui — step 6 gerencia os periodos
         db.query(models.S2500InfoContr).filter(
-            models.S2500InfoContr.draft_id == processo_id
+            models.S2500InfoContr.processo_id == processo_id
         ).delete(synchronize_session=False)
         db.flush()
 
@@ -4193,7 +4282,7 @@ def save_s2500_info_contr(
             info_term = info_compl.get("infoTerm") or {}
 
             db_contr = models.S2500InfoContr(
-                draft_id=processo_id,
+                processo_id=processo_id,
                 ide_trab_id=ide_trab.id,
                 tpContr=contr.get("tpContr"),
                 indContr=contr.get("indContr"),
@@ -4256,7 +4345,7 @@ def save_s2500_info_contr(
             if ide_estab:
                 # BUG4 FIX: Se nrInsc do ideEstab vazio, usar nrInsc do ideEmpregador
                 ide_emp_row = db.query(models.S2500IdeEmpregador).filter(
-                    models.S2500IdeEmpregador.draft_id == processo_id
+                    models.S2500IdeEmpregador.processo_id == processo_id
                 ).first()
                 estab_nr_insc = (ide_estab.get("nrInsc") or "").replace(".", "").replace("/", "").replace("-", "")
                 if not estab_nr_insc and ide_emp_row:
@@ -4283,12 +4372,12 @@ def save_s2500_info_contr(
                 db.add(db_estab)
 
         # Atualizar cache worker com dados do contrato
-        if draft.cpf_trab and draft.company_id and contratos_list:
+        if processo.cpf_trab and processo.company_id and contratos_list:
             try:
                 contr0 = contratos_list[0] or {}
                 cache_entry = db.query(models.S2500WorkerCache).filter(
-                    models.S2500WorkerCache.cpf == draft.cpf_trab,
-                    models.S2500WorkerCache.company_id == str(draft.company_id)
+                    models.S2500WorkerCache.cpf == processo.cpf_trab,
+                    models.S2500WorkerCache.company_id == str(processo.company_id)
                 ).first()
                 if cache_entry:
                     cache_entry.cod_categ = contr0.get("codCateg", "")
@@ -4302,7 +4391,7 @@ def save_s2500_info_contr(
             except Exception as cache_err:
                 logging.warning(f"Erro ao atualizar worker cache (infoContr): {cache_err}")
 
-        draft.updated_at = datetime.utcnow()
+        processo.updated_at = datetime.utcnow()
         db.commit()
         logging.info(f"[S2500-GRANULAR] infoContr salvo para processo {processo_id} ({len(contratos_list)} contratos)")
         return {"success": True, "processo_id": processo_id, "step": "infoContr", "contratos": len(contratos_list)}
@@ -4326,20 +4415,20 @@ def save_s2500_periodos(
     Delete + insert (períodos são sempre substituídos integralmente).
     """
     try:
-        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == processo_id).first()
-        if not draft:
+        processo = db.query(models.S2500Processo).filter(models.S2500Processo.id == processo_id).first()
+        if not processo:
             raise HTTPException(status_code=404, detail="Processo não encontrado")
 
         # Buscar contrato (necessário para FK info_contr_id)
         contr = db.query(models.S2500InfoContr).filter(
-            models.S2500InfoContr.draft_id == processo_id
+            models.S2500InfoContr.processo_id == processo_id
         ).first()
         if not contr:
             raise HTTPException(status_code=400, detail="Salve o contrato (Step 5) antes dos períodos")
 
         # Limpar períodos existentes
         db.query(models.S2500IdePeriodo).filter(
-            models.S2500IdePeriodo.draft_id == processo_id
+            models.S2500IdePeriodo.processo_id == processo_id
         ).delete()
         db.flush()
 
@@ -4356,7 +4445,7 @@ def save_s2500_periodos(
             import json as _json_per
 
             db_periodo = models.S2500IdePeriodo(
-                draft_id=processo_id,
+                processo_id=processo_id,
                 info_contr_id=contr.id,
                 perRef=per.get("perRef"),
                 vrBcCpMensal=base_calc.get("vrBcCpMensal") or None,
@@ -4372,8 +4461,8 @@ def save_s2500_periodos(
             )
             db.add(db_periodo)
 
-        draft.periodos = len(periodos)
-        draft.updated_at = datetime.utcnow()
+        processo.periodos = len(periodos)
+        processo.updated_at = datetime.utcnow()
         db.commit()
         logging.info(f"[S2500-GRANULAR] {len(periodos)} períodos salvos para processo {processo_id}")
         return {"success": True, "processo_id": processo_id, "step": "periodos", "count": len(periodos)}
@@ -4395,12 +4484,12 @@ def get_s2500_processo(
     Substitui o GET /api/s2500/draft/{draft_id} para o novo fluxo.
     """
     try:
-        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == processo_id).first()
-        if not draft:
+        processo = db.query(models.S2500Processo).filter(models.S2500Processo.id == processo_id).first()
+        if not processo:
             raise HTTPException(status_code=404, detail="Processo não encontrado")
 
-        result = _draft_to_dict(draft)
-        result["formData"] = _reconstruct_form_data_from_tables(db, draft.id)
+        result = _processo_to_dict(processo)
+        result["formData"] = _reconstruct_form_data_from_tables(db, processo.id)
         return result
     except HTTPException:
         raise
@@ -4422,14 +4511,14 @@ def save_s2500_all_steps(
     Recebe o mesmo formData que o endpoint legado, mas grava direto nas tabelas.
     """
     try:
-        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == processo_id).first()
-        if not draft:
+        processo = db.query(models.S2500Processo).filter(models.S2500Processo.id == processo_id).first()
+        if not processo:
             raise HTTPException(status_code=404, detail="Processo não encontrado")
 
         form_data = data.get("formData", data)
 
         # Usar a função de sync existente (que já grava nas tabelas normalizadas)
-        _sync_s2500_draft_to_tables(db, processo_id, form_data)
+        _sync_s2500_processo_to_tables(db, processo_id, form_data)
 
         # Atualizar campos indexados na tabela mestre
         ide_trab = form_data.get("ideTrab", {})
@@ -4438,19 +4527,19 @@ def save_s2500_all_steps(
         nr_insc = form_data.get("ideEmpregador", {}).get("nrInsc", "")
 
         if cpf_trab:
-            draft.cpf_trab = cpf_trab
+            processo.cpf_trab = cpf_trab
         if ide_trab.get("nmTrab"):
-            draft.nm_trab = ide_trab.get("nmTrab")
+            processo.nm_trab = ide_trab.get("nmTrab")
         if nr_proc_trab:
-            draft.nr_proc_trab = nr_proc_trab
+            processo.nr_proc_trab = nr_proc_trab
         if nr_insc:
-            draft.nr_insc = nr_insc.replace(".", "").replace("/", "").replace("-", "")
+            processo.nr_insc = nr_insc.replace(".", "").replace("/", "").replace("-", "")
 
         # Determinar status
         has_xml = bool(form_data.get("xmlGerado"))
-        draft.status = "generated" if has_xml else data.get("status", "rascunho")
-        draft.periodos = len(form_data.get("infoBaseTrib", {}).get("periodos", form_data.get("infoContr", {}).get("ideEstab", {}).get("infoVlr", {}).get("idePeriodo", [])))
-        draft.updated_at = datetime.utcnow()
+        processo.status = "generated" if has_xml else data.get("status", "rascunho")
+        processo.periodos = len(form_data.get("infoBaseTrib", {}).get("periodos", form_data.get("infoContr", {}).get("ideEstab", {}).get("infoVlr", {}).get("idePeriodo", [])))
+        processo.updated_at = datetime.utcnow()
 
         # NÃO gravar form_data JSON (esse é o ponto — sem blob)
         db.commit()
@@ -4474,26 +4563,26 @@ def get_s2500_draft(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Busca um rascunho específico de S-2500
+    Busca um processo específico de S-2500.
+    Mantém rota /draft/{draft_id} para compatibilidade com frontend.
     """
     try:
         try:
-            draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == int(draft_id)).first()
+            processo = db.query(models.S2500Processo).filter(models.S2500Processo.id == int(draft_id)).first()
         except ValueError:
-            raise HTTPException(status_code=400, detail="ID de rascunho inválido")
+            raise HTTPException(status_code=400, detail="ID de processo inválido")
         
-        if not draft:
-            raise HTTPException(status_code=404, detail="Rascunho não encontrado")
+        if not processo:
+            raise HTTPException(status_code=404, detail="Processo não encontrado")
         
-        result = _draft_to_dict(draft)
-        # PHASE 2: Reconstruir formData das tabelas normalizadas (não mais do JSON blob)
-        result["formData"] = _reconstruct_form_data_from_tables(db, draft.id)
+        result = _processo_to_dict(processo)
+        result["formData"] = _reconstruct_form_data_from_tables(db, processo.id)
         return result
     except HTTPException:
         raise
     except Exception as e:
-        logging.error(f"Erro ao buscar rascunho: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Erro ao buscar rascunho: {str(e)}")
+        logging.error(f"Erro ao buscar processo: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao buscar processo: {str(e)}")
 
 
 @app.get("/api/s2500/draft/by-cpf/{cpf}")
@@ -4504,8 +4593,8 @@ def get_s2500_draft_by_cpf(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Busca o rascunho mais recente de S-2500 pelo CPF do trabalhador
-    company_id é opcional — se omitido, busca em todas as empresas
+    Busca o processo mais recente de S-2500 pelo CPF do trabalhador.
+    company_id é opcional — se omitido, busca em todas as empresas.
     """
     try:
         cpf_clean = cpf.replace(".", "").replace("-", "").replace("/", "")
@@ -4513,28 +4602,27 @@ def get_s2500_draft_by_cpf(
         if len(cpf_clean) != 11:
             raise HTTPException(status_code=400, detail="CPF inválido (deve ter 11 dígitos)")
         
-        query = db.query(models.S2500Draft).filter(
-            models.S2500Draft.cpf_trab == cpf_clean
+        query = db.query(models.S2500Processo).filter(
+            models.S2500Processo.cpf_trab == cpf_clean
         )
         if company_id:
-            query = query.filter(models.S2500Draft.company_id == str(company_id))
-        draft = query.order_by(models.S2500Draft.updated_at.desc()).first()
+            query = query.filter(models.S2500Processo.company_id == str(company_id))
+        processo = query.order_by(models.S2500Processo.updated_at.desc()).first()
         
-        if not draft:
+        if not processo:
             return {"found": False, "draft": None}
         
-        logging.info(f"Draft encontrado para CPF {cpf_clean}: {draft.id}")
+        logging.info(f"Processo encontrado para CPF {cpf_clean}: {processo.id}")
         
-        result = _draft_to_dict(draft)
-        # PHASE 2: Reconstruir formData das tabelas normalizadas
-        result["formData"] = _reconstruct_form_data_from_tables(db, draft.id)
+        result = _processo_to_dict(processo)
+        result["formData"] = _reconstruct_form_data_from_tables(db, processo.id)
         return {"found": True, "draft": result}
         
     except HTTPException:
         raise
     except Exception as e:
-        logging.error(f"Erro ao buscar draft por CPF: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Erro ao buscar draft: {str(e)}")
+        logging.error(f"Erro ao buscar processo por CPF: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao buscar processo: {str(e)}")
 
 
 # ==================== API IBGE - MUNICÍPIOS ====================
@@ -4649,34 +4737,40 @@ def delete_s2500_draft(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Remove um rascunho de S-2500 e todas as tabelas normalizadas associadas
+    Remove um processo S-2500 e todas as tabelas normalizadas associadas
     """
     try:
         did = int(draft_id)
-        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == did).first()
+        processo = db.query(models.S2500Processo).filter(models.S2500Processo.id == did).first()
         
-        if not draft:
-            raise HTTPException(status_code=404, detail="Rascunho não encontrado")
+        if not processo:
+            raise HTTPException(status_code=404, detail="Processo não encontrado")
         
+        # Limpar repos_web_service
+        db.query(models.S2500ReposWebService).filter(models.S2500ReposWebService.processo_id == did).delete()
         # Limpar tabelas normalizadas S-2500 (ordem: filhas primeiro)
-        db.query(models.S2500IdePeriodo).filter(models.S2500IdePeriodo.draft_id == did).delete()
-        # IdeEstab vinculada via info_contr_id - buscar IDs primeiro
-        contr_ids = [c.id for c in db.query(models.S2500InfoContr.id).filter(models.S2500InfoContr.draft_id == did).all()]
+        db.query(models.S2500IdePeriodo).filter(models.S2500IdePeriodo.processo_id == did).delete()
+        # Tabelas normalizadas novas
+        contr_ids = [c.id for c in db.query(models.S2500InfoContr.id).filter(models.S2500InfoContr.processo_id == did).all()]
         if contr_ids:
             db.query(models.S2500IdeEstab).filter(models.S2500IdeEstab.info_contr_id.in_(contr_ids)).delete(synchronize_session=False)
-        db.query(models.S2500InfoContr).filter(models.S2500InfoContr.draft_id == did).delete()
-        db.query(models.S2500IdeTrab).filter(models.S2500IdeTrab.draft_id == did).delete()
-        db.query(models.S2500InfoProcesso).filter(models.S2500InfoProcesso.draft_id == did).delete()
-        db.query(models.S2500IdeEmpregador).filter(models.S2500IdeEmpregador.draft_id == did).delete()
-        db.query(models.S2500IdeEvento).filter(models.S2500IdeEvento.draft_id == did).delete()
+            db.query(models.S2500Remuneracao).filter(models.S2500Remuneracao.info_contr_id.in_(contr_ids)).delete(synchronize_session=False)
+        db.query(models.S2500Observacao).filter(models.S2500Observacao.info_contr_id.in_(contr_ids)).delete(synchronize_session=False) if contr_ids else None
+        db.query(models.S2500MudCategAtiv).filter(models.S2500MudCategAtiv.info_contr_id.in_(contr_ids)).delete(synchronize_session=False) if contr_ids else None
+        db.query(models.S2500UnicContr).filter(models.S2500UnicContr.info_contr_id.in_(contr_ids)).delete(synchronize_session=False) if contr_ids else None
+        db.query(models.S2500InfoContr).filter(models.S2500InfoContr.processo_id == did).delete()
+        db.query(models.S2500IdeTrab).filter(models.S2500IdeTrab.processo_id == did).delete()
+        db.query(models.S2500InfoProcesso).filter(models.S2500InfoProcesso.processo_id == did).delete()
+        db.query(models.S2500IdeEmpregador).filter(models.S2500IdeEmpregador.processo_id == did).delete()
+        db.query(models.S2500IdeEvento).filter(models.S2500IdeEvento.processo_id == did).delete()
         # Limpar cache worker
-        db.query(models.S2500WorkerCache).filter(models.S2500WorkerCache.draft_id == str(did)).delete()
+        db.query(models.S2500WorkerCache).filter(models.S2500WorkerCache.processo_id == str(did)).delete()
         
-        db.delete(draft)
+        db.delete(processo)
         db.commit()
-        logging.info(f"Draft S-2500 {did} e tabelas normalizadas removidos por {current_user.username}")
+        logging.info(f"Processo S-2500 {did} e tabelas normalizadas removidos por {current_user.username}")
         
-        return {"success": True, "message": "Rascunho e dados normalizados removidos com sucesso"}
+        return {"success": True, "message": "Processo e dados normalizados removidos com sucesso"}
     except HTTPException:
         raise
     except Exception as e:
@@ -4691,30 +4785,48 @@ def reset_s2500_status(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Reseta o status de um rascunho S-2500 para permitir nova assinatura/envio
+    Reseta o status de um processo S-2500 para permitir nova assinatura/envio.
+    Limpa dados de envio no S2500ReposWebService.
     """
     try:
-        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == int(draft_id)).first()
+        processo = db.query(models.S2500Processo).filter(models.S2500Processo.id == int(draft_id)).first()
         
-        if not draft:
-            raise HTTPException(status_code=404, detail="Rascunho não encontrado")
+        if not processo:
+            raise HTTPException(status_code=404, detail="Processo não encontrado")
         
-        draft.status = "draft"
-        draft.xml_path = None
-        draft.xml_raw_path = None
-        draft.signed_at = None
-        draft.signed_by = None
-        draft.certificado_usado = None
-        draft.sent_at = None
-        draft.sent_by = None
-        draft.esocial_response = None
-        draft.esocial_protocol = None
-        draft.error_message = None
-        draft.error_at = None
-        draft.updated_at = datetime.utcnow()
+        processo.status = "rascunho"
+        processo.updated_at = datetime.utcnow()
+        
+        # Limpar dados de envio no ReposWebService
+        repos = db.query(models.S2500ReposWebService).filter(
+            models.S2500ReposWebService.processo_id == int(draft_id)
+        ).first()
+        if repos:
+            repos.xml_path = None
+            repos.xml_raw_path = None
+            repos.xml_gerado = None
+            repos.xml_assinado = None
+            repos.signed_at = None
+            repos.signed_by = None
+            repos.certificado_usado = None
+            repos.sent_at = None
+            repos.sent_by = None
+            repos.esocial_response = None
+            repos.esocial_protocol = None
+            repos.error_message = None
+            repos.error_at = None
+            repos.send_error = None
+            repos.ocorrencias = None
+            repos.consulta_status = None
+            repos.consulta_codigo = None
+            repos.consulta_descricao = None
+            repos.consulta_at = None
+            repos.consulta_erro = None
+            repos.updated_at = datetime.utcnow()
+        
         db.commit()
         
-        logging.info(f"Status resetado: draft_id={draft_id}, user={current_user.username}")
+        logging.info(f"Status resetado: processo_id={draft_id}, user={current_user.username}")
         
         return {
             "success": True,
@@ -4744,17 +4856,26 @@ def generate_s2500_xml(
     """
     try:
         from datetime import datetime
-        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == int(draft_id)).first()
+        processo = db.query(models.S2500Processo).filter(models.S2500Processo.id == int(draft_id)).first()
         
-        if not draft:
-            raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
+        if not processo:
+            raise HTTPException(status_code=404, detail="Processo S-2500 não encontrado")
+        
+        # Buscar ou criar registro de envio
+        repos = db.query(models.S2500ReposWebService).filter(
+            models.S2500ReposWebService.processo_id == int(draft_id)
+        ).first()
+        if not repos:
+            repos = models.S2500ReposWebService(processo_id=int(draft_id))
+            db.add(repos)
+            db.flush()
         
         # =============================================================
         # BLOQUEIO: Se já existe XML válido e nenhum dado mudou → não regenerar
         # =============================================================
-        if draft.xml_gerado and draft.xml_gerado.strip():
+        if repos.xml_gerado and repos.xml_gerado.strip():
             from esocial.comparador_dados import comparar_dados_s2500
-            comparacao_s2500 = comparar_dados_s2500(int(draft_id), db, draft.xml_gerado)
+            comparacao_s2500 = comparar_dados_s2500(int(draft_id), db, repos.xml_gerado)
             if not comparacao_s2500.get('tem_alteracoes', True):
                 logging.info(
                     f"S2500 BLOQUEIO: XML idêntico, sem alterações (draft_id={draft_id}, hash={comparacao_s2500.get('detalhes',{}).get('hash_atual','?')})"
@@ -4783,7 +4904,7 @@ def generate_s2500_xml(
             ide_resp = request.get("ideResp")
             if ide_resp and isinstance(ide_resp, dict):
                 ide_emp_db = db.query(models.S2500IdeEmpregador).filter(
-                    models.S2500IdeEmpregador.draft_id == int(draft_id)
+                    models.S2500IdeEmpregador.processo_id == int(draft_id)
                 ).first()
                 if ide_emp_db:
                     ide_emp_db.ideResp_tpInsc = ide_resp.get("tpInsc")
@@ -4795,7 +4916,7 @@ def generate_s2500_xml(
         # VALIDAÇÃO: campos obrigatórios do XSD antes de gerar XML
         # =============================================================
         info_proc_val = db.query(models.S2500InfoProcesso).filter(
-            models.S2500InfoProcesso.draft_id == int(draft_id)
+            models.S2500InfoProcesso.processo_id == int(draft_id)
         ).first()
         
         campos_faltantes = []
@@ -4828,7 +4949,7 @@ def generate_s2500_xml(
         # c) tpContr [6]: compIni >= mês/ano da dtInicio (TSVE)
         # =============================================================
         contratos_val = db.query(models.S2500InfoContr).filter(
-            models.S2500InfoContr.draft_id == int(draft_id)
+            models.S2500InfoContr.processo_id == int(draft_id)
         ).all()
         
         avisos_comp_ini = []
@@ -4890,11 +5011,12 @@ def generate_s2500_xml(
                                     f"{dt_ref_label}. O eSocial exige que compIni seja igual ou posterior (erro 1762)."
                                 )
                         elif tp_contr in ["2", "4", "5"]:
-                            # compIni deve ser IGUAL ao mês/ano da admissão
+                            # compIni deve ser IGUAL ao mês/ano da admissão do S-2200 (RET)
+                            # Como dtAdmOrig(S-2500) pode diferir de dtAdm(S-2200), apenas logamos aviso
                             if comp_ano != ref_ano or comp_mes != ref_mes:
-                                avisos_comp_ini.append(
-                                    f"Contrato tpContr={tp_contr}: compIni ({comp_ini_str}) deve ser igual ao mês/ano da "
-                                    f"{dt_ref_label} (erro 1762)."
+                                logging.warning(
+                                    f"Contrato tpContr={tp_contr}: compIni ({comp_ini_str}) difere do mês/ano da "
+                                    f"{dt_ref_label}. O eSocial valida contra dtAdm do S-2200 no RET (regra 1763)."
                                 )
                         elif tp_contr == "6":
                             # compIni deve ser >= mês/ano da dtInicio
@@ -4926,49 +5048,50 @@ def generate_s2500_xml(
         # Mesma lógica do S-2501 (main.py endpoint gerar_xml)
         # =============================================================
         ide_evento_db = db.query(models.S2500IdeEvento).filter(
-            models.S2500IdeEvento.draft_id == int(draft_id)
+            models.S2500IdeEvento.processo_id == int(draft_id)
         ).first()
         
-        if draft.status in ("processed", "sent") and draft.nr_recibo:
+        if processo.status in ("processed", "sent") and repos.nrorecibo:
             # Já teve envio com sucesso - forçar retificação
-            nr_recibo_anterior = draft.nr_recibo
+            nr_recibo_anterior = repos.nrorecibo
             if ide_evento_db:
                 old_ind = ide_evento_db.indRetif
                 ide_evento_db.indRetif = "2"
                 ide_evento_db.nrRecibo = nr_recibo_anterior
                 db.flush()
                 logging.info(
-                    f"S2500 AUTO-RETIFICAÇÃO: indRetif {old_ind}→2, nrRecibo={nr_recibo_anterior[:10]}... (draft_id={draft_id})"
+                    f"S2500 AUTO-RETIFICAÇÃO: indRetif {old_ind}→2, nrRecibo={nr_recibo_anterior[:10]}... (processo_id={draft_id})"
                 )
-        elif draft.nr_rec_arq_base:
+        elif repos.nr_rec_arq_base:
             # Fallback: usar nr_rec_arq_base se disponível
-            nr_recibo_anterior = draft.nr_rec_arq_base
+            nr_recibo_anterior = repos.nr_rec_arq_base
             if ide_evento_db:
                 old_ind = ide_evento_db.indRetif
                 ide_evento_db.indRetif = "2"
                 ide_evento_db.nrRecibo = nr_recibo_anterior
                 db.flush()
                 logging.info(
-                    f"S2500 AUTO-RETIFICAÇÃO (via nr_rec_arq_base): indRetif {old_ind}→2, nrRecibo={nr_recibo_anterior[:10]}... (draft_id={draft_id})"
+                    f"S2500 AUTO-RETIFICAÇÃO (via nr_rec_arq_base): indRetif {old_ind}→2, nrRecibo={nr_recibo_anterior[:10]}... (processo_id={draft_id})"
                 )
         
-        logging.info(f"Gerando XML S-2500 a partir das tabelas normalizadas (draft_id={draft_id})...")
+        logging.info(f"Gerando XML S-2500 a partir das tabelas normalizadas (processo_id={draft_id})...")
         
         from esocial.xml_generator import generate_s2500_xml_from_tables
         
         try:
             xml_gerado, dados_dict = generate_s2500_xml_from_tables(
-                draft_id=int(draft_id),
+                processo_id=int(draft_id),
                 db=db,
                 ide_transmissor=ide_transmissor
             )
             
-            # Salvar XML na coluna dedicada (não mais no form_data JSON)
-            draft.xml_gerado = xml_gerado
-            draft.status = "generated"
-            draft.updated_at = datetime.utcnow()
+            # Salvar XML no repos_web_service
+            repos.xml_gerado = xml_gerado
+            repos.updated_at = datetime.utcnow()
+            processo.status = "generated"
+            processo.updated_at = datetime.utcnow()
             db.commit()
-            db.refresh(draft)
+            db.refresh(processo)
         except Exception as e:
             logging.error(f"Erro ao gerar XML S-2500: {e}", exc_info=True)
             raise HTTPException(
@@ -4978,10 +5101,10 @@ def generate_s2500_xml(
         
         # Extrair informações para resposta (das tabelas)
         ide_trab_db = db.query(models.S2500IdeTrab).filter(
-            models.S2500IdeTrab.draft_id == int(draft_id)
+            models.S2500IdeTrab.processo_id == int(draft_id)
         ).first()
         info_proc_db = db.query(models.S2500InfoProcesso).filter(
-            models.S2500InfoProcesso.draft_id == int(draft_id)
+            models.S2500InfoProcesso.processo_id == int(draft_id)
         ).first()
         
         cpf_trab = (ide_trab_db.cpfTrab if ide_trab_db else "") or ""
@@ -4991,7 +5114,7 @@ def generate_s2500_xml(
         
         evento_id = dados_dict.get("evento_id", "N/A")
         
-        logging.info(f"S2500 XML gerado via tabelas: draft_id={draft_id}, cpf={cpf_trab}, user={current_user.username}")
+        logging.info(f"S2500 XML gerado via tabelas: processo_id={draft_id}, cpf={cpf_trab}, user={current_user.username}")
         
         return {
             "success": True,
@@ -5000,7 +5123,7 @@ def generate_s2500_xml(
             "nr_proc_trab": nr_proc_trab,
             "xml_generated": True,
             "draft_id": draft_id,
-            "status": draft.status
+            "status": processo.status
         }
         
     except HTTPException:
@@ -5017,20 +5140,27 @@ def sign_s2500_xml(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Assina digitalmente o XML de um rascunho S-2500
+    Assina digitalmente o XML de um processo S-2500
     """
     try:
         from esocial.xml_signer import XMLSignatureManager
         from datetime import datetime
         import os
         
-        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == int(draft_id)).first()
+        processo = db.query(models.S2500Processo).filter(models.S2500Processo.id == int(draft_id)).first()
         
-        if not draft:
-            raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
+        if not processo:
+            raise HTTPException(status_code=404, detail="Processo S-2500 não encontrado")
         
-        # Extrair XML da coluna dedicada (não mais do form_data JSON)
-        xml_gerado = draft.xml_gerado
+        # Buscar repos_web_service
+        repos = db.query(models.S2500ReposWebService).filter(
+            models.S2500ReposWebService.processo_id == int(draft_id)
+        ).first()
+        if not repos:
+            raise HTTPException(status_code=400, detail="XML não foi gerado. Gere o XML primeiro.")
+        
+        # Extrair XML do repos
+        xml_gerado = repos.xml_gerado
         
         if not xml_gerado:
             raise HTTPException(
@@ -5071,17 +5201,17 @@ def sign_s2500_xml(
                 detail="XML contém múltiplos documentos concatenados. Regenere o XML no Step 8."
             )
         
-        # Verificar status do draft
-        current_status = draft.status
+        # Verificar status do processo
+        current_status = processo.status
         
         if current_status == "signed":
-            logging.warning(f"Re-assinando XML já assinado: draft_id={draft_id}")
+            logging.warning(f"Re-assinando XML já assinado: processo_id={draft_id}")
         elif current_status == "error":
-            logging.info(f"Tentando assinar novamente após erro: draft_id={draft_id}")
+            logging.info(f"Tentando assinar novamente após erro: processo_id={draft_id}")
         elif current_status == "rejected":
-            logging.info(f"Re-assinando XML após rejeição: draft_id={draft_id}")
+            logging.info(f"Re-assinando XML após rejeição: processo_id={draft_id}")
         elif current_status in ["sent", "success"]:
-            logging.warning(f"Re-assinando XML já enviado com sucesso: draft_id={draft_id}")
+            logging.warning(f"Re-assinando XML já enviado com sucesso: processo_id={draft_id}")
         
         # Buscar certificado ativo
         certificado = db.query(models.Certificado).filter(
@@ -5111,15 +5241,15 @@ def sign_s2500_xml(
         
         # Gerar nome do arquivo usando dados das tabelas normalizadas
         ide_trab_sign = db.query(models.S2500IdeTrab).filter(
-            models.S2500IdeTrab.draft_id == int(draft_id)
+            models.S2500IdeTrab.processo_id == int(draft_id)
         ).first()
         info_proc_sign = db.query(models.S2500InfoProcesso).filter(
-            models.S2500InfoProcesso.draft_id == int(draft_id)
+            models.S2500InfoProcesso.processo_id == int(draft_id)
         ).first()
         
-        cpf_trab = (ide_trab_sign.cpfTrab if ide_trab_sign else None) or draft.cpf_trab or "000"
+        cpf_trab = (ide_trab_sign.cpfTrab if ide_trab_sign else None) or processo.cpf_trab or "000"
         cpf_trab = cpf_trab.replace(".", "").replace("-", "")
-        nr_proc = (info_proc_sign.nrProcTrab if info_proc_sign else None) or draft.nr_proc_trab or "000"
+        nr_proc = (info_proc_sign.nrProcTrab if info_proc_sign else None) or processo.nr_proc_trab or "000"
         nr_proc = nr_proc.replace("/", "-").replace(".", "-")
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         xml_filename = f"S2500_{cpf_trab}_{nr_proc}_{timestamp}.xml"
@@ -5184,28 +5314,30 @@ def sign_s2500_xml(
                 os.remove(xml_path)
             raise HTTPException(status_code=400, detail=f"Erro ao assinar: {str(e)}")
         
-        # Atualizar draft no SQLite - limpar dados stale de envios anteriores
+        # Atualizar repos_web_service e processo
         signed_filename = os.path.basename(signed_xml_path)
-        draft.status = "signed"
-        draft.xml_path = f"S2500/{signed_filename}"
-        draft.xml_raw_path = f"S2500/{xml_filename}"
-        draft.signed_at = datetime.utcnow()
-        draft.signed_by = current_user.username
-        draft.certificado_usado = certificado.nome_titular
-        draft.updated_at = datetime.utcnow()
+        processo.status = "signed"
+        processo.updated_at = datetime.utcnow()
+        repos.xml_path = f"S2500/{signed_filename}"
+        repos.xml_raw_path = f"S2500/{xml_filename}"
+        repos.xml_assinado = open(signed_xml_path, 'r', encoding='utf-8').read() if os.path.exists(signed_xml_path) else None
+        repos.signed_at = datetime.utcnow()
+        repos.signed_by = current_user.username
+        repos.certificado_usado = certificado.nome_titular
+        repos.updated_at = datetime.utcnow()
         # Limpar ocorrências e erros de envios anteriores ao re-assinar
-        draft.ocorrencias = None
-        draft.send_error = None
-        draft.error_message = None
-        draft.error_at = None
-        draft.consulta_status = None
-        draft.consulta_codigo = None
-        draft.consulta_descricao = None
-        draft.consulta_at = None
-        draft.consulta_erro = None
+        repos.ocorrencias = None
+        repos.send_error = None
+        repos.error_message = None
+        repos.error_at = None
+        repos.consulta_status = None
+        repos.consulta_codigo = None
+        repos.consulta_descricao = None
+        repos.consulta_at = None
+        repos.consulta_erro = None
         db.commit()
         
-        logging.info(f"S2500 XML assinado: draft_id={draft_id}, user={current_user.username}")
+        logging.info(f"S2500 XML assinado: processo_id={draft_id}, user={current_user.username}")
         
         return {
             "success": True,
@@ -5220,16 +5352,20 @@ def sign_s2500_xml(
     except Exception as e:
         logging.error(f"Erro ao assinar S-2500: {e}", exc_info=True)
         
-        # Registrar erro no draft
+        # Registrar erro no processo
         try:
-            draft_err = db.query(models.S2500Draft).filter(models.S2500Draft.id == int(draft_id)).first()
-            if draft_err:
-                draft_err.status = "error"
-                draft_err.error_message = str(e)
-                draft_err.error_at = datetime.utcnow()
-                draft_err.updated_at = datetime.utcnow()
+            processo_err = db.query(models.S2500Processo).filter(models.S2500Processo.id == int(draft_id)).first()
+            if processo_err:
+                processo_err.status = "error"
+                processo_err.updated_at = datetime.utcnow()
+                repos_err = db.query(models.S2500ReposWebService).filter(
+                    models.S2500ReposWebService.processo_id == int(draft_id)
+                ).first()
+                if repos_err:
+                    repos_err.error_message = str(e)
+                    repos_err.error_at = datetime.utcnow()
                 db.commit()
-                logging.info(f"Status 'error' salvo no draft {draft_id}")
+                logging.info(f"Status 'error' salvo no processo {draft_id}")
         except Exception as db_err:
             logging.warning(f"Não foi possível salvar status de erro: {db_err}")
         
@@ -5262,22 +5398,28 @@ def send_s2500_esocial(
         import os
         import json as json_lib
         
-        # 1. Buscar draft
-        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == int(draft_id)).first()
+        # 1. Buscar processo e repos
+        processo = db.query(models.S2500Processo).filter(models.S2500Processo.id == int(draft_id)).first()
         
-        if not draft:
-            raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
+        if not processo:
+            raise HTTPException(status_code=404, detail="Processo S-2500 não encontrado")
+        
+        repos = db.query(models.S2500ReposWebService).filter(
+            models.S2500ReposWebService.processo_id == int(draft_id)
+        ).first()
+        if not repos:
+            raise HTTPException(status_code=400, detail="XML não foi gerado/assinado.")
         
         # 2. Verificar se XML está assinado
-        if draft.status != "signed":
+        if processo.status != "signed":
             raise HTTPException(
                 status_code=400, 
                 detail="XML não está assinado. Use /api/s2500/sign/{draft_id} primeiro."
             )
         
-        xml_path = draft.xml_path
+        xml_path = repos.xml_path
         if not xml_path or "_ASSINADO" not in xml_path:
-            raise HTTPException(status_code=400, detail="XML assinado não encontrado no draft")
+            raise HTTPException(status_code=400, detail="XML assinado não encontrado")
         
         # 3. Verificar arquivo físico
         xml_full_path = os.path.join(
@@ -5329,7 +5471,7 @@ def send_s2500_esocial(
         
         # 7. Buscar dados do empregador das tabelas normalizadas
         ide_empregador_db = db.query(models.S2500IdeEmpregador).filter(
-            models.S2500IdeEmpregador.draft_id == int(draft_id)
+            models.S2500IdeEmpregador.processo_id == int(draft_id)
         ).first()
         
         if ide_empregador_db and ide_empregador_db.nrInsc:
@@ -5406,18 +5548,19 @@ def send_s2500_esocial(
             if ocorrencias:
                 erro_msg += f" - Ocorrencias: {'; '.join(ocorrencias)}"
             
-            # Atualizar draft com erro (salvar ocorrencias como JSON estruturado se disponível)
-            draft.status = "error"
-            draft.send_error = erro_msg
-            draft.send_attempted_at = now
-            draft.ambiente = ambiente
-            draft.updated_at = datetime.utcnow()
+            # Atualizar repos com erro
+            processo.status = "error"
+            processo.updated_at = datetime.utcnow()
+            repos.send_error = erro_msg
+            repos.send_attempted_at = now
+            repos.ambiente = ambiente
+            repos.updated_at = datetime.utcnow()
             
             # Salvar ocorrencias no formato estruturado para o debug panel
             if ocorrencias_estruturadas:
-                draft.ocorrencias = json_lib.dumps(ocorrencias_estruturadas, ensure_ascii=False)
+                repos.ocorrencias = json_lib.dumps(ocorrencias_estruturadas, ensure_ascii=False)
             elif ocorrencias:
-                draft.ocorrencias = "; ".join(ocorrencias)
+                repos.ocorrencias = "; ".join(ocorrencias)
             
             db.commit()
             
@@ -5429,27 +5572,28 @@ def send_s2500_esocial(
             }
             raise HTTPException(status_code=400, detail=error_detail)
         
-        # 11. Sucesso - atualizar draft
+        # 11. Sucesso - atualizar processo e repos
         protocolo = resultado.get('protocolo')
         dh_recepcao = resultado.get('dh_recepcao')
         
-        draft.status = "sent"
-        draft.protocolo = protocolo
-        draft.dh_recepcao = dh_recepcao
-        draft.sent_at = now
-        draft.sent_by = current_user.username
-        draft.ambiente = ambiente
-        draft.descricao_resposta = resultado.get('descricao')
-        draft.updated_at = datetime.utcnow()
+        processo.status = "sent"
+        processo.updated_at = datetime.utcnow()
+        repos.protocolo = protocolo
+        repos.dh_recepcao = dh_recepcao
+        repos.sent_at = now
+        repos.sent_by = current_user.username
+        repos.ambiente = ambiente
+        repos.descricao_resposta = resultado.get('descricao')
+        repos.updated_at = datetime.utcnow()
         
         # Salvar caminho do retorno se disponível
         if resultado.get('retorno_path'):
-            draft.retorno_path = resultado['retorno_path']
+            repos.retorno_path = resultado['retorno_path']
         
         db.commit()
         
         logging.info(
-            f"S2500 ENVIADO - draft_id={draft_id}, protocolo={protocolo}, user={current_user.username}, ambiente={ambiente}"
+            f"S2500 ENVIADO - processo_id={draft_id}, protocolo={protocolo}, user={current_user.username}, ambiente={ambiente}"
         )
         
         # 12. DOWNLOAD AUTOMATICO DO S-5501 (igual S-2501)
@@ -5481,17 +5625,18 @@ def send_s2500_esocial(
                 with open(s5501_path, 'r', encoding='utf-8') as f:
                     s5501_xml_content = f.read()
                 
-                # Atualizar draft com S-5501
-                draft.s5501_xml = s5501_xml_content
-                draft.s5501_path = s5501_path
-                draft.s5501_baixado_em = datetime.utcnow()
-                draft.status = "processed"
-                draft.ocorrencias = "Processado com sucesso"
-                draft.updated_at = datetime.utcnow()
+                # Atualizar repos com S-5501
+                repos.s5501_xml = s5501_xml_content
+                repos.s5501_path = s5501_path
+                repos.s5501_baixado_em = datetime.utcnow()
+                processo.status = "processed"
+                repos.ocorrencias = "Processado com sucesso"
+                repos.updated_at = datetime.utcnow()
+                processo.updated_at = datetime.utcnow()
                 
                 if resultado_s5501.get('recibos'):
-                    draft.recibos = json_lib.dumps(resultado_s5501['recibos'], ensure_ascii=False)
-                    draft.nr_rec_arq_base = resultado_s5501['recibos'][0] if len(resultado_s5501['recibos']) == 1 else json_lib.dumps(resultado_s5501['recibos'], ensure_ascii=False)
+                    repos.recibos = json_lib.dumps(resultado_s5501['recibos'], ensure_ascii=False)
+                    repos.nr_rec_arq_base = resultado_s5501['recibos'][0] if len(resultado_s5501['recibos']) == 1 else json_lib.dumps(resultado_s5501['recibos'], ensure_ascii=False)
                 
                 db.commit()
                 
@@ -5505,8 +5650,8 @@ def send_s2500_esocial(
                 logging.info(f"[S2500 ENVIO] S-5501 ainda em processamento no eSocial")
                 
                 # Atualizar ocorrencias com status de aguardando
-                draft.ocorrencias = "Aguardando retorno S-5501. Clique em Consultar em alguns minutos."
-                draft.updated_at = datetime.utcnow()
+                repos.ocorrencias = "Aguardando retorno S-5501. Clique em Consultar em alguns minutos."
+                repos.updated_at = datetime.utcnow()
                 db.commit()
                 
                 s5501_resultado = {
@@ -5518,9 +5663,10 @@ def send_s2500_esocial(
                 logging.warning(f"[S2500 ENVIO] Lote REJEITADO pelo eSocial")
                 
                 # Atualizar com rejeicao - salvar como JSON estruturado
-                draft.status = "rejected"
-                draft.ocorrencias = json_lib.dumps(resultado_s5501.get('ocorrencias', []), ensure_ascii=False)
-                draft.updated_at = datetime.utcnow()
+                processo.status = "rejected"
+                repos.ocorrencias = json_lib.dumps(resultado_s5501.get('ocorrencias', []), ensure_ascii=False)
+                repos.updated_at = datetime.utcnow()
+                processo.updated_at = datetime.utcnow()
                 db.commit()
                 
                 s5501_resultado = {
@@ -5534,8 +5680,8 @@ def send_s2500_esocial(
                 logging.warning(f"[S2500 ENVIO] Erro ao baixar S-5501: {resultado_s5501.get('mensagem')}")
                 
                 # Registrar erro em ocorrencias
-                draft.ocorrencias = f"{resultado_s5501.get('mensagem', 'Erro ao baixar retorno')}"
-                draft.updated_at = datetime.utcnow()
+                repos.ocorrencias = f"{resultado_s5501.get('mensagem', 'Erro ao baixar retorno')}"
+                repos.updated_at = datetime.utcnow()
                 db.commit()
                 
                 s5501_resultado = {
@@ -5547,11 +5693,11 @@ def send_s2500_esocial(
             logging.error(f"[S2500 ENVIO] Excecao ao baixar S-5501 automaticamente: {e}", exc_info=True)
             
             # Não sobrescrever ocorrencias com erro de S-5501 se o envio foi bem-sucedido
-            if draft.status == "sent":
-                draft.ocorrencias = "Aguardando retorno S-5501. O scheduler tentará automaticamente."
+            if processo.status == "sent":
+                repos.ocorrencias = "Aguardando retorno S-5501. O scheduler tentará automaticamente."
             else:
-                draft.ocorrencias = f"Erro ao baixar S-5501: {str(e)[:200]}"
-            draft.updated_at = datetime.utcnow()
+                repos.ocorrencias = f"Erro ao baixar S-5501: {str(e)[:200]}"
+            repos.updated_at = datetime.utcnow()
             db.commit()
             
             s5501_resultado = {
@@ -5608,18 +5754,24 @@ def consultar_s2500_esocial(
         import os
         import json as json_lib
         
-        # 1. Buscar draft
-        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == int(draft_id)).first()
+        # 1. Buscar processo e repos
+        processo = db.query(models.S2500Processo).filter(models.S2500Processo.id == int(draft_id)).first()
         
-        if not draft:
-            raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
+        if not processo:
+            raise HTTPException(status_code=404, detail="Processo S-2500 não encontrado")
+        
+        repos = db.query(models.S2500ReposWebService).filter(
+            models.S2500ReposWebService.processo_id == int(draft_id)
+        ).first()
+        if not repos:
+            raise HTTPException(status_code=400, detail="Nenhum envio registrado para este processo.")
         
         # 2. Verificar se tem protocolo
-        protocolo = draft.protocolo
+        protocolo = repos.protocolo
         if not protocolo:
             raise HTTPException(
                 status_code=400, 
-                detail="Este draft não possui protocolo. Envie primeiro usando /api/s2500/send/{draft_id}"
+                detail="Este processo não possui protocolo. Envie primeiro usando /api/s2500/send/{draft_id}"
             )
         
         # 3. Buscar certificado ativo
@@ -5673,41 +5825,42 @@ def consultar_s2500_esocial(
         if not resultado.get('sucesso'):
             erro_msg = resultado.get('erro') or resultado.get('descricao') or 'Erro desconhecido'
             
-            # Atualizar draft com erro de consulta
-            draft.consulta_erro = erro_msg
-            draft.consulta_at = datetime.utcnow()
-            draft.updated_at = datetime.utcnow()
+            # Atualizar repos com erro de consulta
+            repos.consulta_erro = erro_msg
+            repos.consulta_at = datetime.utcnow()
+            repos.updated_at = datetime.utcnow()
             db.commit()
             
             raise HTTPException(status_code=400, detail=erro_msg)
         
-        # 8. Sucesso - atualizar draft com resultado
+        # 8. Sucesso - atualizar repos com resultado
         recibos = resultado.get('recibos', [])
         
-        draft.consulta_status = "success"
-        draft.consulta_codigo = resultado.get('codigo_resposta')
-        draft.consulta_descricao = resultado.get('descricao')
-        draft.recibos = json_lib.dumps(recibos, ensure_ascii=False) if recibos else None
-        draft.consulta_at = datetime.utcnow()
-        draft.updated_at = datetime.utcnow()
+        repos.consulta_status = "success"
+        repos.consulta_codigo = resultado.get('codigo_resposta')
+        repos.consulta_descricao = resultado.get('descricao')
+        repos.recibos = json_lib.dumps(recibos, ensure_ascii=False) if recibos else None
+        repos.consulta_at = datetime.utcnow()
+        repos.updated_at = datetime.utcnow()
         
         # Se tem recibos, significa que foi processado com sucesso
         if recibos:
-            draft.status = "processed"
-            draft.nr_recibo = recibos[0] if len(recibos) == 1 else json_lib.dumps(recibos, ensure_ascii=False)
+            processo.status = "processed"
+            repos.nrorecibo = recibos[0] if len(recibos) == 1 else json_lib.dumps(recibos, ensure_ascii=False)
         
         # Ocorrências (erros de validação)
         if resultado.get('ocorrencias'):
-            draft.ocorrencias = json_lib.dumps(resultado['ocorrencias'], ensure_ascii=False) if isinstance(resultado['ocorrencias'], (list, dict)) else str(resultado['ocorrencias'])
-            draft.status = "rejected"
+            repos.ocorrencias = json_lib.dumps(resultado['ocorrencias'], ensure_ascii=False) if isinstance(resultado['ocorrencias'], (list, dict)) else str(resultado['ocorrencias'])
+            processo.status = "rejected"
         
+        processo.updated_at = datetime.utcnow()
         db.commit()
         
         # Determinar status final
-        final_status = draft.status or "pending"
+        final_status = processo.status or "pending"
         
         logging.info(
-            f"S2500 CONSULTA - draft_id={draft_id}, protocolo={protocolo}, recibos={recibos}, status={final_status}, user={current_user.username}"
+            f"S2500 CONSULTA - processo_id={draft_id}, protocolo={protocolo}, recibos={recibos}, status={final_status}, user={current_user.username}"
         )
         
         return {
@@ -5737,14 +5890,10 @@ async def baixar_retorno_s5501_s2500(
     current_user: models.User = Depends(get_current_user)
 ):
     """
-    Consulta o eSocial e baixa automaticamente o retorno S-5501 para um draft S-2500
-    Equivalente ao /api/esocial/s5501/baixar-automatico/{record_id} do S-2501
-    
-    Args:
-        draft_id: ID do draft S-2500
-        ambiente: 'homologacao', 'producao_restrita' ou 'producao'
+    Consulta o eSocial e baixa automaticamente o retorno S-5501 para um processo S-2500.
+    Equivalente ao /api/esocial/s5501/baixar-automatico/{record_id} do S-2501.
     """
-    logging.info(f"[S2500 BAIXAR RETORNO] Iniciando - draft_id={draft_id}, ambiente={ambiente}, user={current_user.username}")
+    logging.info(f"[S2500 BAIXAR RETORNO] Iniciando - processo_id={draft_id}, ambiente={ambiente}, user={current_user.username}")
     
     try:
         from esocial.esocial_client import ESocialClient
@@ -5752,18 +5901,24 @@ async def baixar_retorno_s5501_s2500(
         import os
         import json as json_lib
         
-        # 1. Buscar draft
-        draft = db.query(models.S2500Draft).filter(models.S2500Draft.id == int(draft_id)).first()
+        # 1. Buscar processo e repos
+        processo = db.query(models.S2500Processo).filter(models.S2500Processo.id == int(draft_id)).first()
         
-        if not draft:
-            raise HTTPException(status_code=404, detail="Rascunho S-2500 não encontrado")
+        if not processo:
+            raise HTTPException(status_code=404, detail="Processo S-2500 não encontrado")
+        
+        repos = db.query(models.S2500ReposWebService).filter(
+            models.S2500ReposWebService.processo_id == int(draft_id)
+        ).first()
+        if not repos:
+            raise HTTPException(status_code=400, detail="Nenhum envio registrado para este processo.")
         
         # 2. Verificar se tem protocolo
-        protocolo = draft.protocolo
+        protocolo = repos.protocolo
         if not protocolo:
             raise HTTPException(
                 status_code=400, 
-                detail="Este draft não possui protocolo. Envie primeiro usando /api/s2500/send/{draft_id}"
+                detail="Este processo não possui protocolo. Envie primeiro usando /api/s2500/send/{draft_id}"
             )
         
         # 3. Buscar certificado ativo
@@ -5805,9 +5960,9 @@ async def baixar_retorno_s5501_s2500(
             raise HTTPException(status_code=404, detail=f"Certificado não encontrado: {cert_filename}")
         
         # 6. Caminho do XML original (coluna dedicada, com fallback)
-        xml_gerado = draft.xml_gerado
+        xml_gerado = repos.xml_gerado
         if not xml_gerado:
-            raise HTTPException(status_code=400, detail="Draft não possui XML gerado. Gere o XML primeiro no Repositório.")
+            raise HTTPException(status_code=400, detail="Processo não possui XML gerado. Gere o XML primeiro no Repositório.")
         
         # Criar arquivo temporário
         import tempfile
@@ -5818,7 +5973,7 @@ async def baixar_retorno_s5501_s2500(
         try:
             # 7. Buscar dados do empregador das tabelas normalizadas
             ide_empregador_ret = db.query(models.S2500IdeEmpregador).filter(
-                models.S2500IdeEmpregador.draft_id == int(draft_id)
+                models.S2500IdeEmpregador.processo_id == int(draft_id)
             ).first()
             
             if ide_empregador_ret and ide_empregador_ret.nrInsc:
@@ -5858,10 +6013,10 @@ async def baixar_retorno_s5501_s2500(
                     # Salvar ocorrencias como JSON estruturado (consistente com send route)
                     ocorrencias_json = json_lib.dumps(resultado.get('ocorrencias', []), ensure_ascii=False)
                     
-                    # Atualizar draft com rejeicao
-                    draft.status = "rejected"
-                    draft.ocorrencias = ocorrencias_json
-                    draft.updated_at = datetime.utcnow()
+                    # Atualizar processo com rejeicao
+                    processo.status = "rejected"
+                    repos.ocorrencias = ocorrencias_json
+                    processo.updated_at = datetime.utcnow()
                     db.commit()
                     
                     return {
@@ -5882,8 +6037,8 @@ async def baixar_retorno_s5501_s2500(
                         ])
                     
                     # Atualizar com status de aguardando
-                    draft.ocorrencias = f"Aguardando retorno S-5501{avisos_texto}"
-                    draft.updated_at = datetime.utcnow()
+                    repos.ocorrencias = f"Aguardando retorno S-5501{avisos_texto}"
+                    processo.updated_at = datetime.utcnow()
                     db.commit()
                     
                     return {
@@ -5900,29 +6055,29 @@ async def baixar_retorno_s5501_s2500(
                         "detalhes": resultado.get('detalhes')
                     }
             
-            # 9. S-5501 baixado com sucesso - atualizar draft
+            # 9. S-5501 baixado com sucesso - atualizar processo/repos
             s5501_path = resultado['s5501_path']
             
             # Ler XML S-5501
             with open(s5501_path, 'r', encoding='utf-8') as f:
                 s5501_xml_content = f.read()
             
-            # Atualizar draft com S-5501
-            draft.status = "processed"
-            draft.s5501_xml = s5501_xml_content
-            draft.s5501_path = s5501_path
-            draft.s5501_baixado_em = datetime.utcnow()
-            draft.updated_at = datetime.utcnow()
+            # Atualizar repos com S-5501
+            processo.status = "processed"
+            repos.s5501_xml = s5501_xml_content
+            repos.s5501_path = s5501_path
+            repos.s5501_baixado_em = datetime.utcnow()
+            processo.updated_at = datetime.utcnow()
             
             # Extrair recibos se houver
             if resultado.get('recibos'):
-                draft.recibos = json_lib.dumps(resultado['recibos'], ensure_ascii=False)
-                draft.nr_rec_arq_base = resultado['recibos'][0] if len(resultado['recibos']) == 1 else json_lib.dumps(resultado['recibos'], ensure_ascii=False)
+                repos.recibos = json_lib.dumps(resultado['recibos'], ensure_ascii=False)
+                repos.nr_rec_arq_base = resultado['recibos'][0] if len(resultado['recibos']) == 1 else json_lib.dumps(resultado['recibos'], ensure_ascii=False)
             
             db.commit()
             
             logging.info(
-                f"S2500 RETORNO BAIXADO - draft_id={draft_id}, protocolo={protocolo}, s5501_path={s5501_path}, user={current_user.username}"
+                f"S2500 RETORNO BAIXADO - processo_id={draft_id}, protocolo={protocolo}, s5501_path={s5501_path}, user={current_user.username}"
             )
             
             return {
@@ -5930,7 +6085,7 @@ async def baixar_retorno_s5501_s2500(
                 "message": "Retorno S-5501 baixado e processado com sucesso!",
                 "s5501_path": s5501_path,
                 "recibos": resultado.get('recibos', []),
-                "draft_id": draft_id
+                "processo_id": draft_id
             }
             
         finally:
@@ -6006,7 +6161,7 @@ def get_s2500_worker_cache(
                 "source": cache.source or "S-2500",
                 "cached_at": cache.cached_at.isoformat() if cache.cached_at else None,
                 "expires_at": cache.expires_at.isoformat() if cache.expires_at else None,
-                "draft_id": cache.draft_id or ""
+                "processo_id": cache.processo_id or ""
             }
         }
     except HTTPException:

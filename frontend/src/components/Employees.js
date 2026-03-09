@@ -264,11 +264,11 @@ export default function Employees() {
         },
         timeout: 3000
       });
-      const drafts = resp.data.drafts || [];
+      const processos = resp.data.drafts || [];
       
-      if (drafts.length > 0) {
-        const lastDraft = drafts[0];
-        navigate(`/s2500/company/${selectedCompany.id}/employee/${emp.id}/draft/${lastDraft.id}`);
+      if (processos.length > 0) {
+        const lastProcesso = processos[0];
+        navigate(`/s2500/company/${selectedCompany.id}/employee/${emp.id}/draft/${lastProcesso.id}`);
       } else {
         navigate(`/s2500/company/${selectedCompany.id}/employee/${emp.id}`);
       }
