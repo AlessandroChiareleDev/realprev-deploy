@@ -372,7 +372,14 @@ def get_db():
 # --- Security and Authentication ---
 
 # CORS middleware
-origins = ["*"]
+origins = [
+    "https://realprev.com",
+    "https://www.realprev.com",
+    "http://realprev.com",
+    "http://www.realprev.com",
+    "http://localhost:3001",  # desenvolvimento local
+    "http://localhost:3000",
+]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
