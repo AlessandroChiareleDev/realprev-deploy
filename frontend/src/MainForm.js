@@ -5,6 +5,8 @@ import eSocialLogo from './image2.png';
 import ReposWebService from './components/ReposWebService';
 import logger from './utils/logger';
 
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
+
 // Helper functions for formatting data between frontend and backend
 const toCurrency = (num) => {
     if (num === null || num === undefined || num === '') return '';
@@ -1914,7 +1916,7 @@ function MainForm({
         let mounted = true;
         const loadFae = async () => {
             try {
-                const resp = await axios.get('http://localhost:8001/api/fae/');
+                const resp = await axios.get(`${API_URL}/api/fae/`);
                 if (!mounted) return;
                 if (resp && resp.status === 200) {
                     setFaeList(Array.isArray(resp.data) ? resp.data : []);
@@ -1934,7 +1936,7 @@ function MainForm({
         let mounted = true;
         const loadTipoDepen = async () => {
             try {
-                const resp = await axios.get('http://localhost:8001/tipodepen/');
+                const resp = await axios.get(`${API_URL}/tipodepen/`);
                 if (!mounted) return;
                 if (resp && resp.status === 200) {
                     setTipoDepenData(Array.isArray(resp.data) ? resp.data : []);
@@ -1954,7 +1956,7 @@ function MainForm({
         let mounted = true;
         const loadCr = async () => {
             try {
-                const resp = await axios.get('http://localhost:8001/tabcrprev/');
+                const resp = await axios.get(`${API_URL}/tabcrprev/`);
                 if (!mounted) return;
                 if (resp && resp.status === 200) {
                     setCrData(Array.isArray(resp.data) ? resp.data : []);
@@ -2048,7 +2050,7 @@ function MainForm({
     const handleOpenSelectWorkerModal = async () => {
         try {
             setMessage('Buscando lista de trabalhadores...');
-            const response = await axios.get('http://localhost:8001/workers/', { headers: getAuthHeaders() });
+            const response = await axios.get(`${API_URL}/workers/`, { headers: getAuthHeaders() });
             if (response.status === 200) {
                 // Normalize possible response shapes:
                 // - Array of CPF strings: ["123...", ...]
@@ -2104,7 +2106,7 @@ function MainForm({
             const cpf = formData.ideTrab.cpfTrab || 'N/A';
             // Registrar log de auditoria especial (não deletável)
             try {
-                await axios.post('http://localhost:8001/user-logs/manual-entry', {
+                await axios.post(`${API_URL}/user-logs/manual-entry`, {
                     cpf_trabalhador: cpf,
                     action: 'manual_entry_enabled',
                     description: `Usuário optou por lançamentos manuais para CPF ${cpf}`
@@ -3517,13 +3519,13 @@ function MainForm({
             logger.log('infoCRIRRF detalhes:', JSON.stringify(dataToSend.infoCRIRRF, null, 2));
             logger.log('Tipo de tpCR:', typeof dataToSend.infoCRIRRF?.tpCR, '- Valor:', dataToSend.infoCRIRRF?.tpCR, '(deve ser string)');
             logger.log('Headers:', getAuthHeaders());
-            logger.log('Enviando requisição para: http://localhost:8001/evtcontproc/');
+            logger.log(`Enviando requisição para: ${API_URL}/evtcontproc/`);
             
             console.log('🚀 PRESTES A FAZER axios.post...');
             console.log('🔍 DEBUG: calculoTributos sendo enviados:', JSON.stringify(dataToSend.calculoTributos, null, 2));
             console.log('🔍 DEBUG: Primeiro período infoCRContrib:', dataToSend.calculoTributos?.[0]?.infoCRContrib);
 
-            const response = await axios.post('http://localhost:8001/evtcontproc/', dataToSend, { 
+            const response = await axios.post(`${API_URL}/evtcontproc/`, dataToSend, { 
                 headers: getAuthHeaders(),
                 timeout: 120000 // 120 segundos (2 minutos)
             });
@@ -3543,7 +3545,7 @@ function MainForm({
                         tentativas++;
                         try {
                             const statusRes = await axios.get(
-                                `http://localhost:8001/api/correcoes/status/${evtContProcId}`,
+                                `${API_URL}/api/correcoes/status/${evtContProcId}`,
                                 { headers: getAuthHeaders() }
                             );
                             if (statusRes.data?.status === 'concluido') {
@@ -3708,7 +3710,7 @@ function MainForm({
         try {
             const cleanCpf = cpfToDelete.replace(/\D/g, '');
             const reposResponse = await axios.get(
-                `http://localhost:8001/repos-webservice/${cleanCpf}`,
+                `${API_URL}/repos-webservice/${cleanCpf}`,
                 { headers: getAuthHeaders() }
             );
             
@@ -3734,7 +3736,7 @@ function MainForm({
         if (!window.confirm(`Tem certeza que deseja EXCLUIR TODOS os dados cadastrados para o CPF ${cpfToDelete}? Esta ação não pode ser desfeita.`)) return;
         try {
             setMessage('Excluindo todos os dados do trabalhador...');
-            const response = await axios.delete(`http://localhost:8001/calculation/${cpfToDelete.replace(/\D/g, '')}`, { headers: getAuthHeaders() });
+            const response = await axios.delete(`${API_URL}/calculation/${cpfToDelete.replace(/\D/g, '')}`, { headers: getAuthHeaders() });
             if (response.status === 200) {
                 // Clear form after deletion with success message
                 setMessage('Todos os dados foram excluídos com sucesso! Formulário será limpo...');
@@ -3757,7 +3759,7 @@ function MainForm({
         try {
             setMessage('Consultando dados...');
             // Query the detailed worker record from the evtcontproc endpoint
-            const response = await axios.get(`http://localhost:8001/evtcontproc/${cpfToQuery.replace(/\D/g, '')}`, { headers: getAuthHeaders() });
+            const response = await axios.get(`${API_URL}/evtcontproc/${cpfToQuery.replace(/\D/g, '')}`, { headers: getAuthHeaders() });
             if (response.status === 200) {
                 const formattedData = formatBackendData(response.data);
                 setFormData(formattedData);
@@ -3788,7 +3790,7 @@ function MainForm({
                 if (response.data.has_installment) {
                     try {
                         const parcelamentoResponse = await axios.get(
-                            `http://localhost:8001/api/parcelamento/${cpfToQuery.replace(/\D/g, '')}/detalhes`,
+                            `${API_URL}/api/parcelamento/${cpfToQuery.replace(/\D/g, '')}/detalhes`,
                             { headers: getAuthHeaders() }
                         );
                         if (parcelamentoResponse.status === 200 && parcelamentoResponse.data) {
@@ -3829,7 +3831,7 @@ function MainForm({
         try {
             const cleanCpf = cpfToDelete.replace(/\D/g, '');
             const reposResponse = await axios.get(
-                `http://localhost:8001/repos-webservice/${cleanCpf}`,
+                `${API_URL}/repos-webservice/${cleanCpf}`,
                 { headers: getAuthHeaders() }
             );
             
@@ -3856,7 +3858,7 @@ function MainForm({
             try {
                 setMessage('Excluindo cálculo...');
                 const response = await axios.delete(
-                    `http://localhost:8001/calculation/${cpfToDelete.replace(/\D/g, '')}`,
+                    `${API_URL}/calculation/${cpfToDelete.replace(/\D/g, '')}`,
                     { headers: getAuthHeaders() }
                 );
                 if (response.status === 200) {
@@ -3945,7 +3947,7 @@ function MainForm({
             const perApurPgto = formData.evtContProc.perApurPgto || new Date().toISOString().slice(0, 7).replace('-', '/');
 
             const response = await axios.post(
-                'http://localhost:8001/api/parcelamento/calcular-preview',
+                `${API_URL}/api/parcelamento/calcular-preview`,
                 {
                     tipo_parcelamento: tipoParcelamento,
                     num_parcelas: qtdParcelas,
@@ -3978,7 +3980,7 @@ function MainForm({
 
         try {
             const response = await axios.get(
-                `http://localhost:8001/api/parcelamento/${formData.ideTrab.cpfTrab.replace(/\D/g, '')}`,
+                `${API_URL}/api/parcelamento/${formData.ideTrab.cpfTrab.replace(/\D/g, '')}`,
                 { headers: getAuthHeaders() }
             );
 
@@ -4007,7 +4009,7 @@ function MainForm({
 
         try {
             const response = await axios.post(
-                'http://localhost:8001/api/parcelamento/salvar',
+                `${API_URL}/api/parcelamento/salvar`,
                 {
                     cpfTrab: parcelamentoIRRFData.cpfTrab,
                     tipo_parcelamento: parcelamentoIRRFData.tipo_parcelamento,
@@ -4050,7 +4052,7 @@ function MainForm({
             try {
                 const cleanedCnae = codCNAE.replace(/\D/g, '');
                 const response = await axios.get(
-                    `http://localhost:8001/tabelas/cnae/opcoes/${cleanedCnae}`,
+                    `${API_URL}/tabelas/cnae/opcoes/${cleanedCnae}`,
                     { headers: getAuthHeaders() }
                 );
                 setCnaeOpcoes(response.data.opcoes || []);
@@ -4076,7 +4078,7 @@ function MainForm({
             try {
                 const cleanedCnpj = cnpj.replace(/\D/g, '');
                 const response = await axios.get(
-                    `http://localhost:8001/api/serpro/simples/${cleanedCnpj}?salvar_empresa=false`,
+                    `${API_URL}/api/serpro/simples/${cleanedCnpj}?salvar_empresa=false`,
                     { headers: getAuthHeaders() }
                 );
                 setSimplesNacionalData(response.data);
@@ -4132,7 +4134,7 @@ function MainForm({
             // IMPORTANTE: não enviar gilrat_adjustments aqui — o cálculo deverá ler do banco
 
             const response = await axios.post(
-                `http://localhost:8001/calculate-preview/${cpfToCalculate.replace(/\D/g, '')}`,
+                `${API_URL}/calculate-preview/${cpfToCalculate.replace(/\D/g, '')}`,
                 payload,
                 { headers: getAuthHeaders() }
             );

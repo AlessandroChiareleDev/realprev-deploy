@@ -3,6 +3,8 @@ import { useWizard } from './WizardContext';
 import MunicipioAutocomplete from '../MunicipioAutocomplete';
 import ProcessoConsultaCard from './ProcessoConsultaCard';
 
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
+
 // Helper: formata digitação como dd/mm/aaaa
 const formatDateInput = (value) => {
   const digits = value.replace(/\D/g, '').slice(0, 8);
@@ -113,7 +115,7 @@ export default function Step3ProcessInfo() {
 
     try {
       const token = localStorage.getItem('access_token');
-      const res = await fetch('http://localhost:8001/api/datajud/consulta-processo', {
+      const res = await fetch(`${API_URL}/api/datajud/consulta-processo`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

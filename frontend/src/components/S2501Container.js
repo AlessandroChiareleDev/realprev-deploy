@@ -4,6 +4,8 @@ import axios from 'axios';
 import MainForm from '../MainForm';
 import './S2501Container.css';
 
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
+
 /**
  * S2501Container - Componente Container para S-2501
  * 
@@ -145,7 +147,7 @@ const S2501Container = () => {
                 try {
             const token = localStorage.getItem('access_token');
             const response = await axios.get(
-                `http://localhost:8001/api/companies/${companyId}`,
+                `${API_URL}/api/companies/${companyId}`,
                 { headers: { Authorization: `Bearer ${token}` } }
             );
             console.log('🏢 Dados da empresa recebidos:', response.data);
@@ -166,7 +168,7 @@ const S2501Container = () => {
         try {
             const token = localStorage.getItem('access_token');
             const response = await axios.get(
-                `http://localhost:8001/api/s2500/draft/${processoId}`,
+                `${API_URL}/api/s2500/draft/${processoId}`,
                 {
                     headers: { Authorization: `Bearer ${token}` }
                 }

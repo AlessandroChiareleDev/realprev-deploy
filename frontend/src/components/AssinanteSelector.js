@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import './AssinanteSelector.css';
 
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
+
 const AssinanteSelector = ({ onChange, value }) => {
     const [certificado, setCertificado] = useState(null);
     const [procuracoes, setProcuracoes] = useState([]);
@@ -54,7 +56,7 @@ const AssinanteSelector = ({ onChange, value }) => {
             const token = localStorage.getItem('access_token');
             
             // Buscar certificado ativo
-            const certResponse = await axios.get('http://localhost:8001/api/certificado/ativo', {
+            const certResponse = await axios.get(`${API_URL}/api/certificado/ativo`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
 
@@ -65,7 +67,7 @@ const AssinanteSelector = ({ onChange, value }) => {
             }
 
             // Buscar procurações
-            const procResponse = await axios.get('http://localhost:8001/api/certificado/procuracoes', {
+            const procResponse = await axios.get(`${API_URL}/api/certificado/procuracoes`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
 

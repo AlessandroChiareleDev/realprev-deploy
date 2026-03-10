@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import './CertificadoManager.css';
 
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
+
 const CertificadoManager = () => {
     const [certificado, setCertificado] = useState(null);
     const [procuracoes, setProcuracoes] = useState([]);
@@ -37,7 +39,7 @@ const CertificadoManager = () => {
                 return;
             }
             
-            const response = await axios.get('http://localhost:8001/api/certificado/ativo', {
+            const response = await axios.get(`${API_URL}/api/certificado/ativo`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
 
@@ -59,7 +61,7 @@ const CertificadoManager = () => {
             const token = localStorage.getItem('access_token');
             if (!token) return;
             
-            const response = await axios.get('http://localhost:8001/api/certificado/procuracoes', {
+            const response = await axios.get(`${API_URL}/api/certificado/procuracoes`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
 
@@ -80,7 +82,7 @@ const CertificadoManager = () => {
             const token = localStorage.getItem('access_token');
             console.log('Token:', token ? 'Presente' : 'Ausente');
             
-            const url = 'http://localhost:8001/api/certificado/sincronizar-procuracoes';
+            const url = `${API_URL}/api/certificado/sincronizar-procuracoes`;
             const payload = { ambiente: 'producao-restrita' };
             
             console.log('URL:', url);
@@ -144,7 +146,7 @@ const CertificadoManager = () => {
             formData.append('tipos_eventos', addProcForm.tipos_eventos);
 
             const response = await axios.post(
-                'http://localhost:8001/api/certificado/procuracoes/manual',
+                `${API_URL}/api/certificado/procuracoes/manual`,
                 formData,
                 { headers: { Authorization: `Bearer ${token}` } }
             );
@@ -188,9 +190,9 @@ const CertificadoManager = () => {
             let endpoint = '';
             
             if (doc.length === 14) {
-                endpoint = `http://localhost:8001/api/serpro/cnpj/${doc}`;
+                endpoint = `${API_URL}/api/serpro/cnpj/${doc}`;
             } else if (doc.length === 11) {
-                endpoint = `http://localhost:8001/api/serpro/cpf/${doc}`;
+                endpoint = `${API_URL}/api/serpro/cpf/${doc}`;
             } else {
                 setMessage({ type: 'error', text: 'CNPJ deve ter 14 dígitos ou CPF 11 dígitos' });
                 setLoading(false);
@@ -244,7 +246,7 @@ const CertificadoManager = () => {
         try {
             const token = localStorage.getItem('access_token');
             const response = await axios.delete(
-                `http://localhost:8001/api/certificado/procuracoes/${procId}`,
+                `${API_URL}/api/certificado/procuracoes/${procId}`,
                 { headers: { Authorization: `Bearer ${token}` } }
             );
 
@@ -291,7 +293,7 @@ const CertificadoManager = () => {
             formData.append('senha', uploadForm.senha);
 
             const response = await axios.post(
-                'http://localhost:8001/api/certificado/upload',
+                `${API_URL}/api/certificado/upload`,
                 formData,
                 {
                     headers: {
@@ -325,7 +327,7 @@ const CertificadoManager = () => {
         try {
             const token = localStorage.getItem('access_token');
             const response = await axios.delete(
-                `http://localhost:8001/api/certificado/${certificado.id}`,
+                `${API_URL}/api/certificado/${certificado.id}`,
                 {
                     headers: { Authorization: `Bearer ${token}` }
                 }

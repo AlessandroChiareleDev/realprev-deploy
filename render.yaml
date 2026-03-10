@@ -1,0 +1,22 @@
+# render.yaml - Configuração de deploy para Render.com
+# Backend FastAPI do Real Prev
+
+services:
+  - type: web
+    name: realprev-api
+    runtime: python
+    region: oregon
+    rootDir: python-backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: ESOCIAL_AMBIENTE
+        value: producao_restrita
+      - key: PYTHON_VERSION
+        value: "3.12"

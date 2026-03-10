@@ -4,6 +4,8 @@ import axios from 'axios';
 import AssinanteSelector from './AssinanteSelector';
 import './ReposWebService.css';
 
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
+
 // Função para formatar CPF
 const formatCPF = (cpf) => {
     if (!cpf) return '-';
@@ -124,7 +126,7 @@ const ReposWebServiceS2500 = () => {
     const loadAvailableCpfs = useCallback(async () => {
         try {
             const token = localStorage.getItem('access_token');
-            const response = await axios.get('http://localhost:8001/api/s2500/processos', {
+            const response = await axios.get(`${API_URL}/api/s2500/processos`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             
@@ -144,7 +146,7 @@ const ReposWebServiceS2500 = () => {
         setError('');
         try {
             const token = localStorage.getItem('access_token');
-            const response = await axios.get('http://localhost:8001/api/s2500/processos', {
+            const response = await axios.get(`${API_URL}/api/s2500/processos`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             
@@ -197,7 +199,7 @@ const ReposWebServiceS2500 = () => {
     const loadSchedulerStatus = async () => {
         try {
             const token = localStorage.getItem('access_token');
-            const response = await axios.get('http://localhost:8001/api/esocial/s2500/scheduler/status', {
+            const response = await axios.get(`${API_URL}/api/esocial/s2500/scheduler/status`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             setSchedulerStatus(response.data);
@@ -212,7 +214,7 @@ const ReposWebServiceS2500 = () => {
         setLoadingLogs(true);
         try {
             const token = localStorage.getItem('access_token');
-            const response = await axios.get('http://localhost:8001/api/esocial/s2500/scheduler/logs', {
+            const response = await axios.get(`${API_URL}/api/esocial/s2500/scheduler/logs`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             setSchedulerLogs(response.data.execucoes || []);
@@ -230,7 +232,7 @@ const ReposWebServiceS2500 = () => {
         setLoadingLogTecnico(true);
         try {
             const token = localStorage.getItem('access_token');
-            const response = await axios.get('http://localhost:8001/api/esocial/s2500/scheduler/log-tecnico?linhas=500', {
+            const response = await axios.get(`${API_URL}/api/esocial/s2500/scheduler/log-tecnico?linhas=500`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             setLogTecnico(response.data.linhas || []);
@@ -333,7 +335,7 @@ const ReposWebServiceS2500 = () => {
         try {
             const token = localStorage.getItem('access_token');
             const response = await axios.post(
-                `http://localhost:8001/api/s2500/sign/${signProcessoId}`,
+                `${API_URL}/api/s2500/sign/${signProcessoId}`,
                 {},
                 { headers: { Authorization: `Bearer ${token}` } }
             );
@@ -385,7 +387,7 @@ const ReposWebServiceS2500 = () => {
         let processoData = null;
         try {
             const token = localStorage.getItem('access_token');
-            const processoResponse = await axios.get('http://localhost:8001/api/s2500/processos', {
+            const processoResponse = await axios.get(`${API_URL}/api/s2500/processos`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             const allProcessos = processoResponse.data.processos || processoResponse.data || [];
@@ -400,7 +402,7 @@ const ReposWebServiceS2500 = () => {
             formData.append('ambiente', sendAmbiente);
             
             const response = await axios.post(
-                `http://localhost:8001/api/s2500/send/${sendProcessoId}`,
+                `${API_URL}/api/s2500/send/${sendProcessoId}`,
                 formData,
                 { headers: { Authorization: `Bearer ${token}` } }
             );
@@ -523,7 +525,7 @@ const ReposWebServiceS2500 = () => {
         try {
             const token = localStorage.getItem('access_token');
             const response = await axios.post(
-                `http://localhost:8001/api/s2500/baixar-retorno/${processoId}`,
+                `${API_URL}/api/s2500/baixar-retorno/${processoId}`,
                 {},
                 { headers: { Authorization: `Bearer ${token}` } }
             );
@@ -842,7 +844,7 @@ const ReposWebServiceS2500 = () => {
         // Carregar trabalhadores com processos
         try {
             const token = localStorage.getItem('access_token');
-            const response = await axios.get('http://localhost:8001/api/s2500/processos', {
+            const response = await axios.get(`${API_URL}/api/s2500/processos`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             
@@ -910,7 +912,7 @@ const ReposWebServiceS2500 = () => {
             console.log('1️⃣ Buscando processos do CPF:', cpfClean);
             
             // Buscar processos do CPF
-            const response = await axios.get('http://localhost:8001/api/s2500/processos', {
+            const response = await axios.get(`${API_URL}/api/s2500/processos`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
 
@@ -951,11 +953,11 @@ const ReposWebServiceS2500 = () => {
             }
             
             console.log('4️⃣ Enviando requisição para gerar XML...');
-            console.log('URL:', `http://localhost:8001/api/s2500/generate/${proc._id || proc.id}`);
+            console.log('URL:', `${API_URL}/api/s2500/generate/${proc._id || proc.id}`);
             console.log('Request body:', requestData);
             
             const generateResponse = await axios.post(
-                `http://localhost:8001/api/s2500/generate/${proc._id || proc.id}`,
+                `${API_URL}/api/s2500/generate/${proc._id || proc.id}`,
                 requestData,
                 { headers: { Authorization: `Bearer ${token}` } }
             );
@@ -1065,7 +1067,7 @@ const ReposWebServiceS2500 = () => {
         try {
             const token = localStorage.getItem('access_token');
             
-            const response = await axios.get('http://localhost:8001/api/s2500/processos', {
+            const response = await axios.get(`${API_URL}/api/s2500/processos`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             
@@ -1138,7 +1140,7 @@ const ReposWebServiceS2500 = () => {
                 formDataToSend.append('assinante_nrInsc', s3500AssinanteData.nrInsc);
             }
 
-            const response = await axios.post('http://localhost:8001/api/esocial/s3500/generate', formDataToSend, {
+            const response = await axios.post(`${API_URL}/api/esocial/s3500/generate`, formDataToSend, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             

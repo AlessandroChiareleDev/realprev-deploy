@@ -4,6 +4,8 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import './DashboardLayout.css';
 
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8001';
+
 const AuditLogs = () => {
   const [username, setUsername] = useState('');
   const [startDate, setStartDate] = useState('');
@@ -50,7 +52,7 @@ const AuditLogs = () => {
       if (startDate) params.start_date = startDate;
       if (endDate) params.end_date = endDate;
       
-      const response = await axios.get('http://localhost:8001/user-logs/', {
+      const response = await axios.get(`${API_URL}/user-logs/`, {
         params,
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -85,7 +87,7 @@ const AuditLogs = () => {
       if (cleanStartDate) params.start_date = cleanStartDate;
       if (cleanEndDate) params.end_date = cleanEndDate;
 
-      const response = await axios.delete('http://localhost:8001/user-logs/', {
+      const response = await axios.delete(`${API_URL}/user-logs/`, {
         params,
         headers: { Authorization: `Bearer ${token}` }
       });
