@@ -134,7 +134,7 @@
 .sidebar-header {
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
+	justify-content: center;
 	padding: 20px 16px;
 	background: var(--glass-bg);
 	border-bottom: 1px solid var(--glass-border);
@@ -156,6 +156,10 @@
 }
 
 .sidebar-toggle {
+	position: absolute !important;
+	right: 16px;
+	top: 50%;
+	transform: translateY(-50%);
 	background: var(--gradient-active);
 	border: none;
 	color: #ffffff;
@@ -170,7 +174,7 @@
 
 .sidebar-toggle:hover {
 	background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
-	transform: scale(1.1);
+	transform: translateY(-50%) scale(1.1);
 	box-shadow: 0 6px 25px rgba(102, 126, 234, 0.6);
 }
 
@@ -752,11 +756,11 @@
 	display: flex;
 	flex-direction: column;
 	gap: 0;
-	align-items: flex-start;
+	align-items: center;
 	font-family: 'Segoe UI', 'Inter', 'Roboto', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
-.title-realizando {
+.title-real {
 	font-size: 1.35rem;
 	font-weight: 700;
 	background: linear-gradient(90deg, 
@@ -802,7 +806,7 @@
 	animation-delay: 0.2s;
 	letter-spacing: 6px;
 	margin-top: 3px;
-	margin-left: 50px;
+	margin-left: 0;
 	text-transform: uppercase;
 }
 

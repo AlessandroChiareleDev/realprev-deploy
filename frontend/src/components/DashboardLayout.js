@@ -236,7 +236,7 @@ const DashboardLayout = ({ children }) => {
           <div className="logo-container">
             <Logo size={45} animated={true} className="sidebar-logo" />
             <h2 className="sidebar-title">
-              <span className="title-realizando">REALIZANDO</span>
+              <span className="title-real">REAL</span>
               <span className="title-prev">PREV</span>
             </h2>
           </div>

@@ -197,7 +197,9 @@
   -webkit-text-fill-color: transparent;
   background-clip: text;
   animation: shimmer 3s linear infinite;
-  letter-spacing: 1px;
+  letter-spacing: 8px;
+  text-align: center;
+  text-transform: uppercase;
 }
 
 @keyframes shimmer {

@@ -180,7 +180,7 @@ function Login() {
       <div className="login-card">
         <div className="login-header">
           <Logo size={120} animated={true} />
-          <h1 className="login-title">Realizando</h1>
+          <h1 className="login-title">Real Prev</h1>
           <p className="login-subtitle">Sistema de Eventos Trabalhistas</p>
         </div>
 
