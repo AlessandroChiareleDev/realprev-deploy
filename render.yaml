@@ -5,11 +5,11 @@ services:
   - type: web
     name: realprev-api
     runtime: python
-    plan: free
+    plan: starter
     region: oregon
     rootDir: python-backend
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    buildCommand: chmod +x build.sh && ./build.sh
+    startCommand: gunicorn main:app -w 2 -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:$PORT --timeout 120
     envVars:
       - key: DATABASE_URL
         sync: false
@@ -20,4 +20,4 @@ services:
       - key: ESOCIAL_AMBIENTE
         value: producao_restrita
       - key: PYTHON_VERSION
-        value: "3.12"
+        value: "3.12.0"
