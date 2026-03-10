@@ -257,6 +257,8 @@ async def monitor_stats():
         memory_mb = 0
         cpu_percent = 0
 
+    db_type_label = "PostgreSQL (Supabase)" if IS_POSTGRES else "SQLite"
+
     return {
         "uptime": uptime_str,
         "uptimeSeconds": round(uptime_seconds),
@@ -265,6 +267,7 @@ async def monitor_stats():
         "totalRequests": _REQUEST_TOTAL,
         "totalErrors": _REQUEST_ERRORS,
         "dbSizeMB": db_size_mb,
+        "dbType": db_type_label,
         "performance": performance,
         "memoryMB": memory_mb,
         "cpuPercent": cpu_percent,

@@ -88,6 +88,7 @@ export default function MonitoringDashboard() {
         avgResponseTime: data.avgResponseTime || 0,
         errorRate: data.errorRate || 0,
         dbSize: data.dbSizeMB || 0,
+        dbType: data.dbType || 'SQLite',
         performance: data.performance || 0,
         memoryMB: data.memoryMB || 0,
         cpuPercent: data.cpuPercent || 0,
@@ -386,7 +387,7 @@ export default function MonitoringDashboard() {
                 <Grid item xs={12} md={6}>
                   <Paper sx={{ p: 2, bgcolor: '#f5f5f5', borderRadius: 2 }}>
                     <Typography variant="caption" color="textSecondary">
-                      <strong>Banco de Dados:</strong> SQLite ({stats.dbSize}MB)
+                      <strong>Banco de Dados:</strong> {stats.dbType || 'SQLite'} ({stats.dbSize}MB)
                     </Typography>
                   </Paper>
                 </Grid>
