@@ -5,6 +5,7 @@ services:
   - type: web
     name: realprev-api
     runtime: python
+    plan: free
     region: oregon
     rootDir: python-backend
     buildCommand: pip install -r requirements.txt
