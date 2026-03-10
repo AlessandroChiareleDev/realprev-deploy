@@ -24,7 +24,7 @@ from passlib.context import CryptContext
 import models
 import schemas
 import calculation_logic
-from database import SessionLocal, engine, Base
+from database import SessionLocal, engine, Base, IS_SQLITE, IS_POSTGRES
 from esocial.certificate_manager import CertificateManager
 from esocial.certificate_extractor import CertificateExtractor
 from esocial.procuracao_service import ProcuracaoService
@@ -40,44 +40,37 @@ Base.metadata.create_all(bind=engine)
 
 # --- Lightweight schema migration (add missing columns) ---
 def _ensure_columns():
-    """Adiciona colunas que create_all não cria em tabelas existentes."""
-    import sqlite3
-    db_path = os.path.join(os.path.dirname(__file__), "s2501.db")
-    conn = sqlite3.connect(db_path)
-    cur = conn.cursor()
+    """Adiciona colunas que create_all nao cria em tabelas existentes.
+    Compativel com SQLite e PostgreSQL."""
+    from sqlalchemy import text, inspect as sa_inspect
     
     _migrations = [
         ("s2500_info_contr", "indUnic", "VARCHAR(1)"),
-        # ideEmpregador — ideResp extras
         ("s2500_ide_empregador", "ideResp_dtAdmRespDir", "VARCHAR(10)"),
         ("s2500_ide_empregador", "ideResp_matRespDir", "VARCHAR(30)"),
-        # infoContr — mtvDesligTSV
         ("s2500_info_contr", "mtvDesligTSV", "VARCHAR(2)"),
-        # infoContr — sucessaoVinc (4 campos)
         ("s2500_info_contr", "sucessaoVinc_tpInsc", "VARCHAR(1)"),
         ("s2500_info_contr", "sucessaoVinc_nrInsc", "VARCHAR(14)"),
         ("s2500_info_contr", "sucessaoVinc_matricAnt", "VARCHAR(30)"),
         ("s2500_info_contr", "sucessaoVinc_dtAdm", "VARCHAR(10)"),
-        # infoContr — infoTerm
         ("s2500_info_contr", "infoTerm_dtTerm", "VARCHAR(10)"),
         ("s2500_info_contr", "infoTerm_mtvDesligTSV", "VARCHAR(2)"),
-        # infoContr — arrays como JSON
         ("s2500_info_contr", "observacoes", "TEXT"),
         ("s2500_info_contr", "mudCategAtiv", "TEXT"),
         ("s2500_info_contr", "unicContr", "TEXT"),
-        # idePeriodo — infoInterm
         ("s2500_ide_periodo", "infoInterm", "TEXT"),
     ]
     
+    inspector = sa_inspect(engine)
     for table, column, col_type in _migrations:
         try:
-            cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {col_type}")
-            logging.info(f"Coluna {table}.{column} adicionada com sucesso.")
-        except sqlite3.OperationalError:
-            pass  # Coluna já existe
-    
-    conn.commit()
-    conn.close()
+            existing_cols = [c['name'] for c in inspector.get_columns(table)]
+            if column not in existing_cols:
+                with engine.begin() as conn:
+                    conn.execute(text(f'ALTER TABLE "{table}" ADD COLUMN "{column}" {col_type}'))
+                logging.info(f"Coluna {table}.{column} adicionada com sucesso.")
+        except Exception:
+            pass  # Coluna ja existe ou tabela nao existe
 
 _ensure_columns()
 
@@ -128,16 +121,17 @@ app.include_router(relatorios_router)
 # --- Status do Sistema ---
 @app.get("/status")
 async def system_status():
-    """Retorna status do sistema (SQLite-only)"""
+    """Retorna status do sistema"""
+    db_type = "sqlite" if IS_SQLITE else "postgresql"
     return {
         "status": "ok",
         "databases": {
-            "sqlite": {
+            db_type: {
                 "status": "active",
                 "usage": "S-2500 (Processos) + S-2501 (Tributos)"
             }
         },
-        "mode": "sqlite-only"
+        "mode": db_type
     }
 
 # --- Versão / Changelog (servido a partir de changelog.json) ---
@@ -160,12 +154,9 @@ async def get_version():
 async def health_check():
     """Health check endpoint para o dashboard de monitoramento"""
     try:
-        # Teste rápido de conexão com o banco
-        import sqlite3
-        db_path = os.path.join(os.path.dirname(__file__), "s2501.db")
-        conn = sqlite3.connect(db_path, timeout=5)
-        conn.execute("SELECT 1")
-        conn.close()
+        from sqlalchemy import text
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
         db_ok = True
     except Exception:
         db_ok = False
@@ -180,8 +171,8 @@ async def health_check():
 # --- Monitoramento (métricas reais) ---
 @app.get("/monitor/stats")
 async def monitor_stats():
-    """Retorna métricas reais do sistema para o dashboard de monitoramento"""
-    import sqlite3
+    """Retorna metricas reais do sistema para o dashboard de monitoramento"""
+    from sqlalchemy import text
 
     # 1. Uptime
     uptime_seconds = time.time() - _APP_START_TIME
@@ -193,56 +184,48 @@ async def monitor_stats():
     else:
         uptime_str = f"{hours}h {minutes}m"
 
-    # 2. Tempo médio de resposta (últimos requests)
+    # 2. Tempo medio de resposta (ultimos requests)
     avg_response = round(sum(_REQUEST_TIMES) / len(_REQUEST_TIMES), 1) if _REQUEST_TIMES else 0
 
     # 3. Taxa de erro
     error_rate = round(_REQUEST_ERRORS / _REQUEST_TOTAL, 4) if _REQUEST_TOTAL > 0 else 0
 
     # 4. Tamanho do banco
-    db_path = os.path.join(os.path.dirname(__file__), "s2501.db")
-    try:
-        db_size_bytes = os.path.getsize(db_path)
-        db_size_mb = round(db_size_bytes / (1024 * 1024), 1)
-    except Exception:
-        db_size_mb = 0
+    if IS_SQLITE:
+        db_path = os.path.join(os.path.dirname(__file__), "s2501.db")
+        try:
+            db_size_bytes = os.path.getsize(db_path)
+            db_size_mb = round(db_size_bytes / (1024 * 1024), 1)
+        except Exception:
+            db_size_mb = 0
+    else:
+        # PostgreSQL: query database size
+        try:
+            with engine.connect() as conn:
+                result = conn.execute(text("SELECT pg_database_size(current_database())"))
+                db_size_bytes = result.scalar()
+                db_size_mb = round(db_size_bytes / (1024 * 1024), 1)
+        except Exception:
+            db_size_mb = 0
 
-    # 5. Contagem de registros (processos, trabalhadores, cálculos)
+    # 5. Contagem de registros
     try:
-        conn = sqlite3.connect(db_path)
-        cur = conn.cursor()
-        
-        # Processos S-2500
-        cur.execute("SELECT COUNT(*) FROM s2500_processos")
-        total_processos = cur.fetchone()[0]
-        
-        # Trabalhadores cadastrados
-        cur.execute("SELECT COUNT(*) FROM ide_trab")
-        total_trabalhadores = cur.fetchone()[0]
-        
-        # Cálculos S-2501
-        cur.execute("SELECT COUNT(*) FROM calc_trib")
-        total_calculos = cur.fetchone()[0]
-        
-        # Retornos S-5501 processados
-        try:
-            cur.execute("SELECT COUNT(*) FROM retornos_s5501")
-            total_retornos = cur.fetchone()[0]
-        except Exception:
-            total_retornos = 0
-        
-        # Certificados
-        try:
-            cur.execute("SELECT COUNT(*) FROM certificados")
-            total_certificados = cur.fetchone()[0]
-        except Exception:
-            total_certificados = 0
-        
-        # Usuários
-        cur.execute("SELECT COUNT(*) FROM users")
-        total_usuarios = cur.fetchone()[0]
-        
-        conn.close()
+        with engine.connect() as conn:
+            total_processos = conn.execute(text("SELECT COUNT(*) FROM s2500_processos")).scalar() or 0
+            total_trabalhadores = conn.execute(text("SELECT COUNT(*) FROM ide_trabs")).scalar() or 0
+            total_calculos = conn.execute(text("SELECT COUNT(*) FROM calc_tribs")).scalar() or 0
+            
+            try:
+                total_retornos = conn.execute(text("SELECT COUNT(*) FROM retorno_s5501")).scalar() or 0
+            except Exception:
+                total_retornos = 0
+            
+            try:
+                total_certificados = conn.execute(text("SELECT COUNT(*) FROM certificados")).scalar() or 0
+            except Exception:
+                total_certificados = 0
+            
+            total_usuarios = conn.execute(text("SELECT COUNT(*) FROM users")).scalar() or 0
     except Exception as e:
         logger.error(f"Erro ao consultar contagens: {e}")
         total_processos = 0
@@ -326,7 +309,7 @@ from scheduler_tabelas_fpas_cnae import (
 
 @app.on_event("startup")
 async def startup_event():
-    """Iniciar schedulers e criar usuário admin padrão ao subir o backend (SQLite-only)"""
+    """Iniciar schedulers e criar usuário admin padrão ao subir o backend"""
     # --- Criar usuário admin padrão se não existir ---
     db = SessionLocal()
     try:
@@ -364,7 +347,8 @@ async def startup_event():
     # Iniciar scheduler FPAS/CNAE (Tabelas 4, 24, 51, 56 - mensal)
     iniciar_scheduler_fpas_cnae()
     
-    logger.info("✅ Sistema pronto! Modo: SQLite-only")
+    db_mode = "SQLite" if IS_SQLITE else "PostgreSQL (Supabase)"
+    logger.info(f"✅ Sistema pronto! Modo: {db_mode}")
 
 @app.on_event("shutdown")
 async def shutdown_event():

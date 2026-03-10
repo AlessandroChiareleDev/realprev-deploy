@@ -401,7 +401,7 @@ class Fpas(database.Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     codfpas = Column(String(3), nullable=False)
     tipo_contribuicao = Column(String(70), nullable=False)
-    percentual = Column(DECIMAL(5, 4), nullable=False)
+    percentual = Column(DECIMAL(7, 4), nullable=False)  # Valores até 20.0000
     cod_receita = Column(String(6), nullable=False)
     cod_terc = Column(String(4))
     ini_per = Column(Date)
@@ -429,9 +429,9 @@ class AjusteGilrat(database.Base):
     __tablename__ = 'ajuste_gilrat'
     ano = Column(Integer, nullable=False)
     percentual = Column(DECIMAL(5, 4), nullable=False)
-    cpffuncionario = Column(String(11), ForeignKey('ide_trabs.cpfTrab'), nullable=False)
+    cpffuncionario = Column(String(11), nullable=False)  # FK logica para ide_trabs.cpfTrab (sem constraint fisica - cpfTrab nao e unique)
 
-    ideTrab = relationship("IdeTrab", back_populates="ajuste_gilrat", foreign_keys=[cpffuncionario])
+    ideTrab = relationship("IdeTrab", primaryjoin="IdeTrab.cpfTrab == foreign(AjusteGilrat.cpffuncionario)", back_populates="ajuste_gilrat", viewonly=True)
 
     __table_args__ = (
         PrimaryKeyConstraint('ano', 'cpffuncionario'),
@@ -446,7 +446,7 @@ class CodReceitaINSS(database.Base):
 class ResultCalc(database.Base):
     __tablename__ = 'ResultCalc'
 
-    cpf = Column(String, ForeignKey('ide_trabs.cpfTrab'), primary_key=True)
+    cpf = Column(String, primary_key=True)  # FK lógica para ide_trabs.cpfTrab (sem constraint física - cpfTrab não é unique)
     proceso = Column(String, primary_key=True)
     periodo = Column(Date, primary_key=True)
     codfpas = Column(String(3))  # Código FPAS usado no cálculo
@@ -488,7 +488,7 @@ class ResultCalc(database.Base):
     sescoop = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     sescoopreceita = Column(String(6))
 
-    ideTrab = relationship("IdeTrab", back_populates="result_calcs", foreign_keys=[cpf])
+    ideTrab = relationship("IdeTrab", primaryjoin="IdeTrab.cpfTrab == foreign(ResultCalc.cpf)", back_populates="result_calcs", viewonly=True)
 
     __table_args__ = (
         PrimaryKeyConstraint('cpf', 'proceso', 'periodo', name='pk_cpf_proc_per'),
@@ -547,7 +547,7 @@ class parcelamento(database.Base):
     __tablename__ = 'parcelamento'
     parcela = Column(Integer, nullable=False, primary_key=True)
     mesano_pagto = Column(Date, primary_key=True)
-    cpf = Column(String, ForeignKey('ide_trabs.cpfTrab'), primary_key=True)
+    cpf = Column(String, primary_key=True)  # FK lógica para ide_trabs.cpfTrab (sem constraint física - cpfTrab não é unique)
     proceso = Column(String, primary_key=True)
     periodo = Column(Date, primary_key=True)
     basecal = Column(DECIMAL(10, 2), default=Decimal("0.00"))
@@ -587,7 +587,7 @@ class parcelamento(database.Base):
     sescoop = Column(DECIMAL(10, 2), default=Decimal("0.00"))
     sescoopreceita = Column(String(6))
 
-    ideTrab = relationship("IdeTrab", back_populates="parcelamentos", foreign_keys=[cpf])
+    ideTrab = relationship("IdeTrab", primaryjoin="IdeTrab.cpfTrab == foreign(parcelamento.cpf)", back_populates="parcelamentos", viewonly=True)
 
     __table_args__ = (
         PrimaryKeyConstraint('parcela', 'mesano_pagto', 'cpf', 'proceso', 'periodo', name='pk_parcela_mesano_pagto_cpf_proc_per'),
@@ -977,7 +977,7 @@ class CalcAuto100CorrecDetalhe(database.Base):
     
     # Identificação da contribuição
     tipo_contribuicao = Column(String, comment="Tipo de contribuição (tpCR)")
-    codigo_receita = Column(String, ForeignKey('tabCRPrev.tpCRcod'), comment="Código da receita")
+    codigo_receita = Column(String, comment="Código da receita")  # FK lógica para tabCRPrev.tpCRcod (sem constraint - tpCRcod não é unique)
     valor_base = Column(DECIMAL(14, 2), comment="Valor base do cálculo")
     
     # Dados de referência
@@ -1002,7 +1002,7 @@ class CalcAuto100CorrecDetalhe(database.Base):
     correcao_auto100 = relationship("CalcAuto100Correc", back_populates="detalhes")
     calcTrib = relationship("CalcTrib", backref="correcoes_auto100_detalhes")
     infoCRContrib = relationship("InfoCRContrib", backref="correcoes_auto100_detalhes")
-    tabCRPrev = relationship("tabCRPrev", foreign_keys=[codigo_receita], backref="correcoes_auto100_detalhes")
+    tabCRPrev = relationship("tabCRPrev", primaryjoin="tabCRPrev.tpCRcod == foreign(CalcAuto100CorrecDetalhe.codigo_receita)", viewonly=True, backref="correcoes_auto100_detalhes")
     
     def __repr__(self):
         return f"<Detalhe CalcTrib {self.calc_trib_id}: R$ {self.vrCR_atualizado}>"
@@ -1020,7 +1020,7 @@ class CalcAutoParcCorrec(database.Base):
     # Foreign Keys (composite key do parcelamento)
     parcela = Column(Integer)
     mesano_pagto = Column(Date)
-    cpf = Column(String, ForeignKey('ide_trabs.cpfTrab', ondelete='CASCADE'))
+    cpf = Column(String)  # FK lógica para ide_trabs.cpfTrab (sem constraint física - cpfTrab não é unique)
     proceso = Column(String)
     periodo = Column(Date)
     
@@ -1040,7 +1040,7 @@ class CalcAutoParcCorrec(database.Base):
     recalculado_em = Column(DateTime, nullable=True)
     
     # Relationships
-    ideTrab = relationship("IdeTrab", foreign_keys=[cpf], backref="correcoes_parcelamento")
+    ideTrab = relationship("IdeTrab", primaryjoin="IdeTrab.cpfTrab == foreign(CalcAutoParcCorrec.cpf)", backref="correcoes_parcelamento", viewonly=True)
     evtContProc = relationship("EvtContProc", backref="correcoes_parcelamento")
     detalhes = relationship("CalcAutoParcCorrecDetalhe", back_populates="correcao", cascade="all, delete-orphan")
     
@@ -1069,8 +1069,8 @@ class CalcAutoParcCorrecDetalhe(database.Base):
     correc_id = Column(Integer, ForeignKey('calcAutoParc_correc.id', ondelete='CASCADE'))
     
     # Tipo de contribuição
-    tipo_contribuicao = Column(String(50))
-    codigo_receita = Column(String(6), ForeignKey('tabCRPrev.tpCRcod'))
+    tipo_contribuicao = Column(String(150))  # Valores até 99 chars no SQLite
+    codigo_receita = Column(String(6))  # FK lógica para tabCRPrev.tpCRcod (sem constraint - tpCRcod não é unique)
     
     # Valores
     valor_base = Column(DECIMAL(14, 2))
@@ -1084,7 +1084,7 @@ class CalcAutoParcCorrecDetalhe(database.Base):
     
     # Relationship
     correcao = relationship("CalcAutoParcCorrec", back_populates="detalhes")
-    tabCRPrev = relationship("tabCRPrev", foreign_keys=[codigo_receita], backref="correcoes_parc_detalhes")
+    tabCRPrev = relationship("tabCRPrev", primaryjoin="tabCRPrev.tpCRcod == foreign(CalcAutoParcCorrecDetalhe.codigo_receita)", viewonly=True, backref="correcoes_parc_detalhes")
     
     def __repr__(self):
         return f"<DetalheParcela {self.tipo_contribuicao}: R$ {self.valor_atualizado}>"

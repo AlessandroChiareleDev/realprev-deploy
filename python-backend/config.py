@@ -45,7 +45,7 @@ ESOCIAL_URLS = {
 # ========================================
 # CONFIGURAÇÕES DO BANCO DE DADOS
 # ========================================
-DATABASE_URL = os.getenv('DATABASE_URL', 'sqlite:///./esocial.db')
+DATABASE_URL = os.getenv('DATABASE_URL', 'sqlite:///./s2501.db')
 
 # ========================================
 # CONFIGURAÇÕES DE SEGURANÇA
