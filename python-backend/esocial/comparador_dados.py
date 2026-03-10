@@ -116,7 +116,7 @@ def _coletar_snapshot_s2500(draft_id: int, db: Session) -> dict:
                 "indReperc": estab.indReperc or '',
                 "indenSD": estab.indenSD or '',
                 "indenAbono": estab.indenAbono or '',
-                "abono": estab.abono or '',
+                "abonos": [{"anoBase": a.anoBase or ''} for a in estab.abonos] if estab.abonos else [],
             }
 
         # Períodos

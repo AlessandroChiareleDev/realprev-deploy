@@ -1134,7 +1134,8 @@ def generate_s3500_xml(
     cpf_trab: str = None,
     per_apur_pgto: str = None,
     ide_seq_proc: str = None,
-    db: Session = None
+    db: Session = None,
+    assinante_nrInsc: str = None
 ) -> tuple[str, dict]:
     """
     Gera XML S-3500 - Exclusão de Eventos - Processo Trabalhista
@@ -1186,6 +1187,17 @@ def generate_s3500_xml(
             if trab and trab.company_id:
                 empregador = db.query(models.IdeEmpregador).filter(
                     models.IdeEmpregador.id == trab.company_id
+                ).first()
+        
+        # 1b) Via assinante (procuração) - CNPJ da empresa outorgante
+        if not empregador and assinante_nrInsc:
+            assinante_limpo = ''.join(filter(str.isdigit, assinante_nrInsc))
+            empregador = db.query(models.IdeEmpregador).filter(
+                models.IdeEmpregador.nrinsc == assinante_limpo
+            ).first()
+            if not empregador:
+                empregador = db.query(models.IdeEmpregador).filter(
+                    models.IdeEmpregador.nrinsc == assinante_nrInsc
                 ).first()
         
         # 2) Via EvtContProc

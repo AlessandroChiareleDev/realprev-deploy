@@ -41,7 +41,8 @@ const formatDateTime = (dateStr) => {
 // Status abreviados igual S-2501
 const getStatusCode = (status) => {
     const statusMap = {
-        'draft': 'D',
+        'rascunho': 'G',
+        'draft': 'G',
         'generated': 'G',
         'signed': 'A',
         'sent': 'S',
@@ -101,6 +102,7 @@ const ReposWebServiceS2500 = () => {
         cpf_trab: ''
     });
     const [lastRecibo, setLastRecibo] = useState(null);
+    const [s3500AssinanteData, setS3500AssinanteData] = useState(null);
     
     // Painel de Debug de Ocorrências
     const [showDebugPanel, setShowDebugPanel] = useState(false);
@@ -126,7 +128,7 @@ const ReposWebServiceS2500 = () => {
                 headers: { Authorization: `Bearer ${token}` }
             });
             
-            const allProcessos = response.data.drafts || response.data || [];
+            const allProcessos = response.data.processos || response.data || [];
             const cpfs = [...new Set(allProcessos
                 .map(d => d.cpfTrab)
                 .filter(Boolean)
@@ -146,10 +148,10 @@ const ReposWebServiceS2500 = () => {
                 headers: { Authorization: `Bearer ${token}` }
             });
             
-            const allProcessos = response.data.drafts || response.data || [];
+            const allProcessos = response.data.processos || response.data || [];
             
             let filteredProcessos = allProcessos.filter(d => 
-                d.xmlContent || d.status !== 'draft'
+                d.status !== 'rascunho' && d.status !== 'draft'
             );
             
             const cpfToFilter = cpfFilter !== null ? cpfFilter : filterCpf;
@@ -386,7 +388,7 @@ const ReposWebServiceS2500 = () => {
             const processoResponse = await axios.get('http://localhost:8001/api/s2500/processos', {
                 headers: { Authorization: `Bearer ${token}` }
             });
-            const allProcessos = processoResponse.data.drafts || processoResponse.data || [];
+            const allProcessos = processoResponse.data.processos || processoResponse.data || [];
             processoData = allProcessos.find(d => (d._id || d.id) === sendProcessoId);
         } catch (err) {
             console.error('Erro ao buscar processo:', err);
@@ -844,7 +846,7 @@ const ReposWebServiceS2500 = () => {
                 headers: { Authorization: `Bearer ${token}` }
             });
             
-            const allProcessos = response.data.drafts || response.data || [];
+            const allProcessos = response.data.processos || response.data || [];
             setAllProcessosForGenerate(allProcessos);
             
             // Agrupar por CPF e pegar o nome do trabalhador
@@ -912,7 +914,7 @@ const ReposWebServiceS2500 = () => {
                 headers: { Authorization: `Bearer ${token}` }
             });
 
-            const allProcessos = response.data.drafts || response.data || [];
+            const allProcessos = response.data.processos || response.data || [];
             console.log('2️⃣ Total de processos encontrados:', allProcessos.length);
             
             const proc = allProcessos.find(d => {
@@ -1067,7 +1069,7 @@ const ReposWebServiceS2500 = () => {
                 headers: { Authorization: `Bearer ${token}` }
             });
             
-            const allProcessos = response.data.drafts || response.data || [];
+            const allProcessos = response.data.processos || response.data || [];
             
             // Filtrar por CPF e status enviado com recibo
             const registrosComRecibo = allProcessos.filter(d => {
@@ -1127,6 +1129,13 @@ const ReposWebServiceS2500 = () => {
             
             if (s3500FormData.cpf_trab) {
                 formDataToSend.append('cpf_trab', s3500FormData.cpf_trab.replace(/\D/g, ''));
+            }
+
+            // Enviar dados do assinante para resolver empregador correto
+            if (s3500AssinanteData) {
+                formDataToSend.append('assinante_tipo', s3500AssinanteData.tipo);
+                formDataToSend.append('assinante_tpInsc', s3500AssinanteData.tpInsc);
+                formDataToSend.append('assinante_nrInsc', s3500AssinanteData.nrInsc);
             }
 
             const response = await axios.post('http://localhost:8001/api/esocial/s3500/generate', formDataToSend, {
@@ -2496,6 +2505,12 @@ const ReposWebServiceS2500 = () => {
                                     O S-3500 é usado para excluir eventos S-2500 já enviados ao eSocial.
                                     Informe o número do recibo do evento que deseja excluir.
                                 </p>
+
+                                {/* Seletor de Assinante */}
+                                <AssinanteSelector 
+                                    onChange={setS3500AssinanteData}
+                                    value={s3500AssinanteData}
+                                />
                                 
                                 <div style={{ marginTop: '20px' }}>
                                     <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold' }}>👤 CPF do Trabalhador:</label>

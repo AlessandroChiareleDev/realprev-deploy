@@ -19,14 +19,14 @@ export default function S2500Selector({ onSelect, onClose }) {
     setError(null);
     try {
       const token = localStorage.getItem('access_token');
-      const response = await fetch('/api/s2500/drafts', {
+      const response = await fetch('/api/s2500/processos', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       
-      if (!response.ok) throw new Error('Erro ao carregar rascunhos');
+      if (!response.ok) throw new Error('Erro ao carregar processos');
       
       const data = await response.json();
-      setProcessos(data.drafts || []);
+      setProcessos(data.processos || []);
     } catch (err) {
       setError(err.message);
     } finally {

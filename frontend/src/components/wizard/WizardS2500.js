@@ -79,12 +79,12 @@ function WizardContent({ company, employee, existingProcesso }) {
       setSearchFilter('');
 
       // Buscar todos os processos (opcionalmente filtrando por empresa se disponível)
-      let url = `${API_URL}/api/s2500/drafts`;
+      let url = `${API_URL}/api/s2500/processos`;
       const cid = companyId || company?.id;
       if (cid) url += `?company_id=${cid}`;
 
       const response = await axios.get(url, { headers: getHeaders() });
-      setSearchResults(response.data.drafts || []);
+      setSearchResults(response.data.processos || []);
     } catch (error) {
       console.error('Erro ao buscar processos:', error);
       setMessage(`❌ Erro ao buscar registros: ${error.response?.data?.detail || error.message}`);

@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import '../App.css';
 import logger from '../utils/logger';
-// AssinanteSelector removido do S-2501 — herda automaticamente do S-2500
+import AssinanteSelector from './AssinanteSelector';
+// AssinanteSelector removido do S-2501 — herda automaticamente do S-2500 (exceto S-3500 que precisa)
 
 // Função para validar CPF
 const validateCPF = (cpf) => {
@@ -129,6 +130,7 @@ const ReposWebService = () => {
         per_apur_pgto: '',
         ide_seq_proc: ''
     });
+    const [s3500AssinanteData, setS3500AssinanteData] = useState(null);
     const [showS2555Modal, setShowS2555Modal] = useState(false);
     const [s2555FormData, setS2555FormData] = useState({
         cpf_trab: '',
@@ -634,18 +636,18 @@ const ReposWebService = () => {
             logger.log('  Processo:', xmlFormData.processo);
             
             // Buscar processos S-2500 deste CPF
-            const s2500Response = await axios.get(`http://localhost:8001/api/s2500/drafts?cpf=${cpfLimpo}`, {
+            const s2500Response = await axios.get(`http://localhost:8001/api/s2500/processos?cpf=${cpfLimpo}`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             
             logger.log('📊 Resposta API S-2500:', {
                 total: s2500Response.data.total,
-                drafts: s2500Response.data.drafts?.length || 0
+                processos: s2500Response.data.processos?.length || 0
             });
             
             logger.log('📦 ESTRUTURA COMPLETA DA RESPOSTA:', JSON.stringify(s2500Response.data, null, 2));
             
-            if (!s2500Response.data.drafts || s2500Response.data.drafts.length === 0) {
+            if (!s2500Response.data.processos || s2500Response.data.processos.length === 0) {
                 logger.log('🔄 Nenhum S-2500 encontrado. Buscando employee_id para redirecionar...');
                 
                 try {
@@ -701,16 +703,16 @@ const ReposWebService = () => {
             logger.log('');
             
             // Log COMPLETO do primeiro processo para debug
-            if (s2500Response.data.drafts.length > 0) {
+            if (s2500Response.data.processos.length > 0) {
                 logger.log('');
                 logger.log('🔍 ESTRUTURA COMPLETA DO PRIMEIRO PROCESSO:');
-                logger.log(JSON.stringify(s2500Response.data.drafts[0], null, 2));
+                logger.log(JSON.stringify(s2500Response.data.processos[0], null, 2));
                 logger.log('');
             }
             
             // Log detalhado dos processos encontrados
             logger.log('🔍 Analisando processos S-2500:');
-            s2500Response.data.drafts.forEach((d, index) => {
+            s2500Response.data.processos.forEach((d, index) => {
                 // Buscar em 3 lugares possíveis (ordem de prioridade)
                 const nrProcTrabOriginal = d.nrProcTrab || 
                                           d.formData?.infoProcesso?.nrProcTrab || 
@@ -727,7 +729,7 @@ const ReposWebService = () => {
             logger.log('');
             
             // Filtrar S-2500 deste Processo específico (comparar SEM formatação)
-            const s2500Records = s2500Response.data.drafts.filter(proc => {
+            const s2500Records = s2500Response.data.processos.filter(proc => {
                 // Buscar em 3 lugares possíveis (mesma ordem)
                 const nrProcTrab = proc.nrProcTrab || 
                                   proc.formData?.infoProcesso?.nrProcTrab || 
@@ -1453,6 +1455,13 @@ const ReposWebService = () => {
                 formDataToSend.append('ide_seq_proc', s3500FormData.ide_seq_proc);
             }
 
+            // Enviar dados do assinante para resolver empregador correto
+            if (s3500AssinanteData) {
+                formDataToSend.append('assinante_tipo', s3500AssinanteData.tipo);
+                formDataToSend.append('assinante_tpInsc', s3500AssinanteData.tpInsc);
+                formDataToSend.append('assinante_nrInsc', s3500AssinanteData.nrInsc);
+            }
+
             logger.log('Enviando dados S-3500:', {
                 tp_evento: s3500FormData.tp_evento,
                 nr_rec_evt: s3500FormData.nr_rec_evt,
@@ -1772,10 +1781,10 @@ const ReposWebService = () => {
                 console.log('🔍 Verificando S-2500 antes de enviar S-2501. CPF:', cpfLimpo);
                 
                 try {
-                    const s2500Response = await axios.get('http://localhost:8001/api/s2500/drafts', {
+                    const s2500Response = await axios.get('http://localhost:8001/api/s2500/processos', {
                         headers: { Authorization: `Bearer ${token}` }
                     });
-                    const allS2500 = s2500Response.data.drafts || s2500Response.data || [];
+                    const allS2500 = s2500Response.data.processos || s2500Response.data || [];
                     
                     // Filtrar por CPF do trabalhador
                     const s2500DoCpf = allS2500.filter(d => {
@@ -3106,6 +3115,13 @@ const ReposWebService = () => {
                         <p style={{ color: '#666', fontSize: '14px', marginBottom: '20px' }}>
                             Preencha os dados para gerar o XML de exclusão de um evento eSocial.
                         </p>
+
+                        {/* Seletor de Assinante */}
+                        <AssinanteSelector 
+                            onChange={setS3500AssinanteData}
+                            value={s3500AssinanteData}
+                        />
+
                         <form onSubmit={handleS3500Submit}>
                             {/* Tipo de Evento */}
                             <div style={{ marginBottom: '15px' }}>

@@ -994,7 +994,9 @@ def create_evtcontproc(data: schemas.S2501Create, background_tasks: BackgroundTa
             db_ide_trab = models.IdeTrab(cpfTrab=cleaned_cpf)
             db.add(db_ide_trab)
         
-        db_ide_trab.observacao = data.ideTrab.observacao
+        # Preservar o nome (observacao) se já existir e o novo valor estiver vazio
+        if data.ideTrab.observacao:
+            db_ide_trab.observacao = data.ideTrab.observacao
         db_ide_trab.has_installment = data.ideTrab.has_installment
         db_ide_trab.installment_type = data.ideTrab.installment_type
         db_ide_trab.num_installments = data.ideTrab.num_installments
@@ -2344,6 +2346,9 @@ def generate_s3500_xml_endpoint(
     cpf_trab: str = Form(None),
     per_apur_pgto: str = Form(None),
     ide_seq_proc: str = Form(None),
+    assinante_tipo: str = Form(None),
+    assinante_tpInsc: str = Form(None),
+    assinante_nrInsc: str = Form(None),
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
@@ -2372,7 +2377,8 @@ def generate_s3500_xml_endpoint(
             cpf_trab=cpf_trab,
             per_apur_pgto=per_apur_pgto,
             ide_seq_proc=ide_seq_proc,
-            db=db
+            db=db,
+            assinante_nrInsc=assinante_nrInsc
         )
         
         # Validar estrutura do XML
@@ -2401,6 +2407,21 @@ def generate_s3500_xml_endpoint(
         
         # Buscar CNPJ do empregador correto dos dados gerados (usa lookup hierárquico)
         cnpj_empregador = dados.get('nrinsc_empregador_full', '')
+        
+        # Se assinante é procuração, usar o CNPJ da empresa outorgante
+        if not cnpj_empregador and assinante_tipo == 'procuracao' and assinante_nrInsc:
+            assinante_nr_limpo = ''.join(filter(str.isdigit, assinante_nrInsc))
+            emp = db.query(models.IdeEmpregador).filter(
+                models.IdeEmpregador.nrinsc == assinante_nr_limpo
+            ).first()
+            if not emp:
+                # Tentar com formato formatado
+                emp = db.query(models.IdeEmpregador).filter(
+                    models.IdeEmpregador.nrinsc == assinante_nrInsc
+                ).first()
+            cnpj_empregador = emp.nrinsc if emp else assinante_nrInsc
+            logging.info(f"[S3500-GENERATE] Empregador via procuração: {cnpj_empregador}")
+        
         if not cnpj_empregador:
             # Fallback: buscar pelo company_id do trabalhador se CPF disponível
             if cpf_trab:
@@ -3457,8 +3478,8 @@ def _reconstruct_form_data_from_tables(db: Session, processo_id: int) -> dict:
 
     return form_data
 
-@app.get("/api/s2500/drafts")
-def get_s2500_drafts(
+@app.get("/api/s2500/processos")
+def get_s2500_processos(
     company_id: int = None,
     employee_id: int = None,
     cpf: str = None,
@@ -3467,7 +3488,6 @@ def get_s2500_drafts(
 ):
     """
     Lista processos S-2500 do SQLite.
-    Mantém rota /drafts para compatibilidade com frontend (será renomeada depois).
     Filtra por company_id E/OU cpf para garantir isolamento por empresa.
     """
     try:
@@ -3485,10 +3505,22 @@ def get_s2500_drafts(
         
         result = [_processo_to_dict(p) for p in processos]
         
-        return {"drafts": result, "total": len(result)}
+        return {"processos": result, "total": len(result)}
     except Exception as e:
-        logging.error(f"Erro ao buscar rascunhos: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Erro ao buscar rascunhos: {str(e)}")
+        logging.error(f"Erro ao buscar processos: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro ao buscar processos: {str(e)}")
+
+
+@app.get("/api/s2500/drafts")
+def get_s2500_drafts_compat(
+    company_id: int = None,
+    employee_id: int = None,
+    cpf: str = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """Alias legado — redireciona para /api/s2500/processos."""
+    return get_s2500_processos(company_id=company_id, employee_id=employee_id, cpf=cpf, db=db, current_user=current_user)
 
 
 @app.post("/api/s2500/draft")
@@ -3783,6 +3815,21 @@ def _sync_s2500_processo_to_tables(db: Session, processo_id: int, form_data: dic
         info_term = info_compl.get("infoTerm") or {}
         import json as _json_contr
 
+        # Preservar matrícula existente se frontend não enviou
+        # (tpContr=5 com indContr=S precisa de matrícula do S-2200 no RET)
+        matricula_form = contr.get("matricula") or None
+        if not matricula_form:
+            # Tentar recuperar do XML anterior aceito (repos_web_service)
+            repos_existing = db.query(models.S2500ReposWebService).filter(
+                models.S2500ReposWebService.processo_id == processo_id
+            ).first()
+            if repos_existing and repos_existing.xml_gerado:
+                import re as _re_matr
+                m = _re_matr.search(r'<matricula>([^<]+)</matricula>', repos_existing.xml_gerado)
+                if m:
+                    matricula_form = m.group(1)
+                    logging.info(f"[SAVE-ALL] Matrícula preservada do XML anterior: {matricula_form}")
+
         db_contr = models.S2500InfoContr(
             processo_id=processo_id,
             ide_trab_id=db_ide_trab.id,
@@ -3794,7 +3841,7 @@ def _sync_s2500_processo_to_tables(db: Session, processo_id: int, form_data: dic
             indCateg=contr.get("indCateg") or None,
             indNatAtiv=contr.get("indNatAtiv") or None,
             indMotDeslig=contr.get("indMotDeslig") or None,
-            matricula=contr.get("matricula") or None,
+            matricula=matricula_form,
             codCateg=contr.get("codCateg") or None,
             dtInicio=contr.get("dtInicio") or None,
             codCBO=info_compl.get("codCBO") or None,
@@ -3924,10 +3971,10 @@ def _sync_s2500_processo_to_tables(db: Session, processo_id: int, form_data: dic
                 vrBcCp13=base_calc.get("vrBcCp13") or None,
                 vrInss13=base_calc.get("vrInss13") or None,
                 infoAgNocivo=_extract_grau_exp(base_calc.get("infoAgNocivo")),
-                vrBcFGTSProcTrab=info_fgts.get("vrBcFGTSProcTrab") if info_fgts else None,
-                vrBcFGTSSefip=info_fgts.get("vrBcFGTSSefip") if info_fgts else None,
-                vrBcFGTSDecAnt=info_fgts.get("vrBcFGTSDecAnt") if info_fgts else None,
-                vrBcCPrev=base_mud.get("vrBcCPrev") if base_mud else None,
+                vrBcFGTSProcTrab=info_fgts.get("vrBcFGTSProcTrab") or None,
+                vrBcFGTSSefip=info_fgts.get("vrBcFGTSSefip") or None,
+                vrBcFGTSDecAnt=info_fgts.get("vrBcFGTSDecAnt") or None,
+                vrBcCPrev=base_mud.get("vrBcCPrev") or None,
             )
             db.add(db_periodo)
             db.flush()
@@ -4453,10 +4500,10 @@ def save_s2500_periodos(
                 vrBcCp13=base_calc.get("vrBcCp13") or None,
                 vrInss13=base_calc.get("vrInss13") or None,
                 infoAgNocivo=_extract_grau_exp(base_calc.get("infoAgNocivo")),
-                vrBcFGTSProcTrab=info_fgts.get("vrBcFGTSProcTrab") if info_fgts else None,
-                vrBcFGTSSefip=info_fgts.get("vrBcFGTSSefip") if info_fgts else None,
-                vrBcFGTSDecAnt=info_fgts.get("vrBcFGTSDecAnt") if info_fgts else None,
-                vrBcCPrev=base_mud.get("vrBcCPrev") if base_mud else None,
+                vrBcFGTSProcTrab=info_fgts.get("vrBcFGTSProcTrab") or None,
+                vrBcFGTSSefip=info_fgts.get("vrBcFGTSSefip") or None,
+                vrBcFGTSDecAnt=info_fgts.get("vrBcFGTSDecAnt") or None,
+                vrBcCPrev=base_mud.get("vrBcCPrev") or None,
                 infoInterm=_json_per.dumps(per.get("infoInterm") or []) if per.get("infoInterm") else None,
             )
             db.add(db_periodo)

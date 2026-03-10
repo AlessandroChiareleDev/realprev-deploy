@@ -493,6 +493,7 @@
 
 .emp-process-btns {
   display: flex;
+  justify-content: center;
   gap: 6px;
 }
 

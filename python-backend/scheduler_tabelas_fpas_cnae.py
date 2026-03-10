@@ -9,7 +9,9 @@ Baixa automaticamente e atualiza o banco SQLite (tabelas cnae e fpas).
 """
 
 # CONTROLE DO SCHEDULER — altere para False para pausar
-SCHEDULER_FPAS_CNAE_ENABLED = True
+# PAUSADO em 09/03/2026: Scheduler zerava colunas (cod_terc, op_simples, mei, tipo).
+# Necessita revisão antes de reativar.
+SCHEDULER_FPAS_CNAE_ENABLED = False
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from datetime import datetime, date

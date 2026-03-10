@@ -256,7 +256,7 @@ export default function Employees() {
 
   const handleStartS2500 = async (emp) => {
     try {
-      const resp = await axios.get(`${API_URL}/api/s2500/drafts`, { 
+      const resp = await axios.get(`${API_URL}/api/s2500/processos`, { 
         headers: getHeaders(),
         params: { 
           company_id: selectedCompany.id,
@@ -264,7 +264,7 @@ export default function Employees() {
         },
         timeout: 3000
       });
-      const processos = resp.data.drafts || [];
+      const processos = resp.data.processos || [];
       
       if (processos.length > 0) {
         const lastProcesso = processos[0];
@@ -429,7 +429,7 @@ export default function Employees() {
                         <strong>{emp.nome}</strong>
                         {emp.serpro_data && <span className="emp-serpro-badge">✓ SERPRO</span>}
                       </td>
-                      <td>{emp.data_nascimento || '-'}</td>
+                      <td>{emp.data_nascimento ? emp.data_nascimento.split('-').reverse().join('/') : '-'}</td>
                       <td>
                         {emp.tem_caepf === true ? (
                           <span 

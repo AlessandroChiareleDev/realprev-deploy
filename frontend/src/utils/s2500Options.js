@@ -351,15 +351,19 @@ export function getOptionLabel(options, value) {
 }
 
 /**
- * Verifica se tipo de contrato requer matricula (OBRIGATÓRIO quando indContr=S e tpContr != 5,6)
- * XSD: matricula O se indContr=S e tpContr diferente de 5 e 6
- * Exceção: tpContr=7 (vínculo anterior ao eSocial) sempre exige matrícula
+ * Verifica se tipo de contrato requer matricula
+ * XSD diz N para tpContr=5,6, mas na prática o eSocial EXIGE matrícula
+ * quando indContr=S e tpContr=5 (admissão por decisão judicial) — erro 1774/1775 sem ela.
+ * tpContr=6 (TSVE sem vínculo) não usa matrícula se indContr=N.
+ * Exceção: tpContr=7 (vínculo anterior ao eSocial) sempre exige matrícula.
  */
 export function requiresMatricula(tpContr, indContr = 'S') {
   // tpContr=7: vínculo anterior ao eSocial, matrícula sempre obrigatória
   if (tpContr === '7') return true;
   if (indContr !== 'S') return false;
-  return !['5', '6'].includes(tpContr);
+  // tpContr=5 com indContr=S precisa de matrícula (referencia S-2200 no RET)
+  // Apenas tpContr=6 é dispensado
+  return tpContr !== '6';
 }
 
 /**

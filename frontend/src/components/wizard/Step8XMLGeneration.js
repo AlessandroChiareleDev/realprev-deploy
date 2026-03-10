@@ -49,13 +49,13 @@ export default function Step8XMLGeneration() {
       
       // Se não temos processoId, buscar pelo company_id e employee_id
       if (!targetProcessoId && companyId && employeeId) {
-        const listResponse = await fetch(`${API_URL}/api/s2500/drafts`, {
+        const listResponse = await fetch(`${API_URL}/api/s2500/processos`, {
           headers: { 'Authorization': `Bearer ${token}` }
         });
         
         if (listResponse.ok) {
           const data = await listResponse.json();
-          const processos = data.drafts || data || [];
+          const processos = data.processos || data || [];
           
           // Buscar processo desta empresa + funcionário
           const existingProcesso = processos.find(d => 
