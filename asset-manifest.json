@@ -1,0 +1,18 @@
+{
+  "files": {
+    "main.css": "/static/css/main.dc15f676.css",
+    "main.js": "/static/js/main.760b9ebb.js",
+    "static/js/52.efacb25d.chunk.js": "/static/js/52.efacb25d.chunk.js",
+    "static/js/82.dde22206.chunk.js": "/static/js/82.dde22206.chunk.js",
+    "static/js/239.4959fbf8.chunk.js": "/static/js/239.4959fbf8.chunk.js",
+    "static/js/206.a49963e6.chunk.js": "/static/js/206.a49963e6.chunk.js",
+    "static/media/logoCertoPNG.png": "/static/media/logoCertoPNG.8d10f559ad5309853aa4.png",
+    "static/media/image.png": "/static/media/image.bd8a844242d22953c521.png",
+    "static/media/image2.png": "/static/media/image2.1049e4a9fc8126e5484b.png",
+    "index.html": "/index.html"
+  },
+  "entrypoints": [
+    "static/css/main.dc15f676.css",
+    "static/js/main.760b9ebb.js"
+  ]
+}
